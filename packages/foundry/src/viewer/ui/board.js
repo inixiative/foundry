@@ -110,7 +110,12 @@ function Card({ thread, state, subagents = [] }) {
     (c) => categoryOf(threadState(c, { prompts: [] })) === 'working',
   ).length;
   const jobs = backgroundJobsLine(thread);
-  return html`<article class="board-card" data-thread=${thread.threadId}>
+  // The whole card opens its thread; its own controls (answers, details, actions) keep their clicks.
+  const openFromCard = (e) => {
+    if (e.target.closest('button, a, input, select, textarea, [role="menu"]')) return;
+    open();
+  };
+  return html`<article class="board-card" data-thread=${thread.threadId} onClick=${openFromCard}>
     <div class="board-card-head">
       <span class="board-card-project">${project}</span>
       <span class="board-card-spacer"></span>
