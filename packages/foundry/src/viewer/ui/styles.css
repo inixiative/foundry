@@ -7634,6 +7634,7 @@ a.thread-ref:hover {
   gap: 6px;
 }
 .board-card {
+  cursor: pointer;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 9px;
