@@ -1,0 +1,67 @@
+/**
+ * @atlas
+ * @kind hook, component
+ * @partOf feature:viewer, feature:wardens
+ */
+/**
+ * A project's chorus as the viewer knows it: its Warden hosts (Layer 1 `project-wardens:<id>`, each
+ * Layer 2 lane `project-wardens:<id>:<lane>`), pushed live over /ws as activity events on every host
+ * state change (`eventStream.pushActivity` in start.ts), their worst state, and whether the chorus is
+ * on, dev mode and the serving Chorus from `/api/projects/:id/chorus`, re-read when a host's state
+ * changes. `null` while the project is unknown or its chorus is off and not in dev mode.
+ */
+
+import { useEffect, useState } from './lib.js';
+import { authFetch, connected, systemActivity } from './store.js';
+import { RANK } from './system-strip.js';
+
+const isProjectHost = (activity, projectId) =>
+  activity.key === `project-wardens:${projectId}` ||
+  activity.key.startsWith(`project-wardens:${projectId}:`);
+
+/** The worst state of the hosts; none open, or all resting, is idle. */
+const worstState = (hosts) => {
+  const ranked = hosts.filter((host) => host.state in RANK);
+  if (!ranked.length) return 'idle';
+  return ranked.reduce(
+    (worst, host) => (RANK[host.state] < RANK[worst] ? host.state : worst),
+    'ready',
+  );
+};
+
+export function useChorusStatus(projectId) {
+  const hosts = projectId
+    ? systemActivity.value.filter((activity) => isProjectHost(activity, projectId))
+    : [];
+  const revision = hosts.map((host) => `${host.key}=${host.state}`).join('|');
+  const [chorus, setChorus] = useState(null);
+  useEffect(() => {
+    if (!projectId) return setChorus(null);
+    let live = true;
+    authFetch(`/api/projects/${encodeURIComponent(projectId)}/chorus`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => live && setChorus(body))
+      .catch(() => live && setChorus(null));
+    return () => {
+      live = false;
+    };
+  }, [projectId, revision]);
+  const on = chorus?.chorus?.on === true;
+  const dev = chorus?.dev?.on === true;
+  if (!on && !dev) return null;
+  const state = worstState(hosts);
+  const remote = chorus.chorus.remote;
+  // A dev Chorus serves the project when the remote is a URL, not `kingdom:<host>`.
+  const devRemote = dev && remote?.startsWith('http') ? remote : undefined;
+  return {
+    on,
+    dev,
+    state,
+    hosts,
+    remote,
+    devRemote,
+    failing: devRemote !== undefined && (state === 'failed' || state === 'degraded'),
+    paused: hosts.some((host) => host.until !== undefined),
+    viewerConnected: connected.value,
+  };
+}

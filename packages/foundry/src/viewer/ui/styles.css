@@ -7983,6 +7983,14 @@ a.thread-ref:hover {
 .band-signet {
   color: hsl(var(--app-quaternary));
 }
+/* The thread's chorus beside the participant counts (`chorus-pill.js`). */
+.system-strip-dot.band-chorus-dot {
+  width: 7px;
+  height: 7px;
+}
+.band-chorus .chorus-dev-badge {
+  margin-left: 2px;
+}
 .band-meter-bar {
   display: inline-block;
   width: 36px;
