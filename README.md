@@ -86,7 +86,7 @@ Foundry adds opinions: native Claude Code and Codex sessions via `@inixiative/ag
 
 Requires [Bun](https://bun.sh) 1.4.4 (the version in `packageManager`).
 
-Setup (`bun run setup`) is interactive: it picks your worker and model and creates `.foundry/settings.json` with one executor and nothing else. A fresh install's thread is **unwrapped**: your message goes to the native session (Claude Code or Codex) as typed, with no Foundry layers or thread state composed into it. Layers and sources are opt-in settings; Wardens come from a project's regions (`.foundry/regions`) once they are turned on for it (`"chorus": { "enabled": true }` in its `.foundry/project.json`, or the project's Wardens switch in settings). The default worker is the Claude Code subscription, which needs no key; only an API-key provider (with `apiTokens`) writes its key to `.env.local`.
+Setup (`bun run setup`) is interactive: it picks your worker and model and creates `.foundry/settings.json` with one executor and nothing else. A fresh install's thread is **unwrapped**: your message goes to the native session (Claude Code or Codex) as typed, with no Foundry layers or thread state composed into it. Layers and sources are opt-in settings; Wardens come from a project's regions in its Chorus working copy (`~/.chorus/projects/<owner>/<repo>`, kept in sync through the Chorus region store, never in the repository) once they are turned on for it (`"chorus": { "enabled": true }` in that copy's `.foundry/project.json`, or the project's Wardens switch in settings). The default worker is the Claude Code subscription, which needs no key; only an API-key provider (with `apiTokens`) writes its key to `.env.local`.
 
 Provider choices come from the shared registry. The default worker is Claude Code through the subscription; Codex and API-key providers are settings, and each thread can run on any worker you have a login for.
 
@@ -111,6 +111,7 @@ Local ports come from the `@inixiative/config` port registry (Foundry is block 5
 
 ```bash
 bun run doctor       # Inspect existing setup without starting agents or making provider calls
+bun run doctor --chorus  # Ask the running daemon for each chorus's Layer 1 and Layer 2 health; exit 1 if one is failing
 bun run start        # Production — loads config, starts viewer + harness
 bun run setup        # Reconfigure (additive — edit agents, layers, sources, projects)
 bun run acp          # ACP agent on stdio (what hosts launch)
