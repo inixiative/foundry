@@ -21,6 +21,8 @@
  *   press that ends without a click, the box losing focus to nothing, a copy from the transcript, a
  *   click in an artifact's page outside its fields, coming back to the window, opening the app, and
  *   a select once it is set.
+ * - A drop anywhere but a text field lands in the message box too (Aron 11-28: "all inputs should
+ *   go there"): images attached, text inserted.
  */
 
 /** A place to type, or a control that takes keys of its own while in use. */
@@ -107,6 +109,32 @@ function soon() {
   }, 0);
 }
 
+/**
+ * Hand pasted or dropped data to the message box on screen: images to its own paste handling, text
+ * inserted at its caret. False when there is no box or nothing to give it.
+ */
+function deliverToComposer(data) {
+  const box = composerOnScreen();
+  if (!box || !data) return false;
+  const images = [...data.items].some(
+    (item) => item.kind === 'file' && item.type.startsWith('image/'),
+  );
+  const text = data.getData('text/plain');
+  if (!images && !text) return false;
+  box.focus({ preventScroll: true });
+  if (images) {
+    box.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+    return true;
+  }
+  // insertText fires the box's input event and keeps undo, as a typed paste would.
+  if (document.execCommand('insertText', false, text)) return true;
+  box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
+
 export function initComposerFocus() {
   document.addEventListener('focusin', (e) => {
     if (isComposer(e.target)) lastComposer = e.target;
@@ -146,26 +174,23 @@ export function initComposerFocus() {
   // to the message box: images to its own paste handling, text inserted.
   document.addEventListener('paste', (e) => {
     if (e.defaultPrevented || e.target.closest?.(TEXT_FIELD) || dialogOpen()) return;
-    const box = composerOnScreen();
-    const data = e.clipboardData;
-    if (!box || !data) return;
-    const images = [...data.items].some(
-      (item) => item.kind === 'file' && item.type.startsWith('image/'),
-    );
-    const text = data.getData('text/plain');
-    if (!images && !text) return;
+    if (deliverToComposer(e.clipboardData)) e.preventDefault();
+  });
+
+  // A drop outside a text field and the message box's own bar lands in the box as a paste would:
+  // images attached, text inserted, and the page never navigates to a dropped file.
+  const dropElsewhere = (e) =>
+    !e.defaultPrevented &&
+    !e.target.closest?.(`${TEXT_FIELD}, .chat-input-bar`) &&
+    !dialogOpen() &&
+    !!composerOnScreen();
+  document.addEventListener('dragover', (e) => {
+    if (dropElsewhere(e)) e.preventDefault();
+  });
+  document.addEventListener('drop', (e) => {
+    if (!dropElsewhere(e)) return;
     e.preventDefault();
-    box.focus({ preventScroll: true });
-    if (images) {
-      box.dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
-      );
-      return;
-    }
-    // insertText fires the box's input event and keeps undo, as a typed paste would.
-    if (document.execCommand('insertText', false, text)) return;
-    box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
-    box.dispatchEvent(new Event('input', { bubbles: true }));
+    deliverToComposer(e.dataTransfer);
   });
 
   // A press that ends anywhere but a place to type hands focus back, click or not (a drag, a
