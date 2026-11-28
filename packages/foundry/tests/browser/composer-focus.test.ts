@@ -220,6 +220,43 @@ test('a paste anywhere but a text field lands in the message box', async () => {
     await page.locator('.composer-images').waitFor();
     expect(await box.inputValue()).toBe('one two three');
 
+    // Text dropped anywhere but a field lands in the box, and the page takes the drop.
+    await blurAll();
+    const dropTaken = await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', ' four');
+      const target = document.querySelector('.context-bar-title') ?? document.body;
+      const over = new DragEvent('dragover', {
+        dataTransfer: data,
+        bubbles: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(over);
+      target.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
+      );
+      return over.defaultPrevented;
+    });
+    expect(dropTaken).toBe(true);
+    expect(await box.inputValue()).toBe('one two three four');
+    expect(await focused()).toBe(true);
+
+    // A dropped image is attached, not opened by the page.
+    const imagesBefore = await page.locator('.composer-images > *').count();
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(
+        new File([new Uint8Array([137, 80, 78, 71])], 'drop.png', { type: 'image/png' }),
+      );
+      document.body.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
+      );
+    });
+    await page.waitForFunction(
+      (n: number) => document.querySelectorAll('.composer-images > *').length > n,
+      imagesBefore,
+    );
+
     // A select, once set, hands focus back instead of taking the next letters.
     await page.evaluate(() => {
       getSelection()?.removeAllRanges();
@@ -274,7 +311,7 @@ test('a paste anywhere but a text field lands in the message box', async () => {
     await page.waitForFunction(() =>
       document.activeElement?.matches('.panel-center textarea.chat-input'),
     );
-    expect(await box.inputValue()).toBe('one two three');
+    expect(await box.inputValue()).toBe('one two three four');
     expect(errors).toEqual([]);
   } finally {
     await releaseAll(cleanup);
