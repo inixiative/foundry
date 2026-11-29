@@ -257,7 +257,7 @@ test('a roster that grows while its host starts gets a host sized for it', async
 });
 
 test('only while someone works in the project: activity opens its host, idleness closes it', async () => {
-  const { tree, wardens } = projectHosts({ idleMs: 300 });
+  const { tree, wardens, states } = projectHosts({ idleMs: 300 });
   const events = new EventStream();
   const opened: string[] = [];
   const activity = followProjectActivity({
@@ -290,6 +290,9 @@ test('only while someone works in the project: activity opens its host, idleness
   expect(await until(() => wardens.openProjects().length === 0, 2_000)).toBe(true);
   expect(wardens.serving('A1')).toBeUndefined();
   expect(await until(() => tree.processes[0]!.exited)).toBe(true);
+  // Said once closed, so the viewer stops counting its Wardens as held.
+  expect(await until(() => states.at(-1)?.status === 'closed')).toBe(true);
+  expect(states.at(-1)).toMatchObject({ projectId: 'P', status: 'closed', held: 0 });
   // The next turn opens it again.
   events.push({ kind: 'journal', threadId: 'A1', projectId: 'P', turnId: 't9', timestamp: 4 });
   expect(opened).toEqual(['P', 'P']);

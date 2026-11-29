@@ -16,7 +16,7 @@
       {
         "after": 0,
         "stream": "stdout",
-        "data": "{\"allowance\":{\"tier\":\"Muse Code Everyday Usage\"}}",
+        "data": "{\"allowance\":null,\"reason\":\"server_sent_no_usage\"}",
         "kept": true
       }
     ],
@@ -29,10 +29,10 @@
   "recorded": {
     "service": "muse",
     "transport": "process",
-    "recordedAt": "2026-11-22T17:38:13.175Z",
+    "recordedAt": "2026-11-29T14:29:35.878Z",
     "environment": "terminal",
     "cli": "muse",
-    "durationMs": 1383,
+    "durationMs": 2159,
     "metadata": {
       "@inixiative/agent-session": "0.22.3"
     }

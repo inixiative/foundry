@@ -335,10 +335,13 @@ export class ProjectWardenHosts {
     await Promise.all([...this._lanes.values()].map((lane) => lane.closeProject(projectId)));
     const entry = this._projects.get(projectId);
     if (!entry) return;
+    const last = this.projectState(projectId);
     this._projects.delete(projectId);
     clearTimeout(entry.retry);
     await entry.starting?.catch(() => undefined);
     if (entry.live) await this._retire(entry.live);
+    // Said once closed, so its last state (held, serving) does not stand for a host that is gone.
+    if (last) this._report(projectId, undefined, { ...last, status: 'closed', held: 0 });
   }
 
   /** The project's host now. */
@@ -602,8 +605,7 @@ export class ProjectWardenHosts {
     (this._health as { unref?: () => void }).unref?.();
   }
 
-  private _report(projectId: string, reason?: string): void {
-    const state = this.projectState(projectId);
+  private _report(projectId: string, reason?: string, state = this.projectState(projectId)): void {
     if (!state) return;
     try {
       this.config.onProject?.(projectId, reason ? { ...state, reason } : state);

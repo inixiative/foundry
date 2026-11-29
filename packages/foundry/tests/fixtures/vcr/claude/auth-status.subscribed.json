@@ -1,5 +1,5 @@
 {
-  "version": "2.1.330",
+  "version": "2.1.332",
   "transport": "process",
   "status": 0,
   "body": {
@@ -30,10 +30,10 @@
   "recorded": {
     "service": "claude",
     "transport": "process",
-    "recordedAt": "2026-11-22T17:37:24.433Z",
+    "recordedAt": "2026-11-29T14:28:33.364Z",
     "environment": "terminal",
     "cli": "claude",
-    "durationMs": 170,
+    "durationMs": 134,
     "metadata": {
       "@inixiative/agent-session": "0.22.3"
     }

@@ -15,6 +15,7 @@ import { ActionPalette } from './action-palette.js';
 import { ArtifactCards } from './artifacts.js';
 import { PillGroup } from './band-pills.js';
 import { chorusNotice, lastDegraded } from './chorus-health.js';
+import { ChorusPill } from './chorus-pill.js';
 import { returnFocus } from './composer-focus.js';
 import { HeldPromptCard, holds, useConversationView } from './conversation-members.js';
 import { isUnsavedCompletion } from './conversation-state.js';
@@ -398,6 +399,7 @@ function ContextBar({ showContextFill = true } = {}) {
               <span class="band-pop-note">Trusted: in your org, or a vendor set up properly through Kingdom. Untrusted: everyone else.</span>
             </span>
           </span>
+          ${meta.projectId ? html`<${ChorusPill} projectId=${meta.projectId} />` : null}
           ${
             signets.length
               ? html`<span class="band-pill band-signet" title=${`Signets in this thread (manage in Kingdom):\n${signets.map(signetLine).join('\n')}`}
