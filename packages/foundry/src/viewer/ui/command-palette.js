@@ -26,6 +26,7 @@ import {
   scopeProjectId,
   toggleBoard,
   toggleGraphPanel,
+  toggleScheduled,
 } from './store.js';
 import { extensionCommands, leftTabs, rightTabs } from './ui-registry.js';
 
@@ -74,6 +75,12 @@ const COMMANDS = [
     label: 'Open the attention board',
     icon: '▦',
     action: toggleBoard,
+  },
+  {
+    id: 'scheduled',
+    label: 'Open Scheduled: schedules and loops',
+    icon: '◷',
+    action: toggleScheduled,
   },
   {
     id: 'new-thread',
@@ -236,14 +243,14 @@ const KEY_GROUPS = [
   [
     'Moving around',
     [
-      ['⌥T · ⌥B · ⌥H', 'Threads · Board · Watchtower'],
+      ['⌥T · ⌥B · ⌥H · ⌥D', 'Threads · Board · Watchtower · Scheduled'],
       ['⌥1 · ⌥G', 'Thread · the turn graph (⌘1 works too)'],
       ['⌥2 · ⌥3 · ⌥4–⌥0', 'Right panel: Plan · Loop · Work and the rest'],
       ['⌥[ · ⌥⇧[', 'Left list smaller · larger'],
       ['⌥] · ⌥⇧]', 'Right panel smaller · larger'],
       ['⌥↑ · ⌥↓', 'Step through the turn view'],
       ['⌥← · ⌥→', 'Previous · next card in the waiting stack'],
-      ['⌥, · ⌥.', 'Left rail: Attention · Open · Projects · Scheduled · Status'],
+      ['⌥, · ⌥.', 'Left rail: Attention · Open · Projects · Status'],
     ],
   ],
   [

@@ -50,6 +50,7 @@ import { FileExternalSessionStore } from '../providers/session-adapter';
 import type { TaskSink } from '../providers/session-backed';
 import { ThreadLaunchSettings } from '../providers/thread-launch';
 import { DraftAsks } from '../scheduler/draft-asks';
+import { makeScheduleRunThreads } from '../scheduler/run-threads';
 import { Scheduler } from '../scheduler/scheduler';
 import { Keychain } from '../secrets/keychain';
 import { resolveSecretsSettings, SecretScratch } from '../secrets/scratch';
@@ -864,7 +865,23 @@ export function createViewer(config: ViewerConfig) {
       config: () => configStore.config,
       update: (edit, author) => configStore.update(edit, undefined, author),
       store: localStore,
-      busy: (threadId) => turns.hasTurns(threadId),
+      busy: (threadId) => turns.hasTurns(threadId) || runningTasks.runningCount(threadId) > 0,
+      ...makeScheduleRunThreads({
+        threads: () => directory.all(),
+        thread: (threadId) => directory.get(threadId),
+        store: localStore,
+        ...(config.actionQueue ? { queue: config.actionQueue } : {}),
+        threadOpen: (threadId) => streams.threadOpen(threadId),
+      }),
+      archive: async (threadId) => {
+        const result = await actions.execute({
+          kind: 'thread:archive',
+          target: threadId,
+          operator: 'scheduler',
+          timestamp: Date.now(),
+        });
+        if (!result.ok) console.warn(`[Scheduler] ${threadId}: not archived: ${result.message}`);
+      },
       changed: () => streams.schedulesChanged(),
       startRun: async ({ schedule, where, runId, dueAt, made }) => {
         const created = await createThread({

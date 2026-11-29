@@ -478,6 +478,8 @@ export function createViewerStreams(deps: {
   return {
     turns,
     families: [thread, threads, prompts, events, flow, feedback, schedules],
+    /** Is this thread open in a viewer right now (a client holds its stream)? */
+    threadOpen: (threadId: string) => threadSinks.has(threadId),
     /** A schedule was made, changed or removed, or one of its runs was recorded. */
     schedulesChanged: () => {
       for (const send of scheduleSinks) send();

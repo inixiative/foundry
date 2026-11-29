@@ -5,7 +5,7 @@ description: Use in a Foundry thread when the person asks for something to run o
 
 # Schedules (`set_schedule`, `remove_schedule`, `list_schedules`)
 
-A schedule starts a new thread on a timer, with its prompt as that thread's first message. Each run works to completion on its own; the person sees every run in the Scheduled view, and a run that needs them shows in Attention.
+A schedule starts a new thread on a timer, with its prompt as that thread's first message. Each run works to completion on its own; the person sees each schedule as one card in the Scheduled view, with a strip of its recent runs. A run that settles is archived (still readable); the newest run shows in Attention only while it needs them.
 
 ## Told, or your own idea
 
@@ -34,4 +34,4 @@ A schedule starts a new thread on a timer, with its prompt as that thread's firs
 
 ## If you are a scheduled run
 
-A run gets only the schedule's prompt as its first message, nothing else, so read it as the person's standing instruction. Do the work to completion. Use `set_status needs-you` only when the person must decide something; `done` when finished. Anything that needs the person's word (a new schedule included) waits for them, because a run's prompt is not their message of this turn.
+A run gets only the schedule's prompt as its first message, nothing else, so read it as the person's standing instruction. Do the work to completion. **Always end with `set_status`, with text**: `done` when finished, `needs-you` only when the person must decide something, `blocked` when you can't go on. The status text is what the schedule's card shows as this run's result, so make it the one or two lines the person needs (what you found or did, or what you need from them). A run that asks nothing is archived once it finishes; one left on `needs-you` or `blocked` stays open in Attention while it is the schedule's newest run or the person has replied in it. Anything that needs the person's word (a new schedule included) waits for them, because a run's prompt is not their message of this turn.

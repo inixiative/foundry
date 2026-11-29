@@ -7277,7 +7277,7 @@ a.thread-ref:hover {
   margin-top: 8px;
 }
 
-/* ---- Left rail: Attention | Open | Projects, then Scheduled | Status ---- */
+/* ---- Left rail: Attention | Open | Projects, then Status ---- */
 .nav-rail {
   display: flex;
   flex-direction: column;
