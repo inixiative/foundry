@@ -12,7 +12,7 @@ import {
 import { DraftAsks, draftAsk } from '../src/scheduler/draft-asks';
 import { dueBetween, nextDueAfter, ONCE_GRACE_MS } from '../src/scheduler/due';
 import { Scheduler } from '../src/scheduler/scheduler';
-import { type ScheduleWhere, whenRefusal } from '../src/scheduler/types';
+import { type ScheduleRunThread, type ScheduleWhere, whenRefusal } from '../src/scheduler/types';
 import {
   defaultConfig,
   type FoundryConfig,
@@ -38,6 +38,10 @@ interface Harness {
   /** The audit author of each settings edit (undefined: the owner). */
   authors: Array<string | undefined>;
   changes: () => number;
+  /** Each run's thread as the scheduler reads it; a test sets what it asked or replied. */
+  threads: Map<string, ScheduleRunThread & { scheduleId: string; reply?: string }>;
+  /** Threads the scheduler archived, in order. */
+  archived: string[];
 }
 
 /** A valid config, with the given projects and scheduler over the defaults. */
@@ -57,6 +61,10 @@ function harness(
   const busy = new Set<string>();
   const failNext: Harness['failNext'] = {};
   const authors: Array<string | undefined> = [];
+  const threads: Harness['threads'] = new Map();
+  const archived: string[] = [];
+  const makeThread = (threadId: string, scheduleId: string) =>
+    threads.set(threadId, { scheduleId, archived: false, watched: false });
   const scheduler = new Scheduler({
     config: () => config,
     update: async (edit, author) => {
@@ -73,14 +81,28 @@ function harness(
         const afterThread = failNext.afterThread;
         delete failNext.error;
         delete failNext.afterThread;
-        if (afterThread) made(`thread-made-${dueAt}`);
+        if (afterThread) {
+          makeThread(`thread-made-${dueAt}`, schedule.id);
+          made(`thread-made-${dueAt}`);
+        }
         throw error;
       }
       started.push({ id: schedule.id, dueAt, where });
+      makeThread(`thread-${started.length}`, schedule.id);
       made(`thread-${started.length}`);
       return `thread-${started.length}`;
     },
     busy: (threadId) => busy.has(threadId),
+    openRunThreads: () =>
+      [...threads]
+        .filter(([, thread]) => !thread.archived)
+        .map(([threadId, thread]) => ({ threadId, scheduleId: thread.scheduleId })),
+    runThread: (threadId) => threads.get(threadId),
+    runReply: (threadId) => threads.get(threadId)?.reply,
+    archive: async (threadId) => {
+      threads.get(threadId)!.archived = true;
+      archived.push(threadId);
+    },
     changed: () => {
       changes++;
     },
@@ -104,6 +126,8 @@ function harness(
     failNext,
     authors,
     changes: () => changes,
+    threads,
+    archived,
   };
 }
 
@@ -637,5 +661,149 @@ describe('draft asks', () => {
     draftAsks.reconcile();
     draftAsks.close();
     await settle(() => open().length === 0);
+  });
+});
+
+describe('Scheduler closes settled runs', () => {
+  const hourly = async (h: Harness) => {
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+  };
+  const runAt = async (h: Harness, hours: number) => {
+    h.setNow(T0 + hours * HOUR);
+    await h.scheduler.tick();
+  };
+
+  test('a run that settles asking nothing is archived on the next tick, never while working', async () => {
+    const h = harness();
+    await hourly(h);
+    h.busy.add('thread-1');
+    await runAt(h, 1);
+    expect(h.archived).toEqual([]);
+    h.busy.delete('thread-1');
+    h.setNow(T0 + HOUR + MIN);
+    await h.scheduler.tick();
+    expect(h.archived).toEqual(['thread-1']);
+    expect(h.changes()).toBeGreaterThan(0);
+  });
+
+  test('the newest run that asks stays open; once it stops asking it closes', async () => {
+    const h = harness();
+    await hourly(h);
+    h.busy.add('thread-1');
+    await runAt(h, 1);
+    h.threads.get('thread-1')!.asking = 'needs-you';
+    h.busy.clear();
+    h.setNow(T0 + HOUR + MIN);
+    await h.scheduler.tick();
+    expect(h.archived).toEqual([]);
+    delete h.threads.get('thread-1')!.asking;
+    h.setNow(T0 + HOUR + 2 * MIN);
+    await h.scheduler.tick();
+    expect(h.archived).toEqual(['thread-1']);
+  });
+
+  test('a newer run supersedes one that asked: the older closes, the schedule shows the newer', async () => {
+    const h = harness();
+    await hourly(h);
+    h.busy.add('thread-1');
+    await runAt(h, 1);
+    h.threads.get('thread-1')!.asking = 'blocked';
+    h.busy.clear();
+    h.busy.add('thread-2');
+    await runAt(h, 2);
+    expect(h.archived).toEqual(['thread-1']);
+    expect(h.scheduler.list()[0]?.latest).toMatchObject({ threadId: 'thread-2', open: true });
+  });
+
+  test('a run the owner has open in front of him is left alone', async () => {
+    const h = harness();
+    await hourly(h);
+    h.busy.add('thread-1');
+    await runAt(h, 1);
+    h.busy.clear();
+    h.threads.get('thread-1')!.watched = true;
+    h.setNow(T0 + HOUR + MIN);
+    await h.scheduler.tick();
+    expect(h.archived).toEqual([]);
+  });
+
+  test("a removed schedule's runs close, even the one that asked", async () => {
+    const h = harness();
+    await hourly(h);
+    h.busy.add('thread-1');
+    await runAt(h, 1);
+    h.busy.clear();
+    h.threads.get('thread-1')!.asking = 'needs-you';
+    await h.scheduler.remove('digest');
+    h.setNow(T0 + HOUR + MIN);
+    await h.scheduler.tick();
+    expect(h.archived).toEqual(['thread-1']);
+  });
+});
+
+describe('Schedule health', () => {
+  test('each run reads as clean, asked, failed or skipped, newest first, with its streak', async () => {
+    const h = harness();
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+    h.setNow(T0 + HOUR);
+    await h.scheduler.tick();
+    h.failNext.error = Error('no login');
+    h.setNow(T0 + 2 * HOUR);
+    await h.scheduler.tick();
+    for (const hours of [3, 4]) {
+      h.setNow(T0 + hours * HOUR);
+      await h.scheduler.tick();
+    }
+    h.threads.get('thread-3')!.asking = 'failed';
+    const view = h.scheduler.list()[0]!;
+    expect(view.health.map((run) => run.outcome)).toEqual(['failed', 'clean', 'failed', 'clean']);
+    expect(view.latest).toMatchObject({ threadId: 'thread-3', asking: 'failed', streak: 1 });
+  });
+
+  test('clean runs in a row make the streak', async () => {
+    const h = harness();
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+    for (const hours of [1, 2, 3]) {
+      h.setNow(T0 + hours * HOUR);
+      await h.scheduler.tick();
+    }
+    expect(h.scheduler.list()[0]?.latest).toMatchObject({ threadId: 'thread-3', streak: 3 });
+  });
+
+  test('the latest text is its set_status text, else its last reply', async () => {
+    const h = harness();
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+    h.setNow(T0 + HOUR);
+    await h.scheduler.tick();
+    h.threads.get('thread-1')!.reply = 'Three PRs merged overnight.';
+    expect(h.scheduler.list()[0]?.latest?.text).toBe('Three PRs merged overnight.');
+    h.threads.get('thread-1')!.statusText = 'Nothing new.';
+    expect(h.scheduler.list()[0]?.latest?.text).toBe('Nothing new.');
+  });
+
+  test('a newest run that could not start makes the schedule unhealthy', async () => {
+    const h = harness();
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+    h.failNext.error = Error('no login');
+    h.setNow(T0 + HOUR);
+    await h.scheduler.tick();
+    expect(h.scheduler.list()[0]?.unhealthy).toBe('start-failed');
+  });
+
+  test('three overlap skips in a row mean it is stuck behind one run', async () => {
+    const h = harness();
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+    h.busy.add('thread-1');
+    h.setNow(T0 + HOUR);
+    await h.scheduler.tick();
+    for (const hours of [2, 3]) {
+      h.setNow(T0 + hours * HOUR);
+      await h.scheduler.tick();
+    }
+    expect(h.scheduler.list()[0]?.unhealthy).toBeUndefined();
+    h.setNow(T0 + 4 * HOUR);
+    await h.scheduler.tick();
+    expect(h.scheduler.list()[0]?.unhealthy).toBe('stuck-overlap');
+    expect(h.scheduler.list()[0]?.latest).toMatchObject({ threadId: 'thread-1', open: true });
   });
 });

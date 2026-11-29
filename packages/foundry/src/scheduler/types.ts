@@ -153,7 +153,61 @@ export interface ScheduleView {
   /** The next due time it would run at, when it is on (not paused, not a draft, project running). */
   nextDueAt?: number;
   lastRun?: ScheduleRun;
+  /** Its newest runs (up to `HEALTH_RUNS`), newest first: how each one went, for the health strip. */
+  health: ScheduleRunHealth[];
+  /** Its newest run's thread: the schedule's state, since a run is one heartbeat of the schedule. */
+  latest?: ScheduleLatest;
+  /** Why the schedule itself needs the owner, apart from what its runs said. */
+  unhealthy?: ScheduleUnhealthy;
 }
+
+/** How many runs the health strip shows. */
+export const HEALTH_RUNS = 20;
+
+/** This many skipped-for-overlap due times in a row means the schedule is stuck behind one run. */
+export const STUCK_OVERLAP_RUNS = 3;
+
+/**
+ * How one run went: `clean` finished asking nothing, `asked` waited on the owner (needs-you,
+ * blocked or a prompt), `failed` could not start or its turn failed, `skipped` never ran.
+ */
+export interface ScheduleRunHealth {
+  runId: string;
+  dueAt: number;
+  outcome: 'clean' | 'asked' | 'failed' | 'skipped';
+  threadId?: string;
+}
+
+/** What waits on the owner in a run's thread. */
+export type ScheduleRunAsk = 'needs-you' | 'blocked' | 'failed' | 'prompt';
+
+/** A run's thread as the scheduler reads it (`SchedulerDeps.runThread`). */
+export interface ScheduleRunThread {
+  archived: boolean;
+  /** Set while it waits on the owner; an archived run keeps what it asked. */
+  asking?: ScheduleRunAsk;
+  /** Its `set_status` text, when it set one. */
+  statusText?: string;
+  /** The owner has it open in the viewer right now: it is never archived from under him. */
+  watched: boolean;
+}
+
+export interface ScheduleLatest {
+  threadId: string;
+  /** Not archived yet: it waits on the owner, is working, or is open in front of him. */
+  open: boolean;
+  asking?: ScheduleRunAsk;
+  /** What it came to: its `set_status` text, else its last reply. */
+  text?: string;
+  /** How many runs in a row, this one included, went the way it did (`health[0].outcome`). */
+  streak: number;
+}
+
+/**
+ * `start-failed`: its newest run could not start. `stuck-overlap`: its last `STUCK_OVERLAP_RUNS`
+ * due times were skipped because one run was still working.
+ */
+export type ScheduleUnhealthy = 'start-failed' | 'stuck-overlap';
 
 /** What an agent's schedule tools need from the scheduler: its schedules, read and written. */
 export interface ScheduleBook {
