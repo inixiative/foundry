@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useState } from './lib.js';
-import { authFetch, connected, systemActivity } from './store.js';
+import { authFetch, connected, projects, systemActivity } from './store.js';
 import { RANK } from './system-strip.js';
 
 const isProjectHost = (activity, projectId) =>
@@ -40,9 +40,11 @@ export function useChorusStatus(projectId) {
   const open = hosts.filter((host) => host.state in RANK);
   const held = open.reduce((n, host) => n + (host.progress?.done ?? 0), 0);
   const expected = open.reduce((n, host) => n + (host.progress?.total ?? 0), 0);
+  // Only a project the viewer lists has a chorus to ask about; a thread may name one it does not.
+  const known = Boolean(projectId) && projects.value.some((project) => project.id === projectId);
   const [chorus, setChorus] = useState(null);
   useEffect(() => {
-    if (!projectId) return setChorus(null);
+    if (!known) return setChorus(null);
     let live = true;
     authFetch(`/api/projects/${encodeURIComponent(projectId)}/chorus`)
       .then((res) => (res.ok ? res.json() : null))
@@ -51,7 +53,7 @@ export function useChorusStatus(projectId) {
     return () => {
       live = false;
     };
-  }, [projectId, revision]);
+  }, [projectId, known, revision]);
   const on = chorus?.chorus?.on === true;
   const dev = chorus?.dev?.on === true;
   if (!on && !dev) return null;
