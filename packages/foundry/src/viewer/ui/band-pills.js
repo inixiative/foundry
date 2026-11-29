@@ -13,14 +13,17 @@
 
 import { html, useLayoutEffect, useRef, useState } from './lib.js';
 
-/** Hide (whole) every pill that the group's visible edge, less the "…" button, would cut. */
+/** Hide (whole) every pill that the group's visible edge, less the "…" button, would cut; place each popover. */
 const MORE_ROOM = 26;
 function markCut(el, over) {
   const box = el.getBoundingClientRect();
+  const groupLeft = el.parentElement.getBoundingClientRect().left;
   for (const pill of el.children) {
     const r = pill.getBoundingClientRect();
     const cut = over && (r.right > box.right - MORE_ROOM + 0.5 || r.left < box.left - 0.5);
     pill.classList.toggle('is-cut', cut);
+    // A pill's popover hangs off the group, so the scroller never clips it (thread-header.css).
+    pill.style.setProperty('--band-pop-left', `${r.left - groupLeft}px`);
   }
 }
 

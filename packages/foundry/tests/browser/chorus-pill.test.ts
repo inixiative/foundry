@@ -129,6 +129,24 @@ test('the thread header shows the chorus status beside the participants, live fr
     expect(pop).not.toContain('reloading');
     expect(pop).toMatch(/Served by[\s\S]*http:\/\/127\.0\.0\.1:4650/);
     expect(pop).toMatch(/Dev mode[\s\S]*no Kingdom/);
+    // A row that overflows scrolls; the scroller must not clip the popover, which stays under its pill.
+    const squeeze = await page.addStyleTag({ content: '.band-who { max-width: 180px; }' });
+    await page.locator('.band-who.is-over').waitFor();
+    await page.locator('.band-who .band-pills').evaluate((el: HTMLElement) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    const scrolledPill = page.locator('.band-who .band-pills > .band-chorus:not(.is-cut)');
+    await scrolledPill.waitFor();
+    await scrolledPill.hover();
+    const shown = await scrolledPill.evaluate((pillEl: HTMLElement) => {
+      const popover = pillEl.querySelector('.band-popover') as HTMLElement;
+      const r = popover.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { onTop: popover.contains(hit), offset: r.left - pillEl.getBoundingClientRect().left };
+    });
+    expect(shown.onTop).toBe(true);
+    expect(Math.abs(shown.offset)).toBeLessThan(2);
+    await squeeze.evaluate((tag: HTMLElement) => tag.remove());
     await page.screenshot({ path: join(dir, 'ready.png') });
     if (process.env.FOUNDRY_QA_SHOTS)
       await page.screenshot({ path: join(process.env.FOUNDRY_QA_SHOTS, 'chorus-pill-ready.png') });

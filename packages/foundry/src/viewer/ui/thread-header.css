@@ -76,6 +76,14 @@
   scrollbar-width: none;
   padding-right: 26px;
 }
+/* A pill's popover is placed against its group, not the pill: a group that overflows scrolls, and
+   a scroller clips only what it positions, so the popover stays whole. band-pills.js sets the left. */
+.band-pills > .band-pop {
+  position: static;
+}
+.band-pills > .band-pop > .band-popover {
+  left: var(--band-pop-left, 0px);
+}
 /* A pill the group's edge would cut is hidden whole: pills never clip mid-word; "…" lists it. */
 .band-pills > .is-cut {
   visibility: hidden;
