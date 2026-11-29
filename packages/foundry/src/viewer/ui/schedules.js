@@ -7,13 +7,13 @@
  * Scheduled, a workspace view beside Threads, Board and Watchtower (⌥D): the work that runs on its
  * own, as long-running processes, never as a list of runs (Aron, 2026-11-29: "I should be able to
  * look at the scheduler and see less about individual runs… and more about processes that I'm
- * trying to interact with over a long timescale"). A schedule is the process and each run one
- * heartbeat: its card shows its Where, time, next run, a strip of its last runs and what the newest
- * came to (the run's `set_status` text, else its last reply). A settled run is archived by the
- * scheduler and stays readable from the strip and its past runs. A schedule whose newest run waits
- * on you, or that misbehaves (its run could not start, or one run is stuck past its due times), is
- * under Needs you, and that one run also shows in Attention and on the Board (attention.js
- * `promotedRunIds`). Open a card for its past runs, run it now, pause, edit or remove it; an
+ * trying to interact with over a long timescale"). Each schedule is one card: its Where, time, next
+ * run, a strip of its last runs and what the newest came to (the run's `set_status` text, else its
+ * last reply). The scheduler archives a finished run; it stays readable from the strip and its past
+ * runs. A schedule whose newest run waits on you, or that misbehaves (its run could not start, or
+ * one run is stuck past its due times), is under Needs you. A run that waits on you is also
+ * promoted into Attention and the Board (attention.js `promotedRunIds`); a run that could not start
+ * has no thread to promote. Open a card for its past runs, run it now, pause, edit or remove it; an
  * agent's draft waits under Drafts for Accept. Below, every open thread running a loop. Schedules
  * are local to this Foundry, in its settings, never committed (`scheduler/`, `/api/schedules`).
  */
@@ -35,7 +35,7 @@ import { ThreadNode, threadTree } from './thread-tree.js';
 
 const SCOPE_LABELS = { forge: 'Forge Master', feedback: 'Feedback' };
 
-export const whereLabel = (where) =>
+const whereLabel = (where) =>
   where.kind === 'project'
     ? projectLabel(where.projectId)
     : where.kind === 'scope'
@@ -60,7 +60,7 @@ const when = (ms) =>
     minute: '2-digit',
   });
 
-export function whenLabel(schedule) {
+function whenLabel(schedule) {
   const w = schedule.when;
   if (w.every) return `every ${w.every}`;
   if (w.cron) return `cron ${w.cron}${w.tz ? ` (${w.tz})` : ''}`;
@@ -84,7 +84,7 @@ const ASK_LABELS = {
 };
 
 /** Why a schedule needs the owner, in a few words, or nothing: a draft is counted apart. */
-export function needsYouReason(view) {
+function needsYouReason(view) {
   if (view.schedule.draft) return null;
   if (view.unhealthy === 'start-failed') return "its last run couldn't start";
   if (view.unhealthy === 'stuck-overlap') return 'one run is still working past its due times';
@@ -93,7 +93,7 @@ export function needsYouReason(view) {
 }
 
 /** The Scheduled button's count: drafts waiting for Accept and schedules that need you. */
-export const scheduledNeedsYouCount = () =>
+export const scheduledBadgeCount = () =>
   schedules.value.filter((view) => view.schedule.draft || needsYouReason(view)).length;
 
 async function call(url, method, body) {
@@ -118,7 +118,7 @@ export function ScheduledView() {
   const views = schedules.value;
   const drafts = views.filter((view) => view.schedule.draft);
   const needs = views.filter((view) => needsYouReason(view));
-  const healthy = views.filter((view) => !view.schedule.draft && !needsYouReason(view));
+  const others = views.filter((view) => !view.schedule.draft && !needsYouReason(view));
   const looping = threadTree(
     allThreads.value.filter((t) => !isClosedThread(t) && t.meta?.loop?.state === 'running'),
   );
@@ -137,7 +137,7 @@ export function ScheduledView() {
   return html`<div class="scheduled-view" aria-label="Scheduled">
     <header class="scheduled-head">
       <h2>Scheduled</h2>
-      <span class="scheduled-sub">Work that runs on its own: each schedule a process, each run a heartbeat.</span>
+      <span class="scheduled-sub">Work that runs on its own: each schedule a process you tend over time.</span>
       ${editing ? null : html`<button type="button" class="schedule-primary" onClick=${() => setEditing('new')}>+ New schedule</button>`}
     </header>
     ${
@@ -150,12 +150,12 @@ export function ScheduledView() {
     }
     ${needs.length ? section('Needs you', needs, cards(needs)) : null}
     ${
-      healthy.length || !views.length
+      others.length || !views.length
         ? section(
             'Schedules',
-            healthy,
-            cards(healthy),
-            'Nothing is scheduled. Add one here, or ask an agent to schedule something: each run is a new thread, archived once it settles.',
+            others,
+            cards(others),
+            'Nothing is scheduled. Add one here, or ask an agent to schedule something: each run is a new thread, archived once it finishes.',
           )
         : null
     }
@@ -173,6 +173,7 @@ export function ScheduledView() {
 }
 
 const HEALTH_LABELS = {
+  working: 'working',
   clean: 'finished',
   asked: 'asked you',
   failed: 'failed',
@@ -197,7 +198,7 @@ function ScheduleCard({ view, onEdit }) {
   const { schedule, latest } = view;
   const open = openScheduleId.value === schedule.id;
   const reason = needsYouReason(view);
-  const outcome = view.health[0]?.outcome;
+  const outcome = latest?.outcome;
   return html`<article class="scheduled-card ${open ? 'is-open' : ''} ${schedule.draft ? 'is-draft' : ''} ${reason ? 'needs-you' : ''}"
     data-schedule=${schedule.id}>
     <div class="scheduled-card-main" role="button" tabindex="0" aria-expanded=${open} title=${`${schedule.name} · ${schedule.id}`}
@@ -218,7 +219,7 @@ function ScheduleCard({ view, onEdit }) {
       ${latest?.text ? html`<p class="scheduled-card-latest">${latest.text}</p>` : null}
     </div>
     <div class="scheduled-card-health"><${HealthStrip} health=${view.health} />
-      ${latest && outcome ? html`<span class="scheduled-streak" data-outcome=${outcome}>${latest.streak} ${HEALTH_LABELS[outcome]} in a row</span>` : null}
+      ${outcome && outcome !== 'working' ? html`<span class="scheduled-streak" data-outcome=${outcome}>${latest.streak} ${HEALTH_LABELS[outcome]} in a row</span>` : null}
     </div>
     <div class="schedule-actions">
       ${

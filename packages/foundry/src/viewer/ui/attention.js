@@ -21,18 +21,26 @@ import { nodeState, threadTree } from './thread-tree.js';
 export const effectiveCategory = (node) => categoryOf(nodeState(node));
 
 /**
- * The run threads the thread views show: each schedule's newest run, while it waits on the owner or
- * is stuck working past its due times. At most one per schedule; every other run lives under
- * Scheduled (Aron, 2026-11-29: "I should be able to look at the scheduler and see less about
+ * The run threads the thread views show: an open run that needs the owner now by its own live state
+ * (a question, an approval, an error, `needs-you` or `blocked`), and a schedule's newest run while
+ * the scheduler says it asks something or the schedule is stuck behind it. Every other run lives
+ * under Scheduled (Aron, 2026-11-29: "I should be able to look at the scheduler and see less about
  * individual runs… and more about processes that I'm trying to interact with over a long
  * timescale").
  */
-export const promotedRunIds = () =>
-  new Set(
-    schedules.value.flatMap(({ latest, unhealthy }) =>
-      latest?.open && (latest.asking || unhealthy === 'stuck-overlap') ? [latest.threadId] : [],
-    ),
+export const promotedRunIds = () => {
+  const openRuns = allThreads.value.filter((t) => isScheduledRun(t) && !isClosedThread(t));
+  const open = new Set(openRuns.map((t) => t.threadId));
+  const asked = schedules.value.flatMap(({ latest, unhealthy }) =>
+    latest?.open && open.has(latest.threadId) && (latest.asking || unhealthy === 'stuck-overlap')
+      ? [latest.threadId]
+      : [],
   );
+  const live = threadTree(openRuns)
+    .filter(needsOwner)
+    .map((node) => node.id);
+  return new Set([...asked, ...live]);
+};
 
 /** Is this thread one the thread views list: not a schedule's run, or its promoted newest run? */
 export const listedInThreadViews = (thread, promoted = promotedRunIds()) =>

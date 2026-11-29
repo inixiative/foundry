@@ -155,7 +155,7 @@ export interface ScheduleView {
   lastRun?: ScheduleRun;
   /** Its newest runs (up to `HEALTH_RUNS`), newest first: how each one went, for the health strip. */
   health: ScheduleRunHealth[];
-  /** Its newest run's thread: the schedule's state, since a run is one heartbeat of the schedule. */
+  /** Its newest run's thread: the schedule's current state. */
   latest?: ScheduleLatest;
   /** Why the schedule itself needs the owner, apart from what its runs said. */
   unhealthy?: ScheduleUnhealthy;
@@ -174,7 +174,7 @@ export const STUCK_OVERLAP_RUNS = 3;
 export interface ScheduleRunHealth {
   runId: string;
   dueAt: number;
-  outcome: 'clean' | 'asked' | 'failed' | 'skipped';
+  outcome: 'working' | 'clean' | 'asked' | 'failed' | 'skipped';
   threadId?: string;
 }
 
@@ -186,20 +186,27 @@ export interface ScheduleRunThread {
   archived: boolean;
   /** Set while it waits on the owner; an archived run keeps what it asked. */
   asking?: ScheduleRunAsk;
-  /** Its `set_status` text, when it set one. */
+  /** Its `set_status` text (needs-you, blocked or done), when it set one. */
   statusText?: string;
-  /** The owner has it open in the viewer right now: it is never archived from under him. */
+  /** Its last turn was the owner's own: he has replied in it, so it is his conversation now. */
+  engaged?: boolean;
+  /**
+   * In front of the owner: open in a viewer right now, or his own turn in it ended under 30 minutes
+   * ago. It is never archived from under him.
+   */
   watched: boolean;
 }
 
 export interface ScheduleLatest {
   threadId: string;
-  /** Not archived yet: it waits on the owner, is working, or is open in front of him. */
+  /** Not archived yet: it waits on the owner, is working, or is in front of him. */
   open: boolean;
   asking?: ScheduleRunAsk;
   /** What it came to: its `set_status` text, else its last reply. */
   text?: string;
-  /** How many runs in a row, this one included, went the way it did (`health[0].outcome`). */
+  /** How it went, as its cell in the health strip reads. */
+  outcome?: ScheduleRunHealth['outcome'];
+  /** How many runs in a row, the newest included, went the way the newest did. */
   streak: number;
 }
 

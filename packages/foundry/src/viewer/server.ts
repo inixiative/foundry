@@ -871,6 +871,7 @@ export function createViewer(config: ViewerConfig) {
         thread: (threadId) => directory.get(threadId),
         store: localStore,
         ...(config.actionQueue ? { queue: config.actionQueue } : {}),
+        threadOpen: (threadId) => streams.threadOpen(threadId),
       }),
       archive: async (threadId) => {
         const result = await actions.execute({

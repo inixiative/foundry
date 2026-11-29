@@ -66,7 +66,7 @@ export interface SchedulerDeps {
   runThread(threadId: string): ScheduleRunThread | undefined;
   /** A run's last reply, when its last message is the agent's text. */
   runReply(threadId: string): string | undefined;
-  /** Archive a settled run (`thread:archive`: its subagents too, its native sessions released). */
+  /** Archive a finished run (`thread:archive`: its subagents too, its native sessions released). */
   archive(threadId: string): Promise<void>;
   /** Runs changed: the viewer refreshes (settings edits reach it through `ConfigStore.onChange`). */
   changed(): void;
@@ -100,6 +100,8 @@ function slot(config: FoundryConfig, where: ScheduleWhere): SchedulerSettings | 
  */
 export class Scheduler implements ScheduleBook {
   private ticking: Promise<void> | null = null;
+  /** What the runs looked like at the last tick, so a run that starts or stops asking is pushed. */
+  private runsSeen = '';
   /**
    * Schedules seen off because their project was (disabled or archived), and when each came back
    * on: due times count from then, so nothing missed while the project was off runs. In memory: a
@@ -167,7 +169,10 @@ export class Scheduler implements ScheduleBook {
       latestThread && latestThreadId
         ? (latestThread.statusText ?? this.deps.runReply(latestThreadId))
         : undefined;
-    const streak = health.findIndex((run) => run.outcome !== health[0]?.outcome);
+    const newest = health.find((run) => run.threadId === latestThreadId) ?? health[0];
+    const from = newest ? health.indexOf(newest) : 0;
+    const after = health.slice(from).findIndex((run) => run.outcome !== newest?.outcome);
+    const streak = after < 0 ? health.length - from : after;
     const overlaps = runs
       .slice(0, STUCK_OVERLAP_RUNS)
       .filter((run) => run.outcome === 'skipped' && run.reason?.startsWith('overlap')).length;
@@ -191,7 +196,8 @@ export class Scheduler implements ScheduleBook {
               open: !latestThread.archived,
               ...(latestThread.asking ? { asking: latestThread.asking } : {}),
               ...(text ? { text } : {}),
-              streak: streak < 0 ? health.length : streak,
+              ...(newest ? { outcome: newest.outcome } : {}),
+              streak,
             },
           }
         : {}),
@@ -207,19 +213,21 @@ export class Scheduler implements ScheduleBook {
       ...(run.threadId ? { threadId: run.threadId } : {}),
     };
     if (run.outcome !== 'started') return { ...base, outcome: run.outcome };
+    if (run.threadId && this.deps.busy(run.threadId)) return { ...base, outcome: 'working' };
     const asking = run.threadId ? this.deps.runThread(run.threadId)?.asking : undefined;
     const outcome = asking === 'failed' ? 'failed' : asking ? 'asked' : 'clean';
     return { ...base, outcome };
   }
 
   /**
-   * Close settled runs, so a schedule's runs never pile up as open threads: a run superseded by a
-   * newer one is archived, and the newest is archived once it has finished asking nothing. The
-   * newest run that waits on the owner (needs-you, blocked, failed, a prompt) stays open: it is the
-   * one the Board promotes. A run that is working, or that the owner has open right now, is left
+   * Archive finished runs, so a schedule's runs never pile up as open threads: a run superseded by
+   * a newer one is archived, and the newest is archived once it has finished asking nothing. A run
+   * that waits on the owner (needs-you, blocked, failed, a prompt) stays open while it is the
+   * newest, or while he has replied in it: those are the runs the thread views promote. A run that
+   * is working (its turn, or a background job it left running) or in front of the owner is left
    * for a later tick. Archived runs stay readable, and a message to one reopens it.
    */
-  private async reconcileRuns(): Promise<boolean> {
+  private async archiveFinishedRuns(): Promise<boolean> {
     let archived = false;
     const latest = new Map<string, string | undefined>();
     for (const { threadId, scheduleId } of this.deps.openRunThreads()) {
@@ -228,8 +236,8 @@ export class Scheduler implements ScheduleBook {
       if (!thread || thread.archived || thread.watched) continue;
       if (!latest.has(scheduleId))
         latest.set(scheduleId, this.deps.store.latestScheduleRunThread(scheduleId, ''));
-      // A removed schedule's process is over: its runs close even when one of them asked.
-      const stillAsked = thread.asking && latest.get(scheduleId) === threadId;
+      // A removed schedule's process is over: its runs are archived even when one of them asked.
+      const stillAsked = thread.asking && (latest.get(scheduleId) === threadId || thread.engaged);
       if (stillAsked && this.find(scheduleId)) continue;
       await this.deps.archive(threadId);
       archived = true;
@@ -284,7 +292,12 @@ export class Scheduler implements ScheduleBook {
           : undefined;
       await this.start(schedule, where, runId, due.latest, caughtUp);
     }
-    if (await this.reconcileRuns()) changed = true;
+    if (await this.archiveFinishedRuns()) changed = true;
+    const runs = JSON.stringify(
+      this.list().map(({ health, latest, unhealthy }) => [health, latest, unhealthy]),
+    );
+    if (runs !== this.runsSeen) changed = true;
+    this.runsSeen = runs;
     if (changed) this.deps.changed();
   }
 

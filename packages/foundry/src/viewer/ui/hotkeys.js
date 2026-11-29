@@ -234,7 +234,7 @@ function showHoldKeys(on) {
     ['⌥↑ ⌥↓', 'Step through the turn view'],
     ['⌥↵ ⌥⌫', 'Approve · reject the waiting card'],
     ['⌥← ⌥→', 'Previous · next waiting card'],
-    ['⌥, ⌥.', 'Left rail: Attention · Open · Projects · Scheduled · Status'],
+    ['⌥, ⌥.', 'Left rail: Attention · Open · Projects · Status'],
     ['⌥F ⌥V', 'Attach a file · start voice'],
     ['⌥⇧F', 'Search everything'],
     ['⌥K ⌘K', 'Command palette'],

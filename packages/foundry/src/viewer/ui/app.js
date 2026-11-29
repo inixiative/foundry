@@ -39,7 +39,7 @@ import {
   settingsPath,
 } from './route.js';
 import { RunPickers } from './run-picker.js';
-import { ScheduledView, scheduledNeedsYouCount } from './schedules.js';
+import { ScheduledView, scheduledBadgeCount } from './schedules.js';
 import { SearchPage } from './search.js';
 import { loadSettings, SettingsPage, settingsConfig } from './settings.js';
 import { SectionList } from './slot.js';
@@ -133,7 +133,7 @@ registerBuiltinMainView({
   label: 'Scheduled',
   key: 'd',
   scope: 'workspace',
-  badge: () => scheduledNeedsYouCount() || null,
+  badge: () => scheduledBadgeCount() || null,
   render: () => html`<${ScheduledView} />`,
 });
 

@@ -664,7 +664,7 @@ describe('draft asks', () => {
   });
 });
 
-describe('Scheduler closes settled runs', () => {
+describe('Scheduler archives finished runs', () => {
   const hourly = async (h: Harness) => {
     await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
   };
@@ -673,7 +673,7 @@ describe('Scheduler closes settled runs', () => {
     await h.scheduler.tick();
   };
 
-  test('a run that settles asking nothing is archived on the next tick, never while working', async () => {
+  test('a run that finishes asking nothing is archived on the next tick, never while working', async () => {
     const h = harness();
     await hourly(h);
     h.busy.add('thread-1');
@@ -686,7 +686,7 @@ describe('Scheduler closes settled runs', () => {
     expect(h.changes()).toBeGreaterThan(0);
   });
 
-  test('the newest run that asks stays open; once it stops asking it closes', async () => {
+  test('the newest run that asks stays open; once it stops asking it is archived', async () => {
     const h = harness();
     await hourly(h);
     h.busy.add('thread-1');
@@ -702,7 +702,7 @@ describe('Scheduler closes settled runs', () => {
     expect(h.archived).toEqual(['thread-1']);
   });
 
-  test('a newer run supersedes one that asked: the older closes, the schedule shows the newer', async () => {
+  test('a newer run supersedes one that asked: the older is archived, the schedule shows the newer', async () => {
     const h = harness();
     await hourly(h);
     h.busy.add('thread-1');
@@ -727,7 +727,7 @@ describe('Scheduler closes settled runs', () => {
     expect(h.archived).toEqual([]);
   });
 
-  test("a removed schedule's runs close, even the one that asked", async () => {
+  test("a removed schedule's runs are archived, even the one that asked", async () => {
     const h = harness();
     await hourly(h);
     h.busy.add('thread-1');
@@ -739,9 +739,66 @@ describe('Scheduler closes settled runs', () => {
     await h.scheduler.tick();
     expect(h.archived).toEqual(['thread-1']);
   });
+
+  test('an older run the owner replied in stays open while it asks, though a newer run superseded it', async () => {
+    const h = harness();
+    await hourly(h);
+    h.busy.add('thread-1');
+    await runAt(h, 1);
+    Object.assign(h.threads.get('thread-1')!, { asking: 'needs-you', engaged: true });
+    h.busy.clear();
+    h.busy.add('thread-2');
+    await runAt(h, 2);
+    expect(h.archived).toEqual([]);
+    delete h.threads.get('thread-1')!.asking;
+    h.setNow(T0 + 2 * HOUR + MIN);
+    await h.scheduler.tick();
+    expect(h.archived).toEqual(['thread-1']);
+  });
+
+  test('a run that starts asking after it began is pushed to the viewer on the next tick', async () => {
+    const h = harness();
+    await hourly(h);
+    h.busy.add('thread-1');
+    await runAt(h, 1);
+    const before = h.changes();
+    h.setNow(T0 + HOUR + MIN);
+    await h.scheduler.tick();
+    expect(h.changes()).toBe(before);
+    h.threads.get('thread-1')!.asking = 'needs-you';
+    h.setNow(T0 + HOUR + 2 * MIN);
+    await h.scheduler.tick();
+    expect(h.changes()).toBe(before + 1);
+  });
 });
 
 describe('Schedule health', () => {
+  test('a run still working reads as working, not clean', async () => {
+    const h = harness();
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+    h.busy.add('thread-1');
+    h.setNow(T0 + HOUR);
+    await h.scheduler.tick();
+    const view = h.scheduler.list()[0]!;
+    expect(view.health.map((run) => run.outcome)).toEqual(['working']);
+    expect(view.latest).toMatchObject({ threadId: 'thread-1', outcome: 'working' });
+  });
+
+  test("the streak counts from the newest run's thread, past a newer run that could not start", async () => {
+    const h = harness();
+    await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);
+    for (const hours of [1, 2]) {
+      h.setNow(T0 + hours * HOUR);
+      await h.scheduler.tick();
+    }
+    h.failNext.error = Error('no login');
+    h.setNow(T0 + 3 * HOUR);
+    await h.scheduler.tick();
+    const view = h.scheduler.list()[0]!;
+    expect(view.health.map((run) => run.outcome)).toEqual(['failed', 'clean', 'clean']);
+    expect(view.latest).toMatchObject({ threadId: 'thread-2', outcome: 'clean', streak: 2 });
+  });
+
   test('each run reads as clean, asked, failed or skipped, newest first, with its streak', async () => {
     const h = harness();
     await h.scheduler.save({ id: 'digest', ...base, when: { every: '1h' } }, GLOBAL);

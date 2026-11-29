@@ -8,7 +8,7 @@ import type { LocalSessionStore } from '../persistence/local-session-store';
 import type { SchedulerDeps } from './scheduler';
 import type { ScheduleRunThread } from './types';
 
-/** How long after the owner wrote in a run, or looked at its answer, it counts as in front of him. */
+/** How long after the owner's own turn in a run ended it still counts as in front of him. */
 const RUN_WATCH_MS = 30 * 60_000;
 
 /** A run's reply as the schedule's latest result: long enough to read, short enough to list. */
@@ -23,9 +23,16 @@ export function makeScheduleRunThreads(deps: {
   thread(id: string): Thread | undefined;
   store: Pick<
     LocalSessionStore,
-    'recentTurnIds' | 'turn' | 'scheduledRunOf' | 'restartContinuationOf' | 'messages'
+    | 'recentTurnIds'
+    | 'turn'
+    | 'scheduledRunOf'
+    | 'restartContinuationOf'
+    | 'messages'
+    | 'unsettledAdmissions'
   >;
   queue?: Pick<ActionQueue, 'pendingCount'>;
+  /** Is this thread open in a viewer right now? */
+  threadOpen?: (threadId: string) => boolean;
   now?: () => number;
 }): Pick<SchedulerDeps, 'openRunThreads' | 'runThread' | 'runReply'> {
   const archived = (thread: Thread) => thread.disposed || thread.meta.status === 'archived';
@@ -42,23 +49,31 @@ export function makeScheduleRunThreads(deps: {
       const lastTurnId = deps.store.recentTurnIds(threadId, 1)[0];
       const lastTurn = lastTurnId ? deps.store.turn(lastTurnId) : undefined;
       const status = thread.meta.agentStatus;
+      // A turn that ended without finishing (failed, interrupted, or accepted and lost to a
+      // restart) is a run that went wrong, not a clean one.
+      const broke =
+        lastTurn?.status === 'failed' ||
+        lastTurn?.status === 'interrupted' ||
+        deps.store.unsettledAdmissions(threadId).length > 0;
       const asking = deps.queue?.pendingCount(threadId)
         ? 'prompt'
-        : (status?.state ?? (lastTurn?.status === 'failed' ? 'failed' : undefined));
+        : (status?.state ?? (broke ? 'failed' : undefined));
+      const statusText = status?.text ?? thread.meta.done?.text;
       // The owner's own turn: neither the schedule's prompt nor a restart's continuation.
       const ownerTurn =
-        lastTurnId &&
+        !!lastTurnId &&
         !deps.store.scheduledRunOf(lastTurnId) &&
         !deps.store.restartContinuationOf(lastTurnId);
-      const lookedAt = Math.max(
-        thread.meta.seenAt ?? 0,
-        ownerTurn ? (lastTurn?.endedAt ?? lastTurn?.startedAt ?? 0) : 0,
-      );
+      const ownerTurnEnded = ownerTurn ? (lastTurn?.endedAt ?? lastTurn?.startedAt) : undefined;
       return {
         archived: archived(thread),
         ...(asking ? { asking } : {}),
-        ...(status?.text ? { statusText: status.text } : {}),
-        watched: (deps.now?.() ?? Date.now()) - lookedAt < RUN_WATCH_MS,
+        ...(statusText ? { statusText } : {}),
+        ...(ownerTurn ? { engaged: true } : {}),
+        watched:
+          (deps.threadOpen?.(threadId) ?? false) ||
+          (ownerTurnEnded !== undefined &&
+            (deps.now?.() ?? Date.now()) - ownerTurnEnded < RUN_WATCH_MS),
       };
     },
     runReply: (threadId) => {
