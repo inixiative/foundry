@@ -106,25 +106,45 @@ test('the thread header shows the chorus status beside the participants, live fr
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);
     const pill = page.locator('.band-who .band-chorus');
     await pill.filter({ hasText: 'Loading' }).waitFor();
+    expect(await pill.locator('.band-glyph').textContent()).toBe('✦');
+    expect(await pill.locator('.band-chorus-count').textContent()).toBe('0/4');
     expect(await pill.locator('.chorus-dev-badge').textContent()).toBe('dev');
+
+    // Aron, 2026-11-29: "As long as at least one is reloaded, it should be that": one held Warden is Ready.
+    push(host({ status: 'starting', reason: 'start', held: 1 }));
+    await pill.locator('.band-chorus-count', { hasText: '1/4' }).waitFor();
+    expect(await pill.getAttribute('data-chorus')).toBe('ready');
+    await pill.hover();
+    expect(await pill.locator('.band-popover').innerText()).toMatch(
+      /Layer 1[\s\S]*1\/4 · 3 reloading/,
+    );
 
     push(host({}));
     push(host({ lane: 'claude-sonnet-5-5 at low' }));
-    await pill.filter({ hasText: 'Ready' }).waitFor();
-    await pill.hover();
+    await pill.locator('.band-chorus-count', { hasText: '8/8' }).waitFor();
     const pop = await pill.locator('.band-popover').innerText();
     expect(pop).toMatch(
-      /CHORUS · READY[\s\S]*Layer 1[\s\S]*4 Wardens are ready[\s\S]*Layer 2 · claude-sonnet-5-5 at low/,
+      /CHORUS · READY · 8\/8 WARDENS[\s\S]*Layer 1[\s\S]*4\/4[\s\S]*4 Wardens are ready[\s\S]*Layer 2 · claude-sonnet-5-5 at low[\s\S]*4\/4/,
     );
+    expect(pop).not.toContain('reloading');
     expect(pop).toMatch(/Served by[\s\S]*http:\/\/127\.0\.0\.1:4650/);
     expect(pop).toMatch(/Dev mode[\s\S]*no Kingdom/);
     await page.screenshot({ path: join(dir, 'ready.png') });
     if (process.env.FOUNDRY_QA_SHOTS)
       await page.screenshot({ path: join(process.env.FOUNDRY_QA_SHOTS, 'chorus-pill-ready.png') });
 
-    // Layer 2 lost: the worst state wins.
+    // Layer 2 lost: Layer 1's Wardens still answer, so Ready at half; the popover names the failure.
     push(host({ lane: 'claude-sonnet-5-5 at low', status: 'failed', held: 0 }));
-    await pill.filter({ hasText: 'Not connected' }).waitFor();
+    await pill.locator('.band-chorus-count', { hasText: '4/8' }).waitFor();
+    expect(await pill.getAttribute('data-chorus')).toBe('ready');
+    expect(await pill.locator('.chorus-dev-badge--failing').count()).toBe(1);
+    expect(await pill.locator('.band-popover').innerText()).toMatch(
+      /Layer 2 · claude-sonnet-5-5 at low[\s\S]*0\/4 · 4 down[\s\S]*could not start[\s\S]*Not connected/,
+    );
+
+    // No Warden held anywhere: the worst state wins.
+    push(host({ status: 'failed', held: 0 }));
+    await pill.locator('.band-chorus-count', { hasText: '0/8' }).waitFor();
     expect(await pill.getAttribute('data-chorus')).toBe('failed');
     expect(await pill.locator('.chorus-dev-badge--failing').count()).toBe(1);
     if (process.env.FOUNDRY_QA_SHOTS)
@@ -134,6 +154,7 @@ test('the thread header shows the chorus status beside the participants, live fr
     push(host({ status: 'closed', held: 0 }));
     push(host({ lane: 'claude-sonnet-5-5 at low', status: 'closed', held: 0 }));
     await pill.filter({ hasText: 'Resting' }).waitFor();
+    expect(await pill.locator('.band-chorus-count').count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     const failures = await releaseAll(cleanup);

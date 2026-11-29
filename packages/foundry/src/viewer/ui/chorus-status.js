@@ -6,7 +6,9 @@
 /**
  * A project's chorus as the viewer knows it: its Warden hosts (Layer 1 `project-wardens:<id>`, each
  * Layer 2 lane `project-wardens:<id>:<lane>`), pushed live over /ws as activity events on every host
- * state change (`eventStream.pushActivity` in start.ts), their worst state, and whether the chorus is
+ * state change (`eventStream.pushActivity` in start.ts), their Wardens held of expected summed across
+ * layers (`progress`), the state (Ready once one Warden is held and the login is not paused, else the
+ * hosts' worst), and whether the chorus is
  * on, dev mode and the serving Chorus from `/api/projects/:id/chorus`, re-read when a host's state
  * changes. `null` while the project is unknown or its chorus is off and not in dev mode.
  */
@@ -34,6 +36,9 @@ export function useChorusStatus(projectId) {
     ? systemActivity.value.filter((activity) => isProjectHost(activity, projectId))
     : [];
   const revision = hosts.map((host) => `${host.key}=${host.state}`).join('|');
+  // Every layer's Wardens summed: one held Warden answers, so the pill reads Ready from the first.
+  const ready = hosts.reduce((n, host) => n + (host.progress?.done ?? 0), 0);
+  const total = hosts.reduce((n, host) => n + (host.progress?.total ?? 0), 0);
   const [chorus, setChorus] = useState(null);
   useEffect(() => {
     if (!projectId) return setChorus(null);
@@ -49,7 +54,9 @@ export function useChorusStatus(projectId) {
   const on = chorus?.chorus?.on === true;
   const dev = chorus?.dev?.on === true;
   if (!on && !dev) return null;
-  const state = worstState(hosts);
+  const worst = worstState(hosts);
+  const paused = hosts.some((host) => host.until !== undefined);
+  const state = ready > 0 && !paused ? 'ready' : worst;
   const remote = chorus.chorus.remote;
   // A dev Chorus serves the project when the remote is a URL, not `kingdom:<host>`.
   const devRemote = dev && remote?.startsWith('http') ? remote : undefined;
@@ -57,11 +64,13 @@ export function useChorusStatus(projectId) {
     on,
     dev,
     state,
+    ready,
+    total,
     hosts,
     remote,
     devRemote,
-    failing: devRemote !== undefined && (state === 'failed' || state === 'degraded'),
-    paused: hosts.some((host) => host.until !== undefined),
+    failing: devRemote !== undefined && (worst === 'failed' || worst === 'degraded'),
+    paused,
     viewerConnected: connected.value,
   };
 }
