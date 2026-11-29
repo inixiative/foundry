@@ -31,12 +31,18 @@ const layerName = (host, projectId) => {
   return lane ? `Layer 2 · ${lane}` : 'Layer 1';
 };
 
-/** One layer's Wardens held of expected, and how many are reloading (or down, when it is not loading); empty for a layer with none or resting. */
+/** One layer's Wardens held of expected, and how many are reloading (down, when it failed); empty for a layer with none or resting. */
 const layerCount = ({ progress, state }) => {
   if (!progress?.total || state === 'idle') return '';
   const missing = progress.total - progress.done;
   if (!missing) return `${progress.done}/${progress.total}`;
-  return `${progress.done}/${progress.total} · ${missing} ${state === 'working' ? 'reloading' : 'down'}`;
+  const why = state === 'failed' || state === 'degraded' ? 'down' : 'reloading';
+  return `${progress.done}/${progress.total} · ${missing} ${why}`;
+};
+
+const layerRow = (host, projectId) => {
+  const count = layerCount(host);
+  return html`<span key=${host.key} class="band-pop-row"><b>${layerName(host, projectId)}</b><span>${count ? html`<span class="band-chorus-layer-count">${count}</span> ` : null}${host.summary}</span><i>${LABEL[host.state] ?? host.state}</i></span>`;
 };
 
 const statusOf = ({ viewerConnected, paused, state }) => {
@@ -49,17 +55,17 @@ export function ChorusPill({ projectId }) {
   const chorus = useChorusStatus(projectId);
   if (!chorus) return null;
   const { tone, label, state } = statusOf(chorus);
-  const counted = chorus.total > 0 && state !== 'idle' && state !== 'paused';
+  const counted = chorus.expected > 0 && state !== 'idle' && state !== 'paused';
   const hosts = chorus.hosts
     .slice()
     .sort((a, b) => a.key.length - b.key.length || a.key.localeCompare(b.key));
   return html`<span class="band-pill band-chorus band-pop" tabindex="0" data-chorus=${state}
-      aria-label=${`Chorus ${label}${counted ? `, ${chorus.ready} of ${chorus.total} Wardens ready` : ''}${chorus.dev ? ', dev mode' : ''}`}>
+      aria-label=${`Chorus ${label}${counted ? `, ${chorus.held} of ${chorus.expected} Wardens held` : ''}${chorus.dev ? ', dev mode' : ''}`}>
     <span class="band-glyph" aria-hidden="true">✦</span>
-    <span class="system-strip-dot band-chorus-dot" data-tone=${tone} aria-hidden="true"></span>${counted ? html`<span class="band-chorus-count">${chorus.ready}/${chorus.total}</span>` : null}${label}
+    <span class="system-strip-dot band-chorus-dot" data-tone=${tone} aria-hidden="true"></span>${counted ? html`<span class="band-chorus-count">${chorus.held}/${chorus.expected}</span>` : null}${label}
     ${chorus.dev ? html`<span class="chorus-dev-badge ${chorus.failing ? 'chorus-dev-badge--failing' : ''}">dev</span>` : null}
     <span class="band-popover" role="tooltip">
-      <span class="band-pop-head">Chorus · ${label}${counted ? ` · ${chorus.ready}/${chorus.total} Wardens` : ''}</span>
+      <span class="band-pop-head">Chorus · ${label}${counted ? ` · ${chorus.held}/${chorus.expected} Wardens` : ''}</span>
       ${
         chorus.viewerConnected
           ? null
@@ -67,10 +73,7 @@ export function ChorusPill({ projectId }) {
       }
       ${
         hosts.length
-          ? hosts.map(
-              (host) =>
-                html`<span key=${host.key} class="band-pop-row"><b>${layerName(host, projectId)}</b><span>${layerCount(host) ? html`<em class="band-chorus-layer-count">${layerCount(host)}</em> ` : null}${host.summary}</span><i>${LABEL[host.state] ?? host.state}</i></span>`,
-            )
+          ? hosts.map((host) => layerRow(host, projectId))
           : html`<span class="band-pop-row"><b>Wardens</b><span>Not started yet; they start when someone works in the project.</span><i>Resting</i></span>`
       }
       ${chorus.remote ? html`<span class="band-pop-row"><b>Served by</b><span>${chorus.remote}</span><i>${chorus.remote.startsWith('kingdom:') ? 'via Kingdom' : 'direct'}</i></span>` : null}

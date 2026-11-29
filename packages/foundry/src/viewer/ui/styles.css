@@ -7991,12 +7991,8 @@ a.thread-ref:hover {
 .band-chorus .chorus-dev-badge {
   margin-left: 2px;
 }
-.band-chorus-count {
-  font-variant-numeric: tabular-nums;
-  margin-right: 4px;
-}
+.band-chorus-count,
 .band-chorus-layer-count {
-  font-style: normal;
   font-variant-numeric: tabular-nums;
 }
 .band-meter-bar {
