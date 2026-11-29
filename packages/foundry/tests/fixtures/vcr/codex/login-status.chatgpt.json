@@ -29,10 +29,10 @@
   "recorded": {
     "service": "codex",
     "transport": "process",
-    "recordedAt": "2026-11-22T17:38:03.166Z",
+    "recordedAt": "2026-11-29T14:29:25.371Z",
     "environment": "terminal",
     "cli": "codex",
-    "durationMs": 88,
+    "durationMs": 77,
     "metadata": {
       "@inixiative/agent-session": "0.22.3"
     }

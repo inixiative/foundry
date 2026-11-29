@@ -1,5 +1,6 @@
 {
-  "version": "2cee47cd9fe6",
+  "version": "403d43d2d675",
+  "transport": "websocket",
   "status": 101,
   "body": {
     "kind": "websocket",
@@ -12,7 +13,7 @@
       {
         "after": 0,
         "stream": "in",
-        "data": "{\"type\":\"connected\",\"connectionId\":\"01a1da9b-dbeb-747b-be59-de5bb67a86f3\"}"
+        "data": "{\"type\":\"connected\",\"connectionId\":\"01a227b6-1156-75f5-96bb-fac50a17e265\"}"
       },
       {
         "after": 1,
@@ -29,14 +30,15 @@
       "after": 2,
       "code": 1000,
       "reason": "",
-      "by": "client"
+      "by": "client",
+      "wasClean": true
     }
   },
   "recorded": {
     "service": "kingdom",
-    "recordedAt": "2026-11-14T15:10:10.419Z",
-    "agentSession": "0.12.0",
+    "transport": "websocket",
+    "recordedAt": "2026-11-29T14:29:33.679Z",
     "environment": "terminal",
-    "durationMs": 4
+    "durationMs": 3
   }
 }
