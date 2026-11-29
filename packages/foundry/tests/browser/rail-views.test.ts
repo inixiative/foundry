@@ -24,9 +24,9 @@ const { chromium } = createRequire(import.meta.url)(
 
 // The left rail opens on Attention: only the threads that need you (a pending approval), not the one
 // working or the idle one, and not one whose subagents are blocked or asking (a subagent's state goes
-// back to the agent that spawned it; Aron, 11-14); Open lists them all. ⌥, ⌥. step Attention · Open · Projects · Scheduled · Status, wrapping,
+// back to the agent that spawned it; Aron, 11-14); Open lists them all. ⌥, ⌥. step Attention · Open · Projects · Status, wrapping,
 // from inside the message box, and the hash keeps the view.
-test('the rail opens on Attention, lists only threads that need you, and ⌥, ⌥. step the five views', async () => {
+test('the rail opens on Attention, lists only threads that need you, and ⌥, ⌥. step the four views', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-rail-views-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -46,7 +46,7 @@ test('the rail opens on Attention, lists only threads that need you, and ⌥, �
     ] as const) {
       const thread = new Thread(id, new ContextStack(), { description, projectId: 'shop' });
       thread.meta.status = status;
-      // The setup guide runs a loop: Scheduled lists it.
+      // The setup guide runs a loop: the Scheduled view lists it.
       if (id === 'shop-2')
         thread.meta.loop = {
           goal: 'Guide passes review',
@@ -144,25 +144,14 @@ test('the rail opens on Attention, lists only threads that need you, and ⌥, �
     ];
     expect(threads.top).toBe(list.top);
     expect(threads.left).toBeGreaterThanOrEqual(list.right - 1);
-    // The tabs sit in two rows: Attention · Open · Projects, then Scheduled · Status.
+    // The tabs sit in two rows: Attention · Open · Projects, then Status. Scheduled is a workspace view.
     expect(
       await page
         .locator('.rail-toggle-row')
         .evaluateAll((rows: Element[]) =>
           rows.map((r) => (r as HTMLElement).innerText.split(/\s+/)),
         ),
-    ).toEqual([
-      ['Attention', 'Open', 'Projects'],
-      ['Scheduled', 'Status'],
-    ]);
-    // Scheduled: schedules and triggers (none yet), then threads running a loop.
-    await page.keyboard.press('Alt+Period');
-    await active.filter({ hasText: 'Scheduled' }).waitFor();
-    await page.locator('.rail-pane[aria-label="Schedules"] .rail-empty').waitFor();
-    const loops = page.locator('.rail-pane[aria-label="Loops"] .tree-node');
-    await loops.filter({ hasText: 'Rewrite the setup guide' }).waitFor();
-    expect(await loops.count()).toBe(1);
-    await page.waitForFunction(() => location.hash.includes('rail=scheduled'));
+    ).toEqual([['Attention', 'Open', 'Projects'], ['Status']]);
     // Status is this machine's resources, a view of its own: no thread rows, nothing else under it.
     await page.keyboard.press('Alt+Period');
     await active.filter({ hasText: 'Status' }).waitFor();
@@ -175,10 +164,19 @@ test('the rail opens on Attention, lists only threads that need you, and ⌥, �
     await page.keyboard.press('Alt+Comma');
     await active.filter({ hasText: 'Status' }).waitFor();
     await page.keyboard.press('Alt+Comma');
-    await active.filter({ hasText: 'Scheduled' }).waitFor();
+    await active.filter({ hasText: 'Projects' }).waitFor();
     expect(
       await page.evaluate(() => document.activeElement?.classList.contains('chat-input')),
     ).toBe(true);
+    // The Scheduled view: no schedules yet, then the threads running a loop.
+    await page.locator('.ws-custom-button[data-view-id="scheduled"]').click();
+    const scheduled = page.locator('.scheduled-view');
+    await scheduled
+      .locator('.scheduled-section[aria-label="Schedules"] .scheduled-empty')
+      .waitFor();
+    const loops = scheduled.locator('.scheduled-section[aria-label="Loops"] .tree-node');
+    await loops.filter({ hasText: 'Rewrite the setup guide' }).waitFor();
+    expect(await loops.count()).toBe(1);
     expect(errors).toEqual([]);
   } finally {
     await releaseAll(cleanup);

@@ -39,6 +39,7 @@ import {
   settingsPath,
 } from './route.js';
 import { RunPickers } from './run-picker.js';
+import { ScheduledView, scheduledNeedsYouCount } from './schedules.js';
 import { SearchPage } from './search.js';
 import { loadSettings, SettingsPage, settingsConfig } from './settings.js';
 import { SectionList } from './slot.js';
@@ -67,6 +68,7 @@ import {
   inspectLayer,
   inspectTarget,
   isFullWidthCustomView,
+  isRenderedWorkspaceView,
   loadTraces,
   openCustomView,
   openRightTab,
@@ -78,6 +80,7 @@ import {
   RIGHT_TAB_LABELS,
   RIGHT_TABS,
   resyncStreams,
+  SCHEDULED_VIEW,
   scopeOfThread,
   scopeProjectId,
   selectedEvent,
@@ -86,6 +89,7 @@ import {
   showThreadView,
   toggleBoard,
   toggleGraphPanel,
+  toggleScheduled,
   toggleWatchtower,
   turnViewTarget,
   watchtowerOpen,
@@ -124,9 +128,17 @@ function SearchButton() {
 registerBuiltinMainView({ id: 'threads', label: 'Threads', key: 't', scope: 'workspace' });
 registerBuiltinMainView({ id: 'board', label: 'Board', key: 'b', scope: 'workspace' });
 registerBuiltinMainView({ id: 'watchtower', label: 'Watchtower', key: 'h', scope: 'workspace' });
+registerBuiltinMainView({
+  id: SCHEDULED_VIEW,
+  label: 'Scheduled',
+  key: 'd',
+  scope: 'workspace',
+  badge: () => scheduledNeedsYouCount() || null,
+  render: () => html`<${ScheduledView} />`,
+});
 
 /**
- * Threads · Board · Watchtower (plus any extension workspace views): one segmented switch with its keys.
+ * Threads · Board · Watchtower · Scheduled (plus any extension workspace views): one segmented switch with its keys.
  * The Board carries the orange and red counts (attention.js), top-level threads only.
  */
 function WorkspaceSwitch() {
@@ -157,14 +169,14 @@ function WorkspaceSwitch() {
       return html`<button key=${view.id} type="button" class="ws-custom-button ${customView === view.id ? 'is-active' : ''}"
         data-view-id=${view.id}
         title=${view.key ? `${view.label} (${view.key})` : view.label}
-        onClick=${() => openCustomView(view.id)}>${view.label}${badge ? html` <span class="ws-custom-badge">${badge}</span>` : null}${view.key ? html`<kbd>${view.key.toUpperCase()}</kbd>` : null}</button>`;
+        onClick=${() => (view.id === SCHEDULED_VIEW ? toggleScheduled() : openCustomView(view.id))}>${view.label}${badge ? html` <span class="ws-custom-badge">${badge}</span>` : null}${view.key ? html`<kbd>${view.key.toUpperCase()}</kbd>` : null}</button>`;
     })}
   </span>`;
 }
 
 /**
  * Open N: the Open list's threads (scheduled runs live under Scheduled), with the orange and red
- * counts over every open thread, runs included; it shows the Open list.
+ * counts over every open thread, a schedule's promoted run included (attention.js); it shows the Open list.
  */
 function OpenPill() {
   const roots = openListRoots();
@@ -430,7 +442,7 @@ function App() {
   const page = route.value.page;
   const customViewId = activeCustomView.value;
   const customViewDef = customViewId
-    ? mainViews('workspace').find((v) => v.extId && v.id === customViewId)
+    ? mainViews('workspace').find((v) => isRenderedWorkspaceView(v) && v.id === customViewId)
     : null;
   const fullWidthView = boardOpen.value || watchtowerOpen.value || isFullWidthCustomView();
 
@@ -469,8 +481,10 @@ function App() {
             // Feedback scope: on the Attention rail an open Feedback thread puts the workspace there.
             incomingOpenId.value && incoming.value.some((r) => r.id === incomingOpenId.value)
               ? html`<${RequestView} />`
-              : customViewDef
-                ? html`<${ExtensionBoundary}
+              : customViewDef && !customViewDef.extId
+                ? customViewDef.render()
+                : customViewDef
+                  ? html`<${ExtensionBoundary}
                     key=${customViewDef.id}
                     extId=${customViewDef.extId}
                     slot="workspace.views"
@@ -478,21 +492,21 @@ function App() {
                     render=${customViewDef.render}
                     ctx=${{ activeThreadId: activeThreadId.value, activeProjectId: activeProjectId.value }}
                   />`
-                : watchtowerOpen.value
-                  ? html`<${Watchtower} />`
-                  : boardOpen.value
-                    ? html`<${Board} />`
-                    : inbox
-                      ? html`<${FeedbackScope} onSpanSelect=${handleSpanSelect} onLayerClick=${inspectLayer} />`
-                      : projectHomeOpen.value
-                        ? projectPage.value === 'device' && devicePageId.value
-                          ? html`<${DevicePage} key=${devicePageId.value} deviceId=${devicePageId.value} />`
-                          : projectPage.value === 'knowledge' && activeProjectId.value
-                            ? html`<${KnowledgePage} key=${activeProjectId.value} />`
-                            : html`<${ProjectHome} key=${activeProjectId.value ?? 'global'} />`
-                        : activePanel.value === 'feedback'
-                          ? html`<${FeedbackInbox} key=${scopeProjectId() ?? 'global'} projectId=${scopeProjectId()} />`
-                          : html`<${Conversation} onSpanSelect=${handleSpanSelect} onLayerClick=${inspectLayer} />`
+                  : watchtowerOpen.value
+                    ? html`<${Watchtower} />`
+                    : boardOpen.value
+                      ? html`<${Board} />`
+                      : inbox
+                        ? html`<${FeedbackScope} onSpanSelect=${handleSpanSelect} onLayerClick=${inspectLayer} />`
+                        : projectHomeOpen.value
+                          ? projectPage.value === 'device' && devicePageId.value
+                            ? html`<${DevicePage} key=${devicePageId.value} deviceId=${devicePageId.value} />`
+                            : projectPage.value === 'knowledge' && activeProjectId.value
+                              ? html`<${KnowledgePage} key=${activeProjectId.value} />`
+                              : html`<${ProjectHome} key=${activeProjectId.value ?? 'global'} />`
+                          : activePanel.value === 'feedback'
+                            ? html`<${FeedbackInbox} key=${scopeProjectId() ?? 'global'} projectId=${scopeProjectId()} />`
+                            : html`<${Conversation} onSpanSelect=${handleSpanSelect} onLayerClick=${inspectLayer} />`
           }
         </div>
 

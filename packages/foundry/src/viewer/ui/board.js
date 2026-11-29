@@ -19,6 +19,7 @@
  * not approvals of the agent's work, and nothing runs until the owner accepts in Kingdom.
  */
 
+import { listedInThreadViews, promotedRunIds } from './attention.js';
 import { FilterChips, passesChips } from './filter-chips.js';
 import { html, signal, useEffect, useState } from './lib.js';
 import { DeviceBadge, loadMachineProfile, machineProfile, otherMachine } from './machine-icons.js';
@@ -42,7 +43,6 @@ import {
   backgroundJobsLine,
   categoryOf,
   isClosedThread,
-  isScheduledRun,
   statusText,
   subagentParentOf,
   threadState,
@@ -282,19 +282,11 @@ export function Board() {
     kingdom: (t) => projectKingdom(t.meta?.projectId),
     device: (t) => otherMachine(t)?.deviceName ?? machine,
   };
-  // Subagents fold into their parent's card; the counts are top-level threads only. A scheduled run
-  // is on the board only while it needs you (its other runs are under Scheduled).
-  const runNeedsOwner = (t) =>
-    ['problem', 'attention'].includes(
-      categoryOf(
-        threadState(t, { prompts: prompts.value.filter((p) => p.threadId === t.threadId) }),
-      ),
-    );
+  // Subagents fold into their parent's card; the counts are top-level threads only. A schedule's run
+  // is on the board only as its schedule's promoted newest run (every other run is under Scheduled).
+  const promoted = promotedRunIds();
   const open = allThreads.value.filter(
-    (t) =>
-      (showQuiet || OPEN(t)) &&
-      !subagentParentOf(t.meta) &&
-      (!isScheduledRun(t) || runNeedsOwner(t)),
+    (t) => (showQuiet || OPEN(t)) && !subagentParentOf(t.meta) && listedInThreadViews(t, promoted),
   );
   const isShared = (t) => (t.conversation?.members ?? 0) > 0;
   const inZone = (t) => zone === 'all' || (zone === 'shared') === isShared(t);

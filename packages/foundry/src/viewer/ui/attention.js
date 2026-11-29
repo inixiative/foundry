@@ -13,15 +13,38 @@
  * thread turns orange by itself.
  */
 import { html } from './lib.js';
-import { allThreads } from './store.js';
+import { allThreads, schedules } from './store.js';
 import { categoryOf, isClosedThread, isScheduledRun } from './thread-status.js';
 import { nodeState, threadTree } from './thread-tree.js';
 
 /** A root's colour category: its own; subagents never add to it. */
 export const effectiveCategory = (node) => categoryOf(nodeState(node));
 
-/** Open top-level threads (subagents fold into their parent), scheduled runs included. */
-export const openRoots = () => threadTree(allThreads.value.filter((t) => !isClosedThread(t)));
+/**
+ * The run threads the thread views show: each schedule's newest run, while it waits on the owner or
+ * is stuck working past its due times. At most one per schedule; every other run lives under
+ * Scheduled (Aron, 2026-11-29: "I should be able to look at the scheduler and see less about
+ * individual runs… and more about processes that I'm trying to interact with over a long
+ * timescale").
+ */
+export const promotedRunIds = () =>
+  new Set(
+    schedules.value.flatMap(({ latest, unhealthy }) =>
+      latest?.open && (latest.asking || unhealthy === 'stuck-overlap') ? [latest.threadId] : [],
+    ),
+  );
+
+/** Is this thread one the thread views list: not a schedule's run, or its promoted newest run? */
+export const listedInThreadViews = (thread, promoted = promotedRunIds()) =>
+  !isScheduledRun(thread) || promoted.has(thread.threadId);
+
+/** Open top-level threads (subagents fold into their parent), a schedule's promoted run included. */
+export const openRoots = () => {
+  const promoted = promotedRunIds();
+  return threadTree(
+    allThreads.value.filter((t) => !isClosedThread(t) && listedInThreadViews(t, promoted)),
+  );
+};
 
 /** Open's threads: open top-level threads that are not a schedule's run (those live under Scheduled). */
 export const openListRoots = () => openRoots().filter((node) => !isScheduledRun(node));

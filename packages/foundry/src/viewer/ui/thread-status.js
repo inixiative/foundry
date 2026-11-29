@@ -30,9 +30,10 @@ export const isClosedThread = (thread) =>
   CLOSED_STATUSES.has(thread?.meta?.status ?? thread?.status ?? '');
 
 /**
- * Is the thread a schedule's run (`meta.scheduledBy`)? Runs live under Scheduled, never in Open, and
- * reach Attention only when one needs a decision or can't proceed (Aron, 11-16: "those threads need
- * to not really show up in my open threads… That should be in Scheduled").
+ * Is the thread a schedule's run (`meta.scheduledBy`)? Runs live in the Scheduled view, never in Open
+ * or the Board; a schedule's newest run reaches Attention and the Board only while it waits on
+ * the owner or is stuck (attention.js `promotedRunIds`; Aron, 11-16: "those threads need to not really show up in my
+ * open threads… That should be in Scheduled").
  */
 export const isScheduledRun = (thread) => Boolean(thread?.meta?.scheduledBy);
 

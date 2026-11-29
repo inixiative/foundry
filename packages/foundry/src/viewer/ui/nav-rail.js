@@ -4,8 +4,8 @@
  * @partOf feature:viewer
  */
 /**
- * The left rail, two rows of tabs: Attention | Open | Projects, then Scheduled | Status (⌥, ⌥.
- * step through all five; Aron, 2026-11-14: "You can have those tabs be two rows").
+ * The left rail, two rows of tabs: Attention | Open | Projects, then Status (⌥, ⌥.
+ * step through all four; Aron, 2026-11-14: "You can have those tabs be two rows").
  *
  * Attention is the open top-level threads that need you, across projects: red (can't proceed) first,
  * then orange (a decision for you: a question, an approval, a request; or an answer you haven't
@@ -15,18 +15,18 @@
  * working, queued or idle drops out and comes back when it hands back. The thread you opened stays
  * listed until you navigate (`attentionHold`); replying to the last one opens its project's page.
  *
- * Open is every open thread across projects except a schedule's runs, in two fixed halves that each scroll on their own:
- * Yours on top, Shared (another party is a member) below. Projects is today's sidebar: the pinned
- * scopes, the project list, and the selected scope's threads. Rows are two lines: the name, then the
- * status icon, the project and any counts. Scheduled is the work that runs on its own: the runs still
- * going or needing you, schedules (each with its past runs; an agent's draft counts on the tab) and
- * every thread running a loop. A run is in Attention only while it needs you: its finished answer is
- * no unread hand-back (Aron, 2026-11-16: "those threads need to not really show up in my open
- * threads… That should be in Scheduled").
- * Status is this machine and its resources (machine-status.js), a view of its own so the thread
- * views keep the rail's full height (Aron, 2026-11-14).
+ * Open is every open thread across projects except a schedule's runs, in two fixed halves that each
+ * scroll on their own: Yours on top, Shared (another party is a member) below. Projects is today's
+ * sidebar: the pinned scopes, the project list, and the selected scope's threads. Rows are two
+ * lines: the name, then the status icon, the project and any counts. A schedule's runs live in the
+ * Scheduled workspace view (schedules.js), never in Open; a schedule's newest run is in Attention
+ * only while it waits on you or is stuck (attention.js `promotedRunIds`), and its finished answer
+ * is no unread hand-back (Aron, 2026-11-29: "I should be able to look at the scheduler and see less
+ * about individual runs… and more about processes that I'm trying to interact with over a long
+ * timescale"). Status is this machine and its resources (machine-status.js), a view of its own so
+ * the thread views keep the rail's full height (Aron, 2026-11-14).
  */
-import { effectiveCategory, needsOwner, openListRoots, openRoots } from './attention.js';
+import { effectiveCategory, openListRoots, openRoots } from './attention.js';
 import { ExtensionBoundary, safeCall } from './error-boundary.js';
 import { disableExtension } from './extension-loader.js';
 import { IncomingRows } from './incoming.js';
@@ -36,12 +36,10 @@ import { panelFit, SizeControls } from './panel-sizes.js';
 import { ProjectSidebar } from './project-sidebar.js';
 import { Pane } from './rail-pane.js';
 import { openNewThread } from './run-picker.js';
-import { draftCount, ScheduleList } from './schedules.js';
 import { SectionList } from './slot.js';
 import {
   activeProjectId,
   activeThreadId,
-  allThreads,
   attentionHold,
   leftSize,
   projectSidebarOpen,
@@ -50,8 +48,7 @@ import {
   threadData,
   threadLaunch,
 } from './store.js';
-import { isClosedThread, isScheduledRun } from './thread-status.js';
-import { ThreadNode, threadTree } from './thread-tree.js';
+import { ThreadNode } from './thread-tree.js';
 import {
   leftTabRows,
   leftTabs,
@@ -62,7 +59,6 @@ import {
   useComponentFlags,
 } from './ui-registry.js';
 
-const OPEN = (t) => !isClosedThread(t);
 /** Shared: another party (a Signet member) is in the thread. */
 const isShared = (node) => (node.conversation?.members ?? 0) > 0;
 
@@ -131,30 +127,6 @@ function AttentionRail() {
   </div>`;
 }
 
-/**
- * Work that runs without you: the schedules' runs that are still going or need you (a finished run is
- * listed under its schedule), the schedules (schedules.js; triggers are not built yet), then every
- * open thread running a loop (`meta.loop`, the agent's set_loop).
- */
-function ScheduledRail() {
-  const selected = activeThreadId.value;
-  const runs = openRoots().filter(
-    (node) => isScheduledRun(node) && (needsOwner(node) || effectiveCategory(node) === 'working'),
-  );
-  const looping = threadTree(
-    allThreads.value.filter((t) => OPEN(t) && t.meta?.loop?.state === 'running'),
-  );
-  return html`<div class="active-rail">
-    <${Pane} title="Runs" count=${runs.length} nodes=${runs} empty="No run is going or needs you. Open a schedule for its past runs.">
-      ${runs.map((n) => html`<${ThreadNode} key=${n.id} thread=${n} selectedId=${selected} onSelect=${selectThread} />`)}
-    </${Pane}>
-    <${ScheduleList} />
-    <${Pane} title="Loops" count=${looping.length} nodes=${looping} empty="No thread is running a loop.">
-      ${looping.map((n) => html`<${ThreadNode} key=${n.id} thread=${n} selectedId=${selected} onSelect=${selectThread} />`)}
-    </${Pane}>
-  </div>`;
-}
-
 registerBuiltinLeftTab({
   id: 'attention',
   label: 'Attention',
@@ -178,20 +150,6 @@ registerBuiltinLeftTab({
   row: 0,
   wideShare: true,
   render: () => html`<${ProjectSidebar} />`,
-});
-registerBuiltinLeftTab({
-  id: 'scheduled',
-  label: 'Scheduled',
-  info: 'Schedules, active runs, and running loops',
-  row: 1,
-  wideShare: false,
-  badge: ({ side } = {}) => {
-    const count = draftCount();
-    if (!count) return null;
-    if (side === 'right') return count;
-    return html`<span class="rail-toggle-badge" title="Schedules an agent proposed, waiting for you">${count}</span>`;
-  },
-  render: () => html`<${ScheduledRail} />`,
 });
 registerBuiltinLeftTab({
   id: 'status',

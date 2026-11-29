@@ -336,13 +336,13 @@ are ⌥ chords; their plain forms act only where no message box is shown. Hold �
 
 | Key | Action |
 |-----|--------|
-| `⌥T` `⌥B` `⌥H` | Threads · Board · Watchtower |
+| `⌥T` `⌥B` `⌥H` `⌥D` | Threads · Board · Watchtower · Scheduled |
 | `⌥1` (or `⌘`) · `⌥G` | Thread · the turn graph, in the centre |
 | `⌥2`–`⌥0` (or `⌘`) | Right panel: Plan · Loop · Work · Context · Participants · Permissions · Heralds · Pointers · Feedback (the open tab's key folds it; Artifacts has no key) |
 | `⌥[` `⌥⇧[` · `⌥]` `⌥⇧]` | Left list smaller · larger · right panel smaller · larger |
 | `⌥↑` `⌥↓` | Step through the turn view |
 | `⌥↵` `⌥⌫` · `⌥←` `⌥→` | Approve · reject the waiting card · previous · next card |
-| `⌥,` `⌥.` | Left rail: Attention · Open · Projects · Scheduled · Status |
+| `⌥,` `⌥.` | Left rail: Attention · Open · Projects · Status |
 | `⌥F` `⌥V` · `⌥⇧F` | Attach · voice · Search everything |
 | `⌥/` `⌥N` · `⌥K` `⌘K` | Actions for this thread · new thread · command palette |
 | `⌥?` | Help |

@@ -17,6 +17,7 @@ import {
   helpOpen,
   showThreadsWorkspace,
   stepRailView,
+  toggleScheduled,
 } from './store.js';
 
 // ---------------------------------------------------------------------------
@@ -226,7 +227,7 @@ function showHoldKeys(on) {
   document.querySelector('.hold-keys')?.remove();
   if (!on) return;
   const rows = [
-    ['⌥T ⌥B ⌥H', 'Threads · Board · Watchtower'],
+    ['⌥T ⌥B ⌥H ⌥D', 'Threads · Board · Watchtower · Scheduled'],
     ['⌥1 ⌥G', 'Thread · the turn graph'],
     ['⌥2 ⌥3 ⌥4–⌥0', 'Right panel: Plan · Loop · Work …'],
     ['⌥[ ⌥]', 'Left list · right panel'],
@@ -454,6 +455,11 @@ export function registerDefaults(actions) {
     description: 'Watchtower: work by stage',
     category: 'panels',
     action: actions.toggleWatchtower,
+  });
+  bind('d', {
+    description: 'Scheduled: schedules and loops',
+    category: 'panels',
+    action: toggleScheduled,
   });
   bind('t', {
     description: 'Threads',

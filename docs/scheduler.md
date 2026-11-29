@@ -2,7 +2,7 @@
 
 Schedules get work running on a timer: each run starts a new thread with the schedule's prompt as its first message, and that thread runs to completion on its own. Aron, 2026-11-14: "Things that are running on a schedule can definitely, whatever that's doing, run completely. I should be able to go see past runs of the schedule. It should show up in attention if it needs to… It's just a way of getting things running on a schedule."
 
-Code: `packages/foundry/src/scheduler/` (`types.ts`, `due.ts`, `scheduler.ts`, `agent-tools.ts`, `draft-asks.ts`), the API in `viewer/routes/schedules.ts`, the viewer's Scheduled rail in `viewer/ui/schedules.js`.
+Code: `packages/foundry/src/scheduler/` (`types.ts`, `due.ts`, `scheduler.ts`, `agent-tools.ts`, `draft-asks.ts`), the API in `viewer/routes/schedules.ts`, the viewer's Scheduled view in `viewer/ui/schedules.js`.
 
 ## Schedules are local
 
@@ -45,11 +45,13 @@ The run's first turn carries a schedule origin (`TurnOrigin.schedule`). Because 
 - Foundry prefixes the message with "Scheduled run of <name>", so the schedule's prompt need not say it, and it shows as "Scheduled run" in the conversation (`meta.scheduledRun`);
 - the thread header carries a "scheduled · <name>" pill (`meta.scheduledBy`) that opens the schedule.
 
-From there it works like any thread: it works to completion, asks with `set_status needs-you` when it needs a decision, and can be opened, steered or archived. It is listed differently (Aron, 2026-11-16: "those threads need to not really show up in my open threads… That should be in Scheduled. They're cluttering things"):
+From there it works like any thread: it works to completion, asks with `set_status needs-you` when it needs a decision, and can be opened, steered or archived. It is listed differently, because the schedule is the long-running process and each run one heartbeat of it (Aron, 2026-11-16: "those threads need to not really show up in my open threads… That should be in Scheduled. They're cluttering things"; 2026-11-29: "I should be able to look at the scheduler and see less about individual runs… and more about processes that I'm trying to interact with over a long timescale"):
 
-- **Never in Open.** Open, its count, the board, a scope's page and a machine's thread counts leave runs out (`isScheduledRun`, `meta.scheduledBy`).
-- **Under Scheduled.** The Scheduled tab's Runs pane lists the runs still going or needing you; every run, finished ones included, is under its schedule's past runs.
-- **In Attention only when it needs you.** Red (failed, blocked) or orange (a question, an approval, `needs-you`). A finished run's answer is not an unread hand-back, so it reads done and stays out.
+- **Never in Open.** Open, its count, a scope's page and a machine's thread counts leave runs out (`isScheduledRun`, `meta.scheduledBy`).
+- **Under Scheduled.** Runs are reached from their schedule's card in the Scheduled view: its health strip and its past runs, finished ones included.
+- **Promoted only while the schedule needs you.** A schedule's newest run joins Attention and the Board while it waits on the owner (needs-you, blocked, failed, a prompt) or while the schedule is stuck behind it (`unhealthy: 'stuck-overlap'`); at most one run per schedule (`promotedRunIds`, `viewer/ui/attention.js`). A finished run's answer is not an unread hand-back, so it reads done and stays out.
+- **Archived once settled** (Aron, 2026-11-29: "archive on settle seems pretty good. You can read them if you need to"). On every tick the scheduler archives each run thread that is not working (`reconcileRuns`, through `thread:archive`): a run superseded by a newer one always, the newest once it has finished asking nothing. The newest run that still asks stays open, unless its schedule was removed. A run the owner looked at in the last 30 minutes (opened it, or sent it a turn) is left for a later tick. An archived run stays readable from the strip and past runs, and a message to it reopens it.
+- **Its result is its status text.** A card shows what the newest run came to: the text of its `set_status`, else its last reply (cut to 500 characters). The schedules skill tells every run to set a status before it hands back.
 
 A run's turn is not the owner's own instruction (`ConversationService.ownerInstructed` is false), so anything a run asks for that needs the owner's word, a new schedule included, waits for him.
 
@@ -66,7 +68,7 @@ The rule (Aron, 2026-11-14): "If you tell an agent to do a schedule, it should d
 - In a turn the owner's own message opened, with no other party's words taken in, the schedule is made at once.
 - Otherwise it is saved as a **draft**:
   - A draft never runs.
-  - The proposing thread asks the owner **Accept or Reject**, as a structural prompt through the action queue (`DraftAsks`, the same prompt every confirmation uses), so it shows in Attention. The agent's own status is left alone. The Scheduled tab counts drafts.
+  - The proposing thread asks the owner **Accept or Reject**, as a structural prompt through the action queue (`DraftAsks`, the same prompt every confirmation uses), so it shows in Attention. The agent's own status is left alone. The Scheduled button counts drafts.
   - The owner answers the prompt, or accepts in the Scheduled view, or saves it from the edit form, and it runs from then on. Accepting or removing it anywhere withdraws the prompt; renaming the draft asks again, and an answer to the old prompt does nothing.
   - Reject removes it.
   - The prompts are rebuilt from settings at start and on every settings change, so a draft whose thread is archived or gone is not asked; it still waits in the Scheduled view.
@@ -74,7 +76,14 @@ The rule (Aron, 2026-11-14): "If you tell an agent to do a schedule, it should d
 
 ## The Scheduled view
 
-The left rail's Scheduled tab lists schedules grouped by Where, each showing its time, its next run or why it has none (paused, a draft), and its last result. Opening one shows:
+Scheduled is a workspace view beside Threads, Board and Watchtower (its button in the header, ⌥D, the palette's `scheduled`). Its button counts drafts and schedules that need you. The view lists schedules as processes, never as a list of runs:
+
+- **Needs you**: schedules whose newest run waits on the owner, whose last run could not start (`unhealthy: 'start-failed'`), or that are stuck behind one run still working past three due times in a row (`STUCK_OVERLAP_RUNS`, `unhealthy: 'stuck-overlap'`). Each card says why.
+- **Schedules**: the rest, live or paused.
+- **Drafts**: an agent's proposals waiting for Accept.
+- **Loops**: every open thread running a loop (`meta.loop`), across projects.
+
+A card shows its Where, its time, its next run or why it has none (paused, a draft), what the newest run came to, and a health strip: one cell per recent run (up to `HEALTH_RUNS`, 20), coloured clean, asked, failed or skipped, each opening its run's thread, with the current streak beside it. Opening a card shows:
 - its prompt;
 - Run now, Pause or Resume, Edit, and Remove (Accept and Reject on a draft);
 - its past runs, each with its outcome, reason and a link to its thread.
@@ -87,7 +96,7 @@ All behind the viewer's operator authentication; every call is the owner's.
 
 | Route | Does |
 |---|---|
-| `GET /api/schedules` | every schedule with `where`, `nextDueAt`, `lastRun` |
+| `GET /api/schedules` | every schedule with `where`, `nextDueAt`, `lastRun`, `health` (newest runs first), `latest` (the newest run's thread: `threadId`, `open`, `asking`, `text`, `streak`) and `unhealthy` |
 | `GET /api/schedules/:id/runs?limit=` | its runs, newest first (default 50, at most 500) |
 | `PUT /api/schedules/:id` | `{schedule, where}`: make or replace; never a draft |
 | `DELETE /api/schedules/:id` | remove; runs stay |
