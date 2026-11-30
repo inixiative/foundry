@@ -7,7 +7,6 @@ import { type HostedSignetRequest, kingdomUrl } from '@inixiative/signet';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { type FoundryConversationSettings, joiningDefault } from '../../conversations/types';
-import { defaultProfileSource } from '../../providers/default-profiles';
 import { defaultKingdomUrl, installationNameOf } from '../../providers/kingdom-cli';
 import type { KingdomHolders } from '../../providers/kingdom-holder';
 import {
@@ -115,18 +114,24 @@ export function incomingRequests(
 const pairSchema = kingdomPairInputSchema.extend({ replace: z.string().optional() }).strict();
 const disconnectSchema = z.object({ id: z.string().min(1) }).strict();
 const viewerSchema = z.object({ id: z.string().min(1), opensViewer: z.boolean() }).strict();
+const loginNameSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .regex(/^[^\r\n\0]*$/)
+  .optional();
 const kingdomLoginStartSchema = z
   .object({
     kingdomId: z.string().min(1),
     runtime: z.enum(['claude', 'codex']),
-    name: z.string().trim().max(40).optional(),
+    name: loginNameSchema,
   })
   .strict();
 const kingdomLoginUploadSchema = z
   .object({
     kingdomId: z.string().min(1),
     loginId: z.string().min(1),
-    name: z.string().trim().max(40).optional(),
+    name: loginNameSchema,
   })
   .strict();
 const kingdomLoginCodeSchema = z.object({ code: z.string().min(1) }).strict();
@@ -135,6 +140,12 @@ const DEFAULT_SUBSCRIPTION_NAMES = {
   claude: 'Claude subscription',
   codex: 'ChatGPT subscription',
 } as const;
+
+export interface KingdomRoutesOptions {
+  loginSetup?: LoginSetup;
+  uploadLogin?: typeof uploadSubscriptionLogin;
+  isRemoteRequest?: (request: Request) => boolean;
+}
 
 /** A message safe to show: our own errors as written, anything else generic. */
 const shown = (error: unknown, fallback: string) =>
@@ -159,12 +170,14 @@ export function registerKingdomRoutes(
   connections: KingdomInstallationConnections,
   holders: KingdomHolders,
   threadNames: ThreadNames = () => undefined,
-  loginSetup?: LoginSetup,
-  uploadLogin: typeof uploadSubscriptionLogin = uploadSubscriptionLogin,
+  options: KingdomRoutesOptions = {},
 ) {
+  const loginSetup = options.loginSetup;
+  const uploadLogin = options.uploadLogin ?? uploadSubscriptionLogin;
+  const isRemoteRequest = options.isRemoteRequest ?? (() => false);
   let pairing: Pairing | undefined;
   let failure: string | undefined;
-  const status = async () => {
+  const status = async (includeLocalLogins = true) => {
     const config = await store.load();
     const integrations = await Promise.all(
       (config.kingdomIntegrations ?? []).map(async (integration) => {
@@ -210,7 +223,9 @@ export function registerKingdomRoutes(
             },
           }
         : {}),
-      loginSetups: loginSetup?.list().filter((setup) => setup.kingdomId) ?? [],
+      loginSetups: includeLocalLogins
+        ? (loginSetup?.list().filter((setup) => setup.kingdomId) ?? [])
+        : [],
       ...(failure ? { error: failure } : {}),
     };
   };
@@ -218,7 +233,7 @@ export function registerKingdomRoutes(
     c.header('Cache-Control', 'no-store');
     return next();
   });
-  app.get('/api/kingdom/status', async (c) => c.json(await status()));
+  app.get('/api/kingdom/status', async (c) => c.json(await status(!isRemoteRequest(c.req.raw))));
   // Incoming: parties asking to join this Foundry's threads. Nothing runs until the owner accepts in
   // Kingdom (the request's reviewUrl); Foundry only shows them, read from the Installation snapshot.
   app.get('/api/kingdom/incoming', async (c) =>
@@ -346,6 +361,8 @@ export function registerKingdomRoutes(
     connections.remove(removed.id);
     holders.forget(removed.id);
     if (pairing?.replace === removed.id) await cancelPairing(pairing);
+    for (const setup of loginSetup?.list() ?? [])
+      if (setup.kingdomId === removed.id) loginSetup?.cancel(setup.id);
     return c.json(await status());
   });
 
@@ -404,19 +421,13 @@ export function registerKingdomRoutes(
       (candidate) => kingdomIntegrationId(candidate) === parsed.data.kingdomId,
     );
     if (!integration) return c.json({ error: 'That Kingdom is not paired.' }, 404);
-    const defaultCodex = defaultProfileSource('codex');
-    const configured = (config.nativeAuthentication ?? []).find(
-      (source) => source.mode === 'native-profile' && source.id === parsed.data.loginId,
+    const source = (config.nativeAuthentication ?? []).find(
+      (candidate) => candidate.mode === 'native-profile' && candidate.id === parsed.data.loginId,
     );
-    const source =
-      configured && configured.mode === 'native-profile'
-        ? configured
-        : parsed.data.loginId === defaultCodex.id
-          ? defaultCodex
-          : undefined;
-    if (!source) return c.json({ error: 'That Foundry login was not found.' }, 404);
+    if (source?.mode !== 'native-profile')
+      return c.json({ error: 'That Foundry login was not found.' }, 404);
     if (source.runtime !== 'claude' && source.runtime !== 'codex')
-      return c.json({ error: 'Only Claude and Codex logins can be uploaded.' }, 400);
+      return c.json({ error: 'Only Claude setup-token logins can be uploaded.' }, 400);
     const label = parsed.data.name || source.name || DEFAULT_SUBSCRIPTION_NAMES[source.runtime];
     try {
       const login = readStoredSubscriptionLogin(source);

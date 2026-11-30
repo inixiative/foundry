@@ -136,13 +136,15 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
 
   app.get('/api/providers/logins/setup/:id', (c) => {
     const view = setup.get(c.req.param('id'));
-    return view ? c.json(view) : c.json({ error: 'No such sign-in' }, 404);
+    return view && !view.kingdomId ? c.json(view) : c.json({ error: 'No such sign-in' }, 404);
   });
 
   app.post('/api/providers/logins/setup/:id/code', async (c) => {
+    const view = setup.get(c.req.param('id'));
+    if (!view || view.kingdomId) return c.json({ error: 'No such sign-in' }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { code?: string };
     try {
-      setup.sendCode(c.req.param('id'), body.code ?? '');
+      setup.sendCode(view.id, body.code ?? '');
       return c.json({ ok: true });
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
@@ -150,7 +152,9 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
   });
 
   app.delete('/api/providers/logins/setup/:id', (c) => {
-    setup.cancel(c.req.param('id'));
+    const view = setup.get(c.req.param('id'));
+    if (view?.kingdomId) return c.json({ error: 'No such sign-in' }, 404);
+    if (view) setup.cancel(view.id);
     return c.json({ ok: true });
   });
 

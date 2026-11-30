@@ -122,8 +122,17 @@ test('a forwarded request from another origin, or a write with none, is refused,
 
   const noOrigin = await forward('POST', '/api/threads', { body: {} });
   expect(noOrigin.status).toBe(403);
-  for (const path of ['/api/kingdom/disconnect', '/api/kingdom/cancel'])
+  for (const path of [
+    '/api/kingdom/disconnect',
+    '/api/kingdom/cancel',
+    '/api/kingdom/logins/start',
+    '/api/kingdom/logins/upload',
+  ])
     expect((await forward('POST', path, { body: {}, headers: { origin } })).status).toBe(403);
+  expect((await forward('GET', '/api/kingdom/logins/setup/any')).status).toBe(403);
+  expect(
+    (await forward('DELETE', '/api/kingdom/logins/setup/any', { headers: { origin } })).status,
+  ).toBe(403);
 
   const id = await integrationId();
   const pair = await forward('POST', '/api/kingdom/pair', {

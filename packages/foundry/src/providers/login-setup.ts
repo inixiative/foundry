@@ -159,7 +159,11 @@ export class LoginSetup {
     if (!NAME.test(label)) throw Error('Name the login in 1 to 40 characters');
     if (runtime !== 'claude' && runtime !== 'codex')
       throw Error('Only Claude and Codex logins can be added here');
-    if ([...this.running.values()].some((r) => r.view.state === 'signing-in'))
+    if (
+      [...this.running.values()].some((r) =>
+        ['starting', 'signing-in', 'saving'].includes(r.view.state),
+      )
+    )
       throw Error('Finish or cancel the sign-in in progress first');
     const id = Bun.randomUUIDv7();
     let directory: string;
@@ -212,7 +216,11 @@ export class LoginSetup {
     } catch {
       /* Already gone. */
     }
-    rmSync(running.directory, { recursive: true, force: true });
+    try {
+      rmSync(running.directory, { recursive: true, force: true });
+    } catch {
+      /* Child may still be exiting; `run()` wipes the directory again once it exits. */
+    }
   }
 
   private async run(running: Running) {
@@ -234,7 +242,11 @@ export class LoginSetup {
     };
     const token = await maskedOutput(child.output, show);
     const code = await child.exited;
-    if ((view.state as SetupState) === 'cancelled') return;
+    if ((view.state as SetupState) === 'cancelled') {
+      running.child = undefined;
+      rmSync(directory, { recursive: true, force: true });
+      return;
+    }
     if (code !== 0)
       throw Error(
         view.runtime === 'claude'

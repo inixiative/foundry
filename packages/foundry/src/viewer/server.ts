@@ -220,9 +220,9 @@ export function createViewer(config: ViewerConfig) {
   // Requests a paired Kingdom forwarded over its Installation socket; Kingdom admitted the person.
   const viaKingdom = new WeakSet<Request>();
   const reads = (method: string) => method === 'GET' || method === 'HEAD';
-  // why: which Kingdoms this machine answers to changes only on the machine
+  // why: which Kingdoms this machine answers to (and Kingdom credential uploads) change only on the machine
   const machineOnly = (method: string, path: string) =>
-    !reads(method) && path.startsWith('/api/kingdom/');
+    path.startsWith('/api/kingdom/logins/') || (!reads(method) && path.startsWith('/api/kingdom/'));
   // The viewer answers this machine (a loopback host, through no proxy) and what a paired Kingdom
   // forwards; nothing else.
   app.use('*', async (c, next) => {
@@ -759,7 +759,10 @@ export function createViewer(config: ViewerConfig) {
       const thread = directory.get(threadId);
       return thread ? (threadTitle(thread.meta)?.text ?? thread.id) : undefined;
     },
-    config.logins?.setup,
+    {
+      loginSetup: config.logins?.setup,
+      isRemoteRequest: (request) => viaKingdom.has(request),
+    },
   );
   registerDeviceRoutes(app, configStore, config.deviceIdentityPath);
   registerKeychainRoutes(app, keychain);

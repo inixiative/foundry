@@ -16,6 +16,7 @@ import {
 import { readSetupToken } from '../src/providers/native-authentication';
 import { ConfigStore, defaultConfig } from '../src/viewer/config';
 import { registerKingdomRoutes } from '../src/viewer/routes/kingdom';
+import { registerLoginRoutes } from '../src/viewer/routes/logins';
 
 const TOKEN = `sk-ant-oat01-${'x'.repeat(40)}`;
 let root: string;
@@ -220,8 +221,7 @@ test('Kingdom upload sign-in streams PTY, uploads token straight to Kingdom, and
     { all: () => [], connected: () => true, remove: () => {} } as never,
     { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
     undefined,
-    setup,
-    upload,
+    { loginSetup: setup, uploadLogin: upload },
   );
   const kingdomId = kingdomIntegrationId(paired);
 
@@ -259,7 +259,7 @@ test('Kingdom upload sign-in streams PTY, uploads token straight to Kingdom, and
   expect((await store.load()).nativeAuthentication).toBeUndefined();
 });
 
-test('POST /api/kingdom/logins/upload pushes existing Foundry Claude/Codex logins and refuses keychain-only own Claude', async () => {
+test('POST /api/kingdom/logins/upload pushes existing Foundry Claude setup-token logins and refuses keychain-only Claude or rotating Codex', async () => {
   const configDir = join(root, 'foundry');
   const store = new ConfigStore(configDir);
   const paired = {
@@ -272,9 +272,11 @@ test('POST /api/kingdom/logins/upload pushes existing Foundry Claude/Codex login
   const claudeOwnId = Bun.randomUUIDv7();
   const codexLocalId = Bun.randomUUIDv7();
   const claudeDir = join(configDir, 'logins', claudeLocalId);
+  mkdirSync(claudeDir, { recursive: true, mode: 0o700 });
   const tokenFile = join(claudeDir, 'setup-token.json');
   writePrivateJson(tokenFile, { token: TOKEN });
   const codexDir = join(configDir, 'logins', codexLocalId);
+  mkdirSync(codexDir, { recursive: true, mode: 0o700 });
   writePrivateJson(join(codexDir, 'auth.json'), {
     tokens: { access_token: 'cdx-access', refresh_token: 'cdx-refresh', id_token: 'cdx-id' },
   });
@@ -315,12 +317,18 @@ test('POST /api/kingdom/logins/upload pushes existing Foundry Claude/Codex login
   const upload = async (
     _dir: string,
     _integration: { url: string; integrationId: string },
-    runtime: string,
-    login: Record<string, unknown>,
+    runtime: 'claude' | 'codex' | 'muse',
+    login: { accessToken: string; refreshToken?: string; idToken?: string },
     name?: string,
   ) => {
     uploaded.push({ runtime, login, name });
-    return { integrationId: `int-${runtime}`, credentialId: `cred-${runtime}`, expiresAt: null };
+    return {
+      integrationId: `int-${runtime}`,
+      credentialId: `cred-${runtime}`,
+      resourceId: `res-${runtime}`,
+      capacityId: `cap-${runtime}`,
+      owner: { ownerModel: 'User' },
+    };
   };
 
   const app = new Hono();
@@ -331,8 +339,7 @@ test('POST /api/kingdom/logins/upload pushes existing Foundry Claude/Codex login
     { all: () => [], connected: () => true, remove: () => {} } as never,
     { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
     undefined,
-    undefined,
-    upload as never,
+    { uploadLogin: upload },
   );
   const kingdomId = kingdomIntegrationId(paired);
 
@@ -345,21 +352,17 @@ test('POST /api/kingdom/logins/upload pushes existing Foundry Claude/Codex login
   const claudeBody = await claudeRes.json();
   expect(JSON.stringify(claudeBody)).not.toContain(TOKEN);
   expect(claudeBody).toMatchObject({ ok: true, runtime: 'claude', name: 'Work Claude' });
+  expect(uploaded).toEqual([
+    { runtime: 'claude', login: { accessToken: TOKEN }, name: 'Work Claude' },
+  ]);
 
   const codexRes = await app.request('/api/kingdom/logins/upload', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ kingdomId, loginId: codexLocalId }),
   });
-  expect(codexRes.status).toBe(200);
-  expect(uploaded).toEqual([
-    { runtime: 'claude', login: { accessToken: TOKEN }, name: 'Work Claude' },
-    {
-      runtime: 'codex',
-      login: { accessToken: 'cdx-access', refreshToken: 'cdx-refresh', idToken: 'cdx-id' },
-      name: 'Work Codex',
-    },
-  ]);
+  expect(codexRes.status).toBe(400);
+  expect(((await codexRes.json()) as { error: string }).error).toMatch(/refresh token/);
 
   const keychainRes = await app.request('/api/kingdom/logins/upload', {
     method: 'POST',
@@ -368,4 +371,88 @@ test('POST /api/kingdom/logins/upload pushes existing Foundry Claude/Codex login
   });
   expect(keychainRes.status).toBe(400);
   expect(((await keychainRes.json()) as { error: string }).error).toMatch(/OS keychain/);
+});
+
+test('Kingdom login setups are hidden from /api/providers/logins/setup/* and remote /api/kingdom/status', async () => {
+  const configDir = join(root, 'foundry');
+  const store = new ConfigStore(configDir);
+  const paired = {
+    url: 'https://api.kingdom.inixiative.com',
+    owner: `Organization::${Bun.randomUUIDv7()}:`,
+    integrationId: Bun.randomUUIDv7(),
+    signetId: Bun.randomUUIDv7(),
+  };
+  await store.save({ ...defaultConfig(), kingdomIntegrations: [paired] });
+
+  const fake = fakeSetupToken();
+  const setup = new LoginSetup({
+    foundryDir: configDir,
+    store,
+    spawn: fake.spawn,
+    upload: async () => ({
+      integrationId: 'int-1',
+      credentialId: 'cred-1',
+      resourceId: 'res-1',
+      capacityId: 'cap-1',
+      owner: { ownerModel: 'Organization' },
+    }),
+  });
+  let remote = false;
+  const app = new Hono();
+  registerKingdomRoutes(
+    app,
+    store,
+    configDir,
+    { all: () => [], connected: () => true, remove: () => {} } as never,
+    { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
+    undefined,
+    { loginSetup: setup, isRemoteRequest: () => remote },
+  );
+  registerLoginRoutes(app, {
+    configStore: store,
+    foundryDir: configDir,
+    pools: {},
+    setup,
+    runs: { recent: () => [] } as never,
+  });
+
+  const kingdomId = kingdomIntegrationId(paired);
+  const startRes = await app.request('/api/kingdom/logins/start', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kingdomId, runtime: 'claude', name: 'Org Claude' }),
+  });
+  expect(startRes.status).toBe(200);
+  const started = (await startRes.json()) as { id: string };
+
+  // Provider login setup routes must refuse Kingdom-targeted setups.
+  expect((await app.request(`/api/providers/logins/setup/${started.id}`)).status).toBe(404);
+  expect(
+    (
+      await app.request(`/api/providers/logins/setup/${started.id}/code`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: 'hijack' }),
+      })
+    ).status,
+  ).toBe(404);
+  expect(
+    (await app.request(`/api/providers/logins/setup/${started.id}`, { method: 'DELETE' })).status,
+  ).toBe(404);
+
+  // Local status exposes the active setup; remote tunnel status hides it.
+  const localStatus = (await (await app.request('/api/kingdom/status')).json()) as {
+    loginSetups: Array<{ id: string }>;
+  };
+  expect(localStatus.loginSetups.map((item) => item.id)).toContain(started.id);
+
+  remote = true;
+  const remoteStatus = (await (await app.request('/api/kingdom/status')).json()) as {
+    loginSetups: Array<{ id: string }>;
+  };
+  expect(remoteStatus.loginSetups).toEqual([]);
+
+  // Clean up running setup.
+  setup.cancel(started.id);
+  await settled(setup, started.id);
 });
