@@ -15,7 +15,8 @@
  * The first login added to a runtime keeps this machine's own login (`~/.claude`) in the pool, so
  * adding a second subscription never drops the first; it can be named or removed like any other.
  */
-import { mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writePrivateJson } from '../client/private-file';
 import type { ConfigStore, FoundryConfig } from '../viewer/config';
@@ -24,12 +25,24 @@ import {
   FOUNDRY_LOGIN_MARKER,
   type NativeProfileSource,
 } from './default-profiles';
-import { maskedOutput, prepareCodexLoginHome, readCodexLogin } from './kingdom-subscription-login';
+import {
+  maskedOutput,
+  prepareCodexLoginHome,
+  readCodexLogin,
+  uploadSubscriptionLogin,
+} from './kingdom-subscription-login';
 import { withoutCompetingCredentials } from './native-authentication';
 import { assertProfile } from './private-profile';
 import type { PooledRuntime } from './subscription-policy';
 
 export type SetupState = 'starting' | 'signing-in' | 'saving' | 'done' | 'failed' | 'cancelled';
+
+export interface KingdomUploadTarget {
+  kingdomId: string;
+  url: string;
+  integrationId: string;
+  configDir: string;
+}
 
 export interface LoginSetupView {
   id: string;
@@ -43,8 +56,11 @@ export interface LoginSetupView {
   /** The CLI's output, tokens masked, last few lines. */
   output: string;
   error?: string;
-  /** The login it made, once saved. */
+  /** The login it made, once saved locally. */
   loginId?: string;
+  /** When uploading directly to a paired Kingdom, its paired id and created integration id. */
+  kingdomId?: string;
+  uploadedIntegrationId?: string;
 }
 
 /** A sign-in command on a terminal of its own: what it prints, what is typed into it, how it ends. */
@@ -58,6 +74,7 @@ export interface SignInProcess {
 interface Running {
   view: LoginSetupView;
   directory: string;
+  target?: KingdomUploadTarget;
   child?: SignInProcess;
   endedAt?: number;
 }
@@ -116,6 +133,8 @@ export interface LoginSetupOptions {
   store: ConfigStore;
   /** Test seam: runs the sign-in command in `env` on a terminal. */
   spawn?: (argv: string[], env: Record<string, string | undefined>) => SignInProcess;
+  /** Test seam: uploads a finished login directly to a paired Kingdom. */
+  upload?: typeof uploadSubscriptionLogin;
   /** Called when a login is added, renamed or removed. */
   changed?: () => void;
 }
@@ -135,20 +154,30 @@ export class LoginSetup {
     return [...this.running.values()].map((r) => r.view);
   }
 
-  start(runtime: PooledRuntime, name: string): LoginSetupView {
+  start(runtime: PooledRuntime, name: string, target?: KingdomUploadTarget): LoginSetupView {
     const label = name.trim();
     if (!NAME.test(label)) throw Error('Name the login in 1 to 40 characters');
     if (runtime !== 'claude' && runtime !== 'codex')
       throw Error('Only Claude and Codex logins can be added here');
-    if ([...this.running.values()].some((r) => r.view.state === 'signing-in'))
+    if (
+      [...this.running.values()].some((r) =>
+        ['starting', 'signing-in', 'saving'].includes(r.view.state),
+      )
+    )
       throw Error('Finish or cancel the sign-in in progress first');
     const id = Bun.randomUUIDv7();
-    const root = join(this.options.foundryDir, 'logins');
-    mkdirSync(root, { recursive: true, mode: 0o700 });
-    const directory = join(root, id);
-    mkdirSync(directory, { mode: 0o700 });
-    // This home holds only the sign-in: a main thread on it takes the user's own setup.
-    writePrivateJson(join(directory, FOUNDRY_LOGIN_MARKER), { runtime, name: label });
+    let directory: string;
+    if (target) {
+      directory = mkdtempSync(join(tmpdir(), 'foundry-kingdom-login-'));
+      chmodSync(directory, 0o700);
+    } else {
+      const root = join(this.options.foundryDir, 'logins');
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      directory = join(root, id);
+      mkdirSync(directory, { mode: 0o700 });
+      // This home holds only the sign-in: a main thread on it takes the user's own setup.
+      writePrivateJson(join(directory, FOUNDRY_LOGIN_MARKER), { runtime, name: label });
+    }
     const view: LoginSetupView = {
       id,
       runtime,
@@ -156,8 +185,9 @@ export class LoginSetup {
       state: 'starting',
       wantsCode: false,
       output: '',
+      ...(target ? { kingdomId: target.kingdomId } : {}),
     };
-    const running: Running = { view, directory };
+    const running: Running = { view, directory, target };
     this.running.set(id, running);
     void this.run(running).catch((error: unknown) => this.fail(running, error));
     return view;
@@ -186,7 +216,11 @@ export class LoginSetup {
     } catch {
       /* Already gone. */
     }
-    rmSync(running.directory, { recursive: true, force: true });
+    try {
+      rmSync(running.directory, { recursive: true, force: true });
+    } catch {
+      /* Child may still be exiting; `run()` wipes the directory again once it exits. */
+    }
   }
 
   private async run(running: Running) {
@@ -208,7 +242,11 @@ export class LoginSetup {
     };
     const token = await maskedOutput(child.output, show);
     const code = await child.exited;
-    if ((view.state as SetupState) === 'cancelled') return;
+    if ((view.state as SetupState) === 'cancelled') {
+      running.child = undefined;
+      rmSync(directory, { recursive: true, force: true });
+      return;
+    }
     if (code !== 0)
       throw Error(
         view.runtime === 'claude'
@@ -217,6 +255,32 @@ export class LoginSetup {
       );
     view.state = 'saving';
     const real = realpathSync(directory);
+    if (running.target) {
+      try {
+        const nativeLogin =
+          view.runtime === 'claude'
+            ? (() => {
+                if (!token) throw Error('claude setup-token did not print a token');
+                return { accessToken: token };
+              })()
+            : readCodexLogin(real);
+        const stored = await (this.options.upload ?? uploadSubscriptionLogin)(
+          running.target.configDir,
+          running.target,
+          view.runtime,
+          nativeLogin,
+          view.name,
+        );
+        view.uploadedIntegrationId = stored.integrationId;
+        view.state = 'done';
+        view.wantsCode = false;
+        running.endedAt = Date.now();
+        running.child = undefined;
+      } finally {
+        rmSync(real, { recursive: true, force: true });
+      }
+      return;
+    }
     const login: NativeProfileSource = {
       id: view.id,
       integrationId: Bun.randomUUIDv7(),

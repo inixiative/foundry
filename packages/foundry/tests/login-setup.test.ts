@@ -3,7 +3,10 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Hono } from 'hono';
+import { writePrivateJson } from '../src/client/private-file';
 import { isFoundryLogin } from '../src/providers/default-profiles';
+import { kingdomIntegrationId } from '../src/providers/kingdom-installation-connection';
 import {
   LoginSetup,
   removeLogin,
@@ -12,6 +15,8 @@ import {
 } from '../src/providers/login-setup';
 import { readSetupToken } from '../src/providers/native-authentication';
 import { ConfigStore, defaultConfig } from '../src/viewer/config';
+import { registerKingdomRoutes } from '../src/viewer/routes/kingdom';
+import { registerLoginRoutes } from '../src/viewer/routes/logins';
 
 const TOKEN = `sk-ant-oat01-${'x'.repeat(40)}`;
 let root: string;
@@ -164,4 +169,290 @@ test('a sign-in that ends without a token fails and leaves nothing behind', asyn
   expect(view.state).toBe('failed');
   expect(existsSync(join(root, 'foundry', 'logins', started.id))).toBe(false);
   expect((await store.load()).nativeAuthentication).toBeUndefined();
+});
+
+test('Kingdom upload sign-in streams PTY, uploads token straight to Kingdom, and keeps nothing on disk', async () => {
+  const configDir = join(root, 'foundry');
+  const store = new ConfigStore(configDir);
+  const paired = {
+    url: 'https://api.kingdom.inixiative.com',
+    owner: `Organization::${Bun.randomUUIDv7()}:`,
+    integrationId: Bun.randomUUIDv7(),
+    signetId: Bun.randomUUIDv7(),
+  };
+  await store.save({ ...defaultConfig(), kingdomIntegrations: [paired] });
+  const fake = fakeSetupToken();
+  const uploaded: Array<{
+    url: string;
+    integrationId: string;
+    runtime: string;
+    token: string;
+    name?: string;
+  }> = [];
+  const upload = async (
+    _dir: string,
+    integration: { url: string; integrationId: string },
+    runtime: string,
+    login: { accessToken: string },
+    name?: string,
+  ) => {
+    uploaded.push({
+      url: integration.url,
+      integrationId: integration.integrationId,
+      runtime,
+      token: login.accessToken,
+      name,
+    });
+    return {
+      integrationId: 'int-claude-99',
+      credentialId: 'cred-1',
+      resourceId: 'res-1',
+      capacityId: 'cap-1',
+      owner: { ownerModel: 'Organization' },
+    };
+  };
+
+  const setup = new LoginSetup({ foundryDir: configDir, store, spawn: fake.spawn, upload });
+  const app = new Hono();
+  registerKingdomRoutes(
+    app,
+    store,
+    configDir,
+    { all: () => [], connected: () => true, remove: () => {} } as never,
+    { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
+    undefined,
+    { loginSetup: setup, uploadLogin: upload },
+  );
+  const kingdomId = kingdomIntegrationId(paired);
+
+  const startRes = await app.request('/api/kingdom/logins/start', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kingdomId, runtime: 'claude', name: 'Org Claude' }),
+  });
+  expect(startRes.status).toBe(200);
+  const started = (await startRes.json()) as { id: string; kingdomId: string };
+  expect(started.kingdomId).toBe(kingdomId);
+  await Bun.sleep(10);
+
+  const codeRes = await app.request(`/api/kingdom/logins/setup/${started.id}/code`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code: 'auth-code-123' }),
+  });
+  expect(codeRes.status).toBe(200);
+
+  const done = await settled(setup, started.id);
+  expect(done.state).toBe('done');
+  expect(done.uploadedIntegrationId).toBe('int-claude-99');
+  expect(JSON.stringify(done)).not.toContain(TOKEN);
+  expect(uploaded).toEqual([
+    {
+      url: paired.url,
+      integrationId: paired.integrationId,
+      runtime: 'claude',
+      token: TOKEN,
+      name: 'Org Claude',
+    },
+  ]);
+  expect(existsSync(fake.seen.env!.CLAUDE_CONFIG_DIR!)).toBe(false);
+  expect((await store.load()).nativeAuthentication).toBeUndefined();
+});
+
+test('POST /api/kingdom/logins/upload pushes existing Foundry Claude setup-token logins and refuses keychain-only Claude or rotating Codex', async () => {
+  const configDir = join(root, 'foundry');
+  const store = new ConfigStore(configDir);
+  const paired = {
+    url: 'https://api.kingdom.inixiative.com',
+    owner: `User:${Bun.randomUUIDv7()}::`,
+    integrationId: Bun.randomUUIDv7(),
+    signetId: Bun.randomUUIDv7(),
+  };
+  const claudeLocalId = Bun.randomUUIDv7();
+  const claudeOwnId = Bun.randomUUIDv7();
+  const codexLocalId = Bun.randomUUIDv7();
+  const claudeDir = join(configDir, 'logins', claudeLocalId);
+  mkdirSync(claudeDir, { recursive: true, mode: 0o700 });
+  const tokenFile = join(claudeDir, 'setup-token.json');
+  writePrivateJson(tokenFile, { token: TOKEN });
+  const codexDir = join(configDir, 'logins', codexLocalId);
+  mkdirSync(codexDir, { recursive: true, mode: 0o700 });
+  writePrivateJson(join(codexDir, 'auth.json'), {
+    tokens: { access_token: 'cdx-access', refresh_token: 'cdx-refresh', id_token: 'cdx-id' },
+  });
+
+  await store.save({
+    ...defaultConfig(),
+    kingdomIntegrations: [paired],
+    nativeAuthentication: [
+      {
+        id: claudeLocalId,
+        integrationId: Bun.randomUUIDv7(),
+        runtime: 'claude',
+        mode: 'native-profile',
+        profileDirectory: claudeDir,
+        tokenFile,
+        name: 'Work Claude',
+      },
+      {
+        id: claudeOwnId,
+        integrationId: Bun.randomUUIDv7(),
+        runtime: 'claude',
+        mode: 'native-profile',
+        profileDirectory: join(process.env.HOME!, '.claude'),
+        name: 'Own Claude',
+      },
+      {
+        id: codexLocalId,
+        integrationId: Bun.randomUUIDv7(),
+        runtime: 'codex',
+        mode: 'native-profile',
+        profileDirectory: codexDir,
+        name: 'Work Codex',
+      },
+    ],
+  });
+
+  const uploaded: Array<{ runtime: string; login: Record<string, unknown>; name?: string }> = [];
+  const upload = async (
+    _dir: string,
+    _integration: { url: string; integrationId: string },
+    runtime: 'claude' | 'codex' | 'muse',
+    login: { accessToken: string; refreshToken?: string; idToken?: string },
+    name?: string,
+  ) => {
+    uploaded.push({ runtime, login, name });
+    return {
+      integrationId: `int-${runtime}`,
+      credentialId: `cred-${runtime}`,
+      resourceId: `res-${runtime}`,
+      capacityId: `cap-${runtime}`,
+      owner: { ownerModel: 'User' },
+    };
+  };
+
+  const app = new Hono();
+  registerKingdomRoutes(
+    app,
+    store,
+    configDir,
+    { all: () => [], connected: () => true, remove: () => {} } as never,
+    { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
+    undefined,
+    { uploadLogin: upload },
+  );
+  const kingdomId = kingdomIntegrationId(paired);
+
+  const claudeRes = await app.request('/api/kingdom/logins/upload', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kingdomId, loginId: claudeLocalId }),
+  });
+  expect(claudeRes.status).toBe(200);
+  const claudeBody = await claudeRes.json();
+  expect(JSON.stringify(claudeBody)).not.toContain(TOKEN);
+  expect(claudeBody).toMatchObject({ ok: true, runtime: 'claude', name: 'Work Claude' });
+  expect(uploaded).toEqual([
+    { runtime: 'claude', login: { accessToken: TOKEN }, name: 'Work Claude' },
+  ]);
+
+  const codexRes = await app.request('/api/kingdom/logins/upload', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kingdomId, loginId: codexLocalId }),
+  });
+  expect(codexRes.status).toBe(400);
+  expect(((await codexRes.json()) as { error: string }).error).toMatch(/refresh token/);
+
+  const keychainRes = await app.request('/api/kingdom/logins/upload', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kingdomId, loginId: claudeOwnId }),
+  });
+  expect(keychainRes.status).toBe(400);
+  expect(((await keychainRes.json()) as { error: string }).error).toMatch(/OS keychain/);
+});
+
+test('Kingdom login setups are hidden from /api/providers/logins/setup/* and remote /api/kingdom/status', async () => {
+  const configDir = join(root, 'foundry');
+  const store = new ConfigStore(configDir);
+  const paired = {
+    url: 'https://api.kingdom.inixiative.com',
+    owner: `Organization::${Bun.randomUUIDv7()}:`,
+    integrationId: Bun.randomUUIDv7(),
+    signetId: Bun.randomUUIDv7(),
+  };
+  await store.save({ ...defaultConfig(), kingdomIntegrations: [paired] });
+
+  const fake = fakeSetupToken();
+  const setup = new LoginSetup({
+    foundryDir: configDir,
+    store,
+    spawn: fake.spawn,
+    upload: async () => ({
+      integrationId: 'int-1',
+      credentialId: 'cred-1',
+      resourceId: 'res-1',
+      capacityId: 'cap-1',
+      owner: { ownerModel: 'Organization' },
+    }),
+  });
+  let remote = false;
+  const app = new Hono();
+  registerKingdomRoutes(
+    app,
+    store,
+    configDir,
+    { all: () => [], connected: () => true, remove: () => {} } as never,
+    { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
+    undefined,
+    { loginSetup: setup, isRemoteRequest: () => remote },
+  );
+  registerLoginRoutes(app, {
+    configStore: store,
+    foundryDir: configDir,
+    pools: {},
+    setup,
+    runs: { recent: () => [] } as never,
+  });
+
+  const kingdomId = kingdomIntegrationId(paired);
+  const startRes = await app.request('/api/kingdom/logins/start', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kingdomId, runtime: 'claude', name: 'Org Claude' }),
+  });
+  expect(startRes.status).toBe(200);
+  const started = (await startRes.json()) as { id: string };
+
+  // Provider login setup routes must refuse Kingdom-targeted setups.
+  expect((await app.request(`/api/providers/logins/setup/${started.id}`)).status).toBe(404);
+  expect(
+    (
+      await app.request(`/api/providers/logins/setup/${started.id}/code`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: 'hijack' }),
+      })
+    ).status,
+  ).toBe(404);
+  expect(
+    (await app.request(`/api/providers/logins/setup/${started.id}`, { method: 'DELETE' })).status,
+  ).toBe(404);
+
+  // Local status exposes the active setup; remote tunnel status hides it.
+  const localStatus = (await (await app.request('/api/kingdom/status')).json()) as {
+    loginSetups: Array<{ id: string }>;
+  };
+  expect(localStatus.loginSetups.map((item) => item.id)).toContain(started.id);
+
+  remote = true;
+  const remoteStatus = (await (await app.request('/api/kingdom/status')).json()) as {
+    loginSetups: Array<{ id: string }>;
+  };
+  expect(remoteStatus.loginSetups).toEqual([]);
+
+  // Clean up running setup.
+  setup.cancel(started.id);
+  await settled(setup, started.id);
 });

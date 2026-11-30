@@ -22,6 +22,11 @@ import {
   pairKingdomIntegration,
   withdrawKingdomRegistration,
 } from '../../providers/kingdom-pairing';
+import {
+  readStoredSubscriptionLogin,
+  uploadSubscriptionLogin,
+} from '../../providers/kingdom-subscription-login';
+import type { LoginSetup } from '../../providers/login-setup';
 import type { ConfigStore } from '../config';
 
 /** The operations each asked-for resource picks (a Project row asks for none). */
@@ -109,6 +114,38 @@ export function incomingRequests(
 const pairSchema = kingdomPairInputSchema.extend({ replace: z.string().optional() }).strict();
 const disconnectSchema = z.object({ id: z.string().min(1) }).strict();
 const viewerSchema = z.object({ id: z.string().min(1), opensViewer: z.boolean() }).strict();
+const loginNameSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .regex(/^[^\r\n\0]*$/)
+  .optional();
+const kingdomLoginStartSchema = z
+  .object({
+    kingdomId: z.string().min(1),
+    runtime: z.enum(['claude', 'codex']),
+    name: loginNameSchema,
+  })
+  .strict();
+const kingdomLoginUploadSchema = z
+  .object({
+    kingdomId: z.string().min(1),
+    loginId: z.string().min(1),
+    name: loginNameSchema,
+  })
+  .strict();
+const kingdomLoginCodeSchema = z.object({ code: z.string().min(1) }).strict();
+
+const DEFAULT_SUBSCRIPTION_NAMES = {
+  claude: 'Claude subscription',
+  codex: 'ChatGPT subscription',
+} as const;
+
+export interface KingdomRoutesOptions {
+  loginSetup?: LoginSetup;
+  uploadLogin?: typeof uploadSubscriptionLogin;
+  isRemoteRequest?: (request: Request) => boolean;
+}
 
 /** A message safe to show: our own errors as written, anything else generic. */
 const shown = (error: unknown, fallback: string) =>
@@ -133,10 +170,14 @@ export function registerKingdomRoutes(
   connections: KingdomInstallationConnections,
   holders: KingdomHolders,
   threadNames: ThreadNames = () => undefined,
+  options: KingdomRoutesOptions = {},
 ) {
+  const loginSetup = options.loginSetup;
+  const uploadLogin = options.uploadLogin ?? uploadSubscriptionLogin;
+  const isRemoteRequest = options.isRemoteRequest ?? (() => false);
   let pairing: Pairing | undefined;
   let failure: string | undefined;
-  const status = async () => {
+  const status = async (includeLocalLogins = true) => {
     const config = await store.load();
     const integrations = await Promise.all(
       (config.kingdomIntegrations ?? []).map(async (integration) => {
@@ -182,6 +223,9 @@ export function registerKingdomRoutes(
             },
           }
         : {}),
+      loginSetups: includeLocalLogins
+        ? (loginSetup?.list().filter((setup) => setup.kingdomId) ?? [])
+        : [],
       ...(failure ? { error: failure } : {}),
     };
   };
@@ -189,7 +233,7 @@ export function registerKingdomRoutes(
     c.header('Cache-Control', 'no-store');
     return next();
   });
-  app.get('/api/kingdom/status', async (c) => c.json(await status()));
+  app.get('/api/kingdom/status', async (c) => c.json(await status(!isRemoteRequest(c.req.raw))));
   // Incoming: parties asking to join this Foundry's threads. Nothing runs until the owner accepts in
   // Kingdom (the request's reviewUrl); Foundry only shows them, read from the Installation snapshot.
   app.get('/api/kingdom/incoming', async (c) =>
@@ -317,6 +361,85 @@ export function registerKingdomRoutes(
     connections.remove(removed.id);
     holders.forget(removed.id);
     if (pairing?.replace === removed.id) await cancelPairing(pairing);
+    for (const setup of loginSetup?.list() ?? [])
+      if (setup.kingdomId === removed.id) loginSetup?.cancel(setup.id);
     return c.json(await status());
+  });
+
+  app.post('/api/kingdom/logins/start', async (c) => {
+    if (!loginSetup) return c.json({ error: 'Subscription sign-in is unavailable here.' }, 503);
+    const parsed = kingdomLoginStartSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Choose a paired Kingdom and runtime.' }, 400);
+    const integration = ((await store.load()).kingdomIntegrations ?? []).find(
+      (candidate) => kingdomIntegrationId(candidate) === parsed.data.kingdomId,
+    );
+    if (!integration) return c.json({ error: 'That Kingdom is not paired.' }, 404);
+    const label = parsed.data.name || DEFAULT_SUBSCRIPTION_NAMES[parsed.data.runtime];
+    try {
+      const view = loginSetup.start(parsed.data.runtime, label, {
+        kingdomId: parsed.data.kingdomId,
+        url: integration.url,
+        integrationId: integration.integrationId,
+        configDir,
+      });
+      return c.json(view);
+    } catch (error) {
+      return c.json({ error: shown(error, 'Could not start subscription sign-in.') }, 400);
+    }
+  });
+
+  app.get('/api/kingdom/logins/setup/:id', (c) => {
+    const view = loginSetup?.get(c.req.param('id'));
+    return view?.kingdomId ? c.json(view) : c.json({ error: 'No such sign-in' }, 404);
+  });
+
+  app.post('/api/kingdom/logins/setup/:id/code', async (c) => {
+    const view = loginSetup?.get(c.req.param('id'));
+    if (!view?.kingdomId || !loginSetup) return c.json({ error: 'No such sign-in' }, 404);
+    const parsed = kingdomLoginCodeSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Paste the sign-in code.' }, 400);
+    try {
+      loginSetup.sendCode(view.id, parsed.data.code);
+      return c.json({ ok: true });
+    } catch (error) {
+      return c.json({ error: shown(error, 'Could not send sign-in code.') }, 400);
+    }
+  });
+
+  app.delete('/api/kingdom/logins/setup/:id', (c) => {
+    const view = loginSetup?.get(c.req.param('id'));
+    if (view?.kingdomId) loginSetup?.cancel(view.id);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/kingdom/logins/upload', async (c) => {
+    const parsed = kingdomLoginUploadSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json({ error: 'Choose a paired Kingdom and a Foundry login to upload.' }, 400);
+    const config = await store.load();
+    const integration = (config.kingdomIntegrations ?? []).find(
+      (candidate) => kingdomIntegrationId(candidate) === parsed.data.kingdomId,
+    );
+    if (!integration) return c.json({ error: 'That Kingdom is not paired.' }, 404);
+    const source = (config.nativeAuthentication ?? []).find(
+      (candidate) => candidate.mode === 'native-profile' && candidate.id === parsed.data.loginId,
+    );
+    if (source?.mode !== 'native-profile')
+      return c.json({ error: 'That Foundry login was not found.' }, 404);
+    if (source.runtime !== 'claude' && source.runtime !== 'codex')
+      return c.json({ error: 'Only Claude setup-token logins can be uploaded.' }, 400);
+    const label = parsed.data.name || source.name || DEFAULT_SUBSCRIPTION_NAMES[source.runtime];
+    try {
+      const login = readStoredSubscriptionLogin(source);
+      const stored = await uploadLogin(configDir, integration, source.runtime, login, label);
+      return c.json({
+        ok: true,
+        runtime: source.runtime,
+        name: label,
+        ...stored,
+      });
+    } catch (error) {
+      return c.json({ error: shown(error, 'Could not upload that login to Kingdom.') }, 400);
+    }
   });
 }

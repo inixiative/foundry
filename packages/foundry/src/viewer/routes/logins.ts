@@ -52,9 +52,9 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
       await Promise.all([pool.refresh(), pool.checkLogins()]);
       await pool.readAccounts();
       const state = pool.state(loginPoolSettings(configStore.config, runtime, project));
-      // A sign-in in progress shows as a login signing in.
+      // A local sign-in in progress shows as a login signing in (Kingdom-only uploads stay in Settings → Kingdom).
       for (const pending of setup.list())
-        if (pending.runtime === runtime && pending.state === 'signing-in')
+        if (!pending.kingdomId && pending.runtime === runtime && pending.state === 'signing-in')
           state.logins.push({
             id: pending.id,
             name: pending.name,
@@ -74,7 +74,7 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
     const kingdom = Object.entries(configStore.config.projects ?? {})
       .filter(([, p]) => p.enabled !== false && p.capacity === 'kingdom')
       .map(([id, p]) => ({ projectId: id, name: p.label ?? id }));
-    return c.json({ pools: states, setups: setup.list(), kingdom });
+    return c.json({ pools: states, setups: setup.list().filter((s) => !s.kingdomId), kingdom });
   });
 
   /** The logins each turn of a thread ran on. */
@@ -136,13 +136,15 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
 
   app.get('/api/providers/logins/setup/:id', (c) => {
     const view = setup.get(c.req.param('id'));
-    return view ? c.json(view) : c.json({ error: 'No such sign-in' }, 404);
+    return view && !view.kingdomId ? c.json(view) : c.json({ error: 'No such sign-in' }, 404);
   });
 
   app.post('/api/providers/logins/setup/:id/code', async (c) => {
+    const view = setup.get(c.req.param('id'));
+    if (!view || view.kingdomId) return c.json({ error: 'No such sign-in' }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { code?: string };
     try {
-      setup.sendCode(c.req.param('id'), body.code ?? '');
+      setup.sendCode(view.id, body.code ?? '');
       return c.json({ ok: true });
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
@@ -150,7 +152,9 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
   });
 
   app.delete('/api/providers/logins/setup/:id', (c) => {
-    setup.cancel(c.req.param('id'));
+    const view = setup.get(c.req.param('id'));
+    if (view?.kingdomId) return c.json({ error: 'No such sign-in' }, 404);
+    if (view) setup.cancel(view.id);
     return c.json({ ok: true });
   });
 
