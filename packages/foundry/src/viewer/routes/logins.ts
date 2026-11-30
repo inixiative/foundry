@@ -52,9 +52,9 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
       await Promise.all([pool.refresh(), pool.checkLogins()]);
       await pool.readAccounts();
       const state = pool.state(loginPoolSettings(configStore.config, runtime, project));
-      // A sign-in in progress shows as a login signing in.
+      // A local sign-in in progress shows as a login signing in (Kingdom-only uploads stay in Settings → Kingdom).
       for (const pending of setup.list())
-        if (pending.runtime === runtime && pending.state === 'signing-in')
+        if (!pending.kingdomId && pending.runtime === runtime && pending.state === 'signing-in')
           state.logins.push({
             id: pending.id,
             name: pending.name,
@@ -74,7 +74,7 @@ export function registerLoginRoutes(app: Hono, deps: LoginRoutesDeps): void {
     const kingdom = Object.entries(configStore.config.projects ?? {})
       .filter(([, p]) => p.enabled !== false && p.capacity === 'kingdom')
       .map(([id, p]) => ({ projectId: id, name: p.label ?? id }));
-    return c.json({ pools: states, setups: setup.list(), kingdom });
+    return c.json({ pools: states, setups: setup.list().filter((s) => !s.kingdomId), kingdom });
   });
 
   /** The logins each turn of a thread ran on. */

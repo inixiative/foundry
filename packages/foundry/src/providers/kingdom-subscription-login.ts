@@ -301,6 +301,28 @@ export function readCodexLogin(directory: string): NativeLogin {
   };
 }
 
+const claudeSetupTokenSchema = z.object({ token: z.string().min(1) });
+
+/** Reads a file-backed Claude setup token or Codex auth.json so Foundry can upload it to Kingdom. */
+export function readStoredSubscriptionLogin(source: {
+  runtime: string;
+  profileDirectory: string;
+  tokenFile?: string;
+}): NativeLogin {
+  if (source.runtime === 'claude') {
+    if (!source.tokenFile)
+      throw Error(
+        "This machine's own Claude login lives in the OS keychain; use Connect Claude subscription to sign in a dedicated token for Kingdom.",
+      );
+    const { token } = claudeSetupTokenSchema.parse(
+      readPrivateJson(source.tokenFile, 'Claude setup token'),
+    );
+    return { accessToken: token };
+  }
+  if (source.runtime === 'codex') return readCodexLogin(source.profileDirectory);
+  throw Error('Only Claude and Codex logins can be uploaded from Foundry');
+}
+
 /** Hands a login to the owner's Kingdom as this Installation; Kingdom keeps it on the owner's Integration. */
 export async function uploadSubscriptionLogin(
   configDir: string,

@@ -14,6 +14,8 @@ import { ComingSoon } from './coming-soon.js';
 import { devMode, setDevMode } from './dev-mode.js';
 import { operatorOf, ownerName } from './kingdom-holder.js';
 import { html, useEffect, useState } from './lib.js';
+import { showToast } from './store.js';
+import { readPools, useLoginPools } from './subscriptions.js';
 import { Switch } from './switch.js';
 
 const STATUS_TEXT = {
@@ -33,6 +35,150 @@ const kingdomHome = (state) => {
   }
 };
 
+const RUNTIME_TITLES = {
+  claude: 'Claude subscription',
+  codex: 'ChatGPT subscription',
+};
+
+/** Interactive local PTY sign-in whose finished token uploads straight to one paired Kingdom. */
+function KingdomLoginProgress({ setup, onDone }) {
+  const [view, setView] = useState(setup);
+  const [code, setCode] = useState('');
+  useEffect(() => {
+    let live = true;
+    const poll = async () => {
+      const res = await fetch(`/api/kingdom/logins/setup/${setup.id}`).catch(() => null);
+      const next = res?.ok ? await res.json().catch(() => null) : null;
+      if (!live || !next) return;
+      setView(next);
+      if (['done', 'failed', 'cancelled'].includes(next.state)) {
+        if (next.state === 'done') showToast(`${next.name} uploaded to Kingdom`, 'ok');
+        onDone(next);
+        return;
+      }
+      setTimeout(poll, 1_000);
+    };
+    poll();
+    return () => {
+      live = false;
+    };
+  }, [setup.id]);
+  const send = async () => {
+    const res = await fetch(`/api/kingdom/logins/setup/${setup.id}/code`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return showToast(body.error || 'Could not send sign-in code', 'error');
+    setCode('');
+  };
+  const cancel = async () => {
+    await fetch(`/api/kingdom/logins/setup/${setup.id}`, { method: 'DELETE' }).catch(() => {});
+    onDone({ ...view, state: 'cancelled' });
+  };
+  return html`<div class="pool-signin" data-state=${view.state}>
+    <div><strong>Uploading “${view.name}”.</strong> ${
+      view.state === 'failed'
+        ? html`<span role="alert">${view.error}</span>`
+        : view.state === 'saving'
+          ? 'Uploading encrypted login to Kingdom…'
+          : view.url
+            ? html`Finish sign-in in your browser, or <a href=${view.url} target="_blank" rel="noreferrer">open the sign-in page</a>.`
+            : 'Starting native sign-in…'
+    }</div>
+    ${
+      view.wantsCode || view.url
+        ? html`<div class="pool-add">
+            <input class="settings-input small mono" placeholder="Paste the code if the sign-in page shows one" value=${code}
+              aria-label="Kingdom sign-in code" onInput=${(e) => setCode(e.target.value)}
+              onKeyDown=${(e) => e.key === 'Enter' && code.trim() && send()} />
+            <button class="action-btn" disabled=${!code.trim()} onClick=${send}>Send code</button>
+          </div>`
+        : null
+    }
+    <details><summary>Sign-in output</summary><pre class="pool-output">${view.output}</pre></details>
+    <button class="action-btn subtle" onClick=${cancel}>${view.state === 'failed' ? 'Dismiss' : 'Cancel'}</button>
+  </div>`;
+}
+
+/** Upload Claude or ChatGPT subscriptions directly from this Foundry to a paired Kingdom owner. */
+function KingdomSubscriptions({
+  kingdom,
+  activeSetup,
+  uploadableLogins,
+  onStart,
+  onUpload,
+  onSetupDone,
+}) {
+  const [selectedLoginId, setSelectedLoginId] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const chosenId = selectedLoginId || uploadableLogins[0]?.id || '';
+  const startSignIn = async (runtime) => {
+    setUploading(true);
+    setUploadError('');
+    setNotice('');
+    try {
+      await onStart(kingdom.id, runtime, RUNTIME_TITLES[runtime]);
+    } catch (error) {
+      setUploadError(error.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+  const uploadExisting = async () => {
+    if (!chosenId) return;
+    setUploading(true);
+    setUploadError('');
+    setNotice('');
+    try {
+      const result = await onUpload(kingdom.id, chosenId);
+      setNotice(`Uploaded ${result.name} to Kingdom.`);
+      showToast(`${result.name} uploaded to Kingdom`, 'ok');
+    } catch (error) {
+      setUploadError(error.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+  return html`<section aria-label="Subscriptions">
+    <h4>Subscriptions</h4>
+    <p class="settings-desc">Sign in natively on this machine and upload encrypted to ${ownerName(kingdom.holder) ?? 'this Kingdom owner'} — nothing stays on disk.</p>
+    ${
+      activeSetup
+        ? html`<${KingdomLoginProgress} setup=${activeSetup} onDone=${(finalView) => {
+            if (finalView.state === 'done') setNotice(`Uploaded ${finalView.name} to Kingdom.`);
+            onSetupDone();
+          }} />`
+        : html`<div class="signet-actions">
+            <button class="action-btn subtle" disabled=${uploading || kingdom.status === 'revoked'}
+              onClick=${() => startSignIn('claude')}>Connect Claude subscription</button>
+            <button class="action-btn subtle" disabled=${uploading || kingdom.status === 'revoked'}
+              onClick=${() => startSignIn('codex')}>Connect ChatGPT subscription</button>
+          </div>`
+    }
+    ${
+      !activeSetup && uploadableLogins.length
+        ? html`<div class="pool-add">
+            <select class="settings-input small" aria-label="Foundry login to upload"
+              value=${chosenId} onChange=${(e) => setSelectedLoginId(e.target.value)}>
+              ${uploadableLogins.map(
+                (login) =>
+                  html`<option key=${login.id} value=${login.id}>${login.name} (${login.runtime === 'claude' ? 'Claude' : 'Codex'})</option>`,
+              )}
+            </select>
+            <button class="action-btn subtle" disabled=${uploading || !chosenId || kingdom.status === 'revoked'}
+              onClick=${uploadExisting}>${uploading ? 'Uploading…' : 'Upload to Kingdom'}</button>
+          </div>`
+        : null
+    }
+    ${notice && html`<p role="status" class="settings-desc">${notice}</p>`}
+    ${uploadError && html`<p role="alert">${uploadError}</p>`}
+  </section>`;
+}
+
 /**
  * One card per paired Kingdom, built around the Signet this Foundry holds from it (concept-v4,
  * Aron 11-02): Look (who it's for and what it grants), Manage (reconnect issues a new Signet;
@@ -40,10 +186,27 @@ const kingdomHome = (state) => {
  * What Kingdom doesn't give a paired Foundry yet (each grant's resource, actions and anchor, and the
  * request flow) says Coming soon.
  */
-function SignetCards({ integrations, busy, pending, onReconnect, onDisconnect, onOpensViewer }) {
+function SignetCards({
+  integrations,
+  loginSetups,
+  uploadableLogins,
+  busy,
+  pending,
+  onReconnect,
+  onDisconnect,
+  onOpensViewer,
+  onStartLogin,
+  onUploadLogin,
+  onSetupDone,
+}) {
   return html`<div class="signet-cards">${integrations.map((k) => {
     const holder = k.holder;
     const you = operatorOf(holder);
+    const activeSetup = (loginSetups ?? []).find(
+      (s) =>
+        s.kingdomId === k.id &&
+        (s.state === 'starting' || s.state === 'signing-in' || s.state === 'saving'),
+    );
     return html`<article key=${k.id} class="kingdom-row signet-card" data-status=${k.status} aria-label=${`${ownerName(holder) ?? 'Kingdom'} Signet`}>
       <header class="signet-card-head">
         <span><strong>${ownerName(holder) ?? 'Owner'}</strong>
@@ -73,10 +236,14 @@ function SignetCards({ integrations, busy, pending, onReconnect, onDisconnect, o
             Whoever manages this Foundry in ${new URL(k.url).host} may open it from there.
           </label>
         </section>
-        <section aria-label="Get more">
-          <h4>Get more</h4>
-          <${ComingSoon} inline=${true} what="Ask for more under it: a request the owner approves in Kingdom." />
-        </section>
+        <${KingdomSubscriptions}
+          kingdom=${k}
+          activeSetup=${activeSetup}
+          uploadableLogins=${uploadableLogins}
+          onStart=${onStartLogin}
+          onUpload=${onUploadLogin}
+          onSetupDone=${onSetupDone}
+        />
         <section aria-label="Adjust">
           <h4>Adjust</h4>
           <p class="settings-desc">Narrow what it grants, or revoke it, in Kingdom.</p>
@@ -138,6 +305,36 @@ export function KingdomSettings({ standalone = false }) {
       setBusy(false);
     }
   };
+  const poolData = useLoginPools();
+  useEffect(() => {
+    if (!poolData) void readPools();
+  }, []);
+  const uploadableLogins = (poolData?.pools ?? []).flatMap((pool) =>
+    (pool.logins ?? [])
+      .filter((login) => login.status !== 'signing-in' && (pool.runtime === 'codex' || !login.own))
+      .map((login) => ({ id: login.id, name: login.name, runtime: pool.runtime })),
+  );
+  const startLogin = async (kingdomId, runtime, name) => {
+    const response = await fetch('/api/kingdom/logins/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kingdomId, runtime, name }),
+    });
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(value.error || 'Could not start sign-in');
+    await refresh();
+    return value;
+  };
+  const uploadLogin = async (kingdomId, loginId) => {
+    const response = await fetch('/api/kingdom/logins/upload', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kingdomId, loginId }),
+    });
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(value.error || 'Could not upload login');
+    return value;
+  };
   const integrations = state?.integrations ?? [];
   const shown = error || state?.error;
   const target = replacing?.url ?? (devMode.value && url.trim() ? url.trim() : state?.defaultUrl);
@@ -156,10 +353,14 @@ export function KingdomSettings({ standalone = false }) {
         <div class="settings-card-header"><span class="settings-card-title">Your Signets · one per paired Kingdom</span></div>
         ${
           integrations.length
-            ? html`<${SignetCards} integrations=${integrations} busy=${busy} pending=${pending}
+            ? html`<${SignetCards} integrations=${integrations} loginSetups=${state.loginSetups}
+                uploadableLogins=${uploadableLogins} busy=${busy} pending=${pending}
                 onReconnect=${(k) => setReplacing(k)}
                 onDisconnect=${(k) => act('disconnect', { id: k.id })}
-                onOpensViewer=${(k, opensViewer) => act('viewer', { id: k.id, opensViewer })} />
+                onOpensViewer=${(k, opensViewer) => act('viewer', { id: k.id, opensViewer })}
+                onStartLogin=${startLogin}
+                onUploadLogin=${uploadLogin}
+                onSetupDone=${() => refresh().catch(() => {})} />
               <p class="settings-desc">Disconnecting deletes this machine's Signet for that Kingdom only; revoke the Foundry integration in Kingdom too. Grants, expiry and revocation are managed there.</p>`
             : html`<p class="settings-desc">Not paired with a Kingdom yet.</p>`
         }

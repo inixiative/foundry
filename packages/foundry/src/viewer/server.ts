@@ -749,10 +749,18 @@ export function createViewer(config: ViewerConfig) {
   } catch (error) {
     console.warn(`[Secrets] scratch pads not swept: ${(error as Error).message}`);
   }
-  registerKingdomRoutes(app, configStore, configDir, kingdom, holders, (threadId) => {
-    const thread = directory.get(threadId);
-    return thread ? (threadTitle(thread.meta)?.text ?? thread.id) : undefined;
-  });
+  registerKingdomRoutes(
+    app,
+    configStore,
+    configDir,
+    kingdom,
+    holders,
+    (threadId) => {
+      const thread = directory.get(threadId);
+      return thread ? (threadTitle(thread.meta)?.text ?? thread.id) : undefined;
+    },
+    config.logins?.setup,
+  );
   registerDeviceRoutes(app, configStore, config.deviceIdentityPath);
   registerKeychainRoutes(app, keychain);
   registerDevRoutes(app, configStore, keychain);
