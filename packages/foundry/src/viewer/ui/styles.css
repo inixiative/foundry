@@ -7277,7 +7277,7 @@ a.thread-ref:hover {
   margin-top: 8px;
 }
 
-/* ---- Left rail: Attention | Open | Projects, then Scheduled | Status ---- */
+/* ---- Left rail: Attention | Open | Projects, then Status ---- */
 .nav-rail {
   display: flex;
   flex-direction: column;
@@ -7634,6 +7634,7 @@ a.thread-ref:hover {
   gap: 6px;
 }
 .board-card {
+  cursor: pointer;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -7981,6 +7982,18 @@ a.thread-ref:hover {
 }
 .band-signet {
   color: hsl(var(--app-quaternary));
+}
+/* The thread's chorus beside the participant counts (`chorus-pill.js`). */
+.system-strip-dot.band-chorus-dot {
+  width: 7px;
+  height: 7px;
+}
+.band-chorus .chorus-dev-badge {
+  margin-left: 2px;
+}
+.band-chorus-count,
+.band-chorus-layer-count {
+  font-variant-numeric: tabular-nums;
 }
 .band-meter-bar {
   display: inline-block;

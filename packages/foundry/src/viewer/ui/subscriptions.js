@@ -410,33 +410,51 @@ function AddLogin({ runtime }) {
 }
 
 /** A sign-in in progress: the page to open, the code box when the CLI asks, and its output. */
-function SignIn({ setup }) {
+export function SignIn({
+  setup,
+  basePath = '/api/providers/logins/setup',
+  heading = `Signing in “${setup.name}”.`,
+  savingText = 'Saving login…',
+  doneMessage = `${setup.name} is signed in`,
+  onSettled = () => readPools(),
+}) {
   const [view, setView] = useState(setup);
   const [code, setCode] = useState('');
+  const [sendError, setSendError] = useState('');
+  useEffect(() => {
+    setView(setup);
+  }, [setup.id]);
   useEffect(() => {
     let live = true;
+    let timer = null;
     const poll = async () => {
-      const next = await authFetch(`/api/providers/logins/setup/${setup.id}`)
+      const next = await authFetch(`${basePath}/${setup.id}`)
         .then(json)
         .catch(() => null);
-      if (!live || !next) return;
-      setView(next);
-      if (['done', 'failed', 'cancelled'].includes(next.state)) {
-        readPools();
-        if (next.state === 'done') showToast(`${next.name} is signed in`, 'ok');
+      if (!live) return;
+      if (!next) {
+        timer = setTimeout(poll, 1_500);
         return;
       }
-      setTimeout(poll, 1_000);
+      setView(next);
+      if (['done', 'failed', 'cancelled'].includes(next.state)) {
+        if (next.state === 'done') showToast(doneMessage, 'ok');
+        onSettled(next);
+        return;
+      }
+      timer = setTimeout(poll, 1_000);
     };
     poll();
     return () => {
       live = false;
+      if (timer) clearTimeout(timer);
     };
-  }, [setup.id]);
+  }, [setup.id, basePath]);
   const send = async () => {
+    setSendError('');
     try {
       await json(
-        await authFetch(`/api/providers/logins/setup/${setup.id}/code`, {
+        await authFetch(`${basePath}/${setup.id}/code`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code }),
@@ -444,25 +462,27 @@ function SignIn({ setup }) {
       );
       setCode('');
     } catch (error) {
+      setSendError(error.message);
       showToast(error.message, 'error');
     }
   };
   const cancel = async () => {
-    await authFetch(`/api/providers/logins/setup/${setup.id}`, { method: 'DELETE' }).catch(
-      () => {},
-    );
-    readPools();
+    await authFetch(`${basePath}/${setup.id}`, { method: 'DELETE' }).catch(() => {});
+    onSettled({ ...view, state: 'cancelled' });
   };
+  const saving = view.state === 'saving';
   return html`<div class="pool-signin" data-state=${view.state}>
-    <div><strong>Signing in “${view.name}”.</strong> ${
+    <div><strong>${heading}</strong> ${
       view.state === 'failed'
         ? html`<span role="alert">${view.error}</span>`
-        : view.url
-          ? html`Your browser should open Anthropic's sign-in. Sign in with the account for this subscription. If it didn't open, <a href=${view.url} target="_blank" rel="noreferrer">open the sign-in page</a>.`
-          : 'Starting the sign-in…'
+        : saving
+          ? savingText
+          : view.url
+            ? html`Finish sign-in in your browser, or <a href=${view.url} target="_blank" rel="noreferrer">open the sign-in page</a>.`
+            : 'Starting the sign-in…'
     }</div>
     ${
-      view.wantsCode || view.url
+      !saving && view.state !== 'failed' && (view.wantsCode || view.url)
         ? html`<div class="pool-add">
             <input class="settings-input small mono" placeholder="Paste the code the page shows, if it asks" value=${code}
               aria-label="Sign-in code" onInput=${(e) => setCode(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && code.trim() && send()} />
@@ -470,7 +490,8 @@ function SignIn({ setup }) {
           </div>`
         : null
     }
+    ${sendError && html`<p role="alert">${sendError}</p>`}
     <details><summary>Sign-in output</summary><pre class="pool-output">${view.output}</pre></details>
-    <button class="action-btn subtle" onClick=${cancel}>${view.state === 'failed' ? 'Dismiss' : 'Cancel'}</button>
+    <button class="action-btn subtle" disabled=${saving} onClick=${cancel}>${view.state === 'failed' ? 'Dismiss' : 'Cancel'}</button>
   </div>`;
 }

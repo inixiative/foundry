@@ -72,6 +72,8 @@ export interface SystemActivity {
   readonly summary: string;
   /** The technical line, for the expanded log. */
   readonly detail: string;
+  /** How many of its parts are up, of how many it has (a project's Wardens held of expected). */
+  readonly progress?: { readonly done: number; readonly total: number };
 }
 
 /** How long after its `until` an outage still counts as the same one: a rate limit's next attempt lands after it. */

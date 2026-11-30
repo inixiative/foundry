@@ -113,9 +113,9 @@ export function currentScope() {
 }
 /** Every feedback item (the `feedback` stream), newest first; the inbox, project strips and threads read it. */
 export const feedbackItems = signal([]);
-/** Every schedule (the `schedules` stream): its Where, next run and last result. The Scheduled rail reads it. */
+/** Every schedule (the `schedules` stream): its Where, next run, health and newest run. The Scheduled view reads it. */
 export const schedules = signal([]);
-/** The schedule open in the Scheduled rail (its runs and actions), or null. */
+/** The schedule whose past runs the Scheduled view has open, or null. */
 export const openScheduleId = signal(null);
 /** A turn to bring into view once its thread's messages show (a feedback item's provenance link). */
 export const focusTurnId = signal(null);
@@ -182,18 +182,15 @@ export const rightTab = signal('context');
 /**
  * The left rail's views, as its toggle shows them in two rows: 'attention' (open threads that need
  * you: orange or red, attention.js), 'open' (every open thread, Yours over Shared), 'projects' (the
- * projects beside a scope's threads); then 'scheduled' (schedules, triggers and running loops) and
- * 'status' (this machine and its connections). ⌥, ⌥. step through them in this order.
+ * projects beside a scope's threads); then 'status' (this machine and its connections). ⌥, ⌥. step
+ * through them in this order. Schedules are a workspace view of their own (`SCHEDULED_VIEW`).
  */
-export const RAIL_ROWS = [
-  ['attention', 'open', 'projects'],
-  ['scheduled', 'status'],
-];
+export const RAIL_ROWS = [['attention', 'open', 'projects'], ['status']];
 export const RAIL_VIEWS = RAIL_ROWS.flat();
 export const railView = signal('attention');
 /** Attention and Open list threads across every project; Projects lists one scope's. */
 export const railSpansProjects = (view) => view !== 'projects';
-const CROSS_PROJECT_TABS = new Set(['attention', 'open', 'scheduled']);
+const CROSS_PROJECT_TABS = new Set(['attention', 'open']);
 
 /** Whether a registered side-panel tab is currently open and active on its effective side. */
 export function isTabActive(id, { peek = false } = {}) {
@@ -440,12 +437,25 @@ export function openCustomView(viewId) {
   });
 }
 
+/** The Scheduled workspace view: a built-in view held in the custom view slot (app.js renders it). */
+export const SCHEDULED_VIEW = 'scheduled';
+
+/** A workspace view that renders itself: an extension's, or a built-in with a `render` (Scheduled). */
+export const isRenderedWorkspaceView = (view) => Boolean(view.extId || view.render);
+
 /** Whether an active custom workspace view is registered and fills the full workspace width. */
 export function isFullWidthCustomView() {
   const id = activeCustomView.value;
   if (!id) return false;
-  const def = mainViews('workspace').find((v) => v.extId && v.id === id);
+  const def = mainViews('workspace').find((v) => isRenderedWorkspaceView(v) && v.id === id);
   return Boolean(def && def.fullWidth !== false);
+}
+
+/** Open the Scheduled view, or go back to Threads when it is open (d). */
+export function toggleScheduled() {
+  if (route.peek().page !== 'workspace') return;
+  if (activeCustomView.peek() === SCHEDULED_VIEW) showThreadsWorkspace();
+  else openCustomView(SCHEDULED_VIEW);
 }
 
 /** The board is a workspace view: it toggles only there. */
@@ -673,7 +683,7 @@ export function holdStream(stream, onFrame) {
   };
 }
 
-/** Hold the `schedules` stream for the whole workspace: the Scheduled rail and its draft count read it. */
+/** Hold the `schedules` stream for the whole workspace: the Scheduled view, its button's count and Attention's promoted runs read it. */
 function holdSchedules() {
   holdStream('schedules', (frame) => {
     if (frame.action === 'rejected') return;
@@ -1050,7 +1060,10 @@ function connectStreams() {
     const leftCrossProject =
       railSpansProjects(railView.value) && (!projectsActive || projectSidebarOpen.value);
     const next =
-      boardOpen.value || rightCrossProject || leftCrossProject
+      boardOpen.value ||
+      activeCustomView.value === SCHEDULED_VIEW ||
+      rightCrossProject ||
+      leftCrossProject
         ? 'threads:all'
         : forgeMasterOpen.value
           ? 'threads:@forge'
@@ -2745,7 +2758,7 @@ function knownThreadViews() {
 
 function knownCustomWorkspaceViews() {
   return mainViews('workspace')
-    .filter((v) => v.extId)
+    .filter(isRenderedWorkspaceView)
     .map((v) => v.id);
 }
 

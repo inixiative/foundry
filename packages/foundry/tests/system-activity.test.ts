@@ -33,6 +33,7 @@ describe('a project host in plain words', () => {
       key: 'project-wardens:proj_1',
       projectId: 'proj_1',
       state: 'working',
+      progress: { done: 0, total: 75 },
     });
     expect(a.summary).toBe(
       "Getting Kingdom's 75 Wardens ready. Reminders may be slower until they are.",

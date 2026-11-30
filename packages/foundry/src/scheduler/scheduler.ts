@@ -7,12 +7,16 @@ import { contentHash } from '../persistence/journal-content';
 import type { FoundryConfig } from '../viewer/config';
 import { dueBetween, nextDueAfter, onceMissed } from './due';
 import {
+  HEALTH_RUNS,
   type Schedule,
   type ScheduleBook,
   type ScheduleRun,
+  type ScheduleRunHealth,
+  type ScheduleRunThread,
   type SchedulerSettings,
   type ScheduleView,
   type ScheduleWhere,
+  STUCK_OVERLAP_RUNS,
   whenRefusal,
 } from './types';
 
@@ -54,8 +58,16 @@ export interface SchedulerDeps {
     /** Call once the run's thread exists, so a crash before its first turn still names it. */
     made(threadId: string): void;
   }): Promise<string>;
-  /** Whether a thread has a turn queued or running. */
+  /** Whether a thread is working: a turn queued or running, or a background job it started. */
   busy(threadId: string): boolean;
+  /** Every schedule run's thread not yet archived, with its schedule (removed schedules' too). */
+  openRunThreads(): Array<{ threadId: string; scheduleId: string }>;
+  /** A run's thread as it stands; undefined when Foundry no longer holds it. */
+  runThread(threadId: string): ScheduleRunThread | undefined;
+  /** A run's last reply, when its last message is the agent's text. */
+  runReply(threadId: string): string | undefined;
+  /** Archive a finished run (`thread:archive`: its subagents too, its native sessions released). */
+  archive(threadId: string): Promise<void>;
   /** Runs changed: the viewer refreshes (settings edits reach it through `ConfigStore.onChange`). */
   changed(): void;
   now?: () => number;
@@ -88,6 +100,8 @@ function slot(config: FoundryConfig, where: ScheduleWhere): SchedulerSettings | 
  */
 export class Scheduler implements ScheduleBook {
   private ticking: Promise<void> | null = null;
+  /** What the runs looked like at the last tick, so a run that starts or stops asking is pushed. */
+  private runsSeen = '';
   /**
    * Schedules seen off because their project was (disabled or archived), and when each came back
    * on: due times count from then, so nothing missed while the project was off runs. In memory: a
@@ -146,14 +160,89 @@ export class Scheduler implements ScheduleBook {
     const nextDueAt = this.active(schedule, where)
       ? nextDueAfter(schedule.when, schedule.since, Math.max(this.cursor(schedule), this.now()))
       : undefined;
-    const lastRun = this.deps.store.scheduleRuns(schedule.id, 1)[0];
+    const runs = this.deps.store.scheduleRuns(schedule.id, HEALTH_RUNS);
+    const lastRun = runs[0];
+    const health = runs.map((run) => this.runHealth(run));
+    const latestThreadId = this.deps.store.latestScheduleRunThread(schedule.id, '');
+    const latestThread = latestThreadId ? this.deps.runThread(latestThreadId) : undefined;
+    const text =
+      latestThread && latestThreadId
+        ? (latestThread.statusText ?? this.deps.runReply(latestThreadId))
+        : undefined;
+    const newest = health.find((run) => run.threadId === latestThreadId) ?? health[0];
+    const from = newest ? health.indexOf(newest) : 0;
+    const after = health.slice(from).findIndex((run) => run.outcome !== newest?.outcome);
+    const streak = after < 0 ? health.length - from : after;
+    const overlaps = runs
+      .slice(0, STUCK_OVERLAP_RUNS)
+      .filter((run) => run.outcome === 'skipped' && run.reason?.startsWith('overlap')).length;
+    const unhealthy =
+      lastRun?.outcome === 'failed'
+        ? ('start-failed' as const)
+        : overlaps === STUCK_OVERLAP_RUNS
+          ? ('stuck-overlap' as const)
+          : undefined;
     return {
       schedule,
       where,
       version: scheduleVersion(schedule, where),
       ...(nextDueAt === undefined ? {} : { nextDueAt }),
       ...(lastRun ? { lastRun } : {}),
+      health,
+      ...(latestThread && latestThreadId
+        ? {
+            latest: {
+              threadId: latestThreadId,
+              open: !latestThread.archived,
+              ...(latestThread.asking ? { asking: latestThread.asking } : {}),
+              ...(text ? { text } : {}),
+              ...(newest ? { outcome: newest.outcome } : {}),
+              streak,
+            },
+          }
+        : {}),
+      ...(unhealthy ? { unhealthy } : {}),
     };
+  }
+
+  /** How one recorded run went, read from its thread for a started one. */
+  private runHealth(run: ScheduleRun): ScheduleRunHealth {
+    const base = {
+      runId: run.id,
+      dueAt: run.dueAt,
+      ...(run.threadId ? { threadId: run.threadId } : {}),
+    };
+    if (run.outcome !== 'started') return { ...base, outcome: run.outcome };
+    if (run.threadId && this.deps.busy(run.threadId)) return { ...base, outcome: 'working' };
+    const asking = run.threadId ? this.deps.runThread(run.threadId)?.asking : undefined;
+    const outcome = asking === 'failed' ? 'failed' : asking ? 'asked' : 'clean';
+    return { ...base, outcome };
+  }
+
+  /**
+   * Archive finished runs, so a schedule's runs never pile up as open threads: a run superseded by
+   * a newer one is archived, and the newest is archived once it has finished asking nothing. A run
+   * that waits on the owner (needs-you, blocked, failed, a prompt) stays open while it is the
+   * newest, or while he has replied in it: those are the runs the thread views promote. A run that
+   * is working (its turn, or a background job it left running) or in front of the owner is left
+   * for a later tick. Archived runs stay readable, and a message to one reopens it.
+   */
+  private async archiveFinishedRuns(): Promise<boolean> {
+    let archived = false;
+    const latest = new Map<string, string | undefined>();
+    for (const { threadId, scheduleId } of this.deps.openRunThreads()) {
+      if (this.deps.busy(threadId)) continue;
+      const thread = this.deps.runThread(threadId);
+      if (!thread || thread.archived || thread.watched) continue;
+      if (!latest.has(scheduleId))
+        latest.set(scheduleId, this.deps.store.latestScheduleRunThread(scheduleId, ''));
+      // A removed schedule's process is over: its runs are archived even when one of them asked.
+      const stillAsked = thread.asking && (latest.get(scheduleId) === threadId || thread.engaged);
+      if (stillAsked && this.find(scheduleId)) continue;
+      await this.deps.archive(threadId);
+      archived = true;
+    }
+    return archived;
   }
 
   list(): ScheduleView[] {
@@ -203,6 +292,12 @@ export class Scheduler implements ScheduleBook {
           : undefined;
       await this.start(schedule, where, runId, due.latest, caughtUp);
     }
+    if (await this.archiveFinishedRuns()) changed = true;
+    const runs = JSON.stringify(
+      this.list().map(({ health, latest, unhealthy }) => [health, latest, unhealthy]),
+    );
+    if (runs !== this.runsSeen) changed = true;
+    this.runsSeen = runs;
     if (changed) this.deps.changed();
   }
 

@@ -18,7 +18,7 @@ import {
   kingdomIntegrationId,
   selectKingdomIntegration,
 } from './kingdom-installation-connection';
-import { withoutCompetingCredentials } from './native-authentication';
+import { readSetupToken, withoutCompetingCredentials } from './native-authentication';
 
 export type { SubscriptionRuntime } from './kingdom-client';
 
@@ -299,6 +299,26 @@ export function readCodexLogin(directory: string): NativeLogin {
     refreshToken: tokens.refresh_token,
     idToken: tokens.id_token,
   };
+}
+
+/** Reads a file-backed Claude setup token so Foundry can upload it to Kingdom safely. */
+export function readStoredSubscriptionLogin(
+  source: Parameters<typeof readSetupToken>[0],
+): NativeLogin {
+  if (source.runtime === 'claude') {
+    if (!source.tokenFile)
+      throw Error(
+        "This machine's own Claude login lives in the OS keychain; use Connect Claude subscription to sign in a dedicated token for Kingdom.",
+      );
+    const token = readSetupToken(source);
+    if (!token) throw Error('That Claude login has no valid setup token.');
+    return { accessToken: token };
+  }
+  if (source.runtime === 'codex')
+    throw Error(
+      'ChatGPT logins rotate single-use refresh tokens; use Connect ChatGPT subscription to create a dedicated login for Kingdom.',
+    );
+  throw Error('Only Claude setup-token logins can be uploaded directly from Foundry');
 }
 
 /** Hands a login to the owner's Kingdom as this Installation; Kingdom keeps it on the owner's Integration. */

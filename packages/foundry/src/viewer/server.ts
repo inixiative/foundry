@@ -50,6 +50,7 @@ import { FileExternalSessionStore } from '../providers/session-adapter';
 import type { TaskSink } from '../providers/session-backed';
 import { ThreadLaunchSettings } from '../providers/thread-launch';
 import { DraftAsks } from '../scheduler/draft-asks';
+import { makeScheduleRunThreads } from '../scheduler/run-threads';
 import { Scheduler } from '../scheduler/scheduler';
 import { Keychain } from '../secrets/keychain';
 import { resolveSecretsSettings, SecretScratch } from '../secrets/scratch';
@@ -219,9 +220,9 @@ export function createViewer(config: ViewerConfig) {
   // Requests a paired Kingdom forwarded over its Installation socket; Kingdom admitted the person.
   const viaKingdom = new WeakSet<Request>();
   const reads = (method: string) => method === 'GET' || method === 'HEAD';
-  // why: which Kingdoms this machine answers to changes only on the machine
+  // why: which Kingdoms this machine answers to (and Kingdom credential uploads) change only on the machine
   const machineOnly = (method: string, path: string) =>
-    !reads(method) && path.startsWith('/api/kingdom/');
+    path.startsWith('/api/kingdom/logins/') || (!reads(method) && path.startsWith('/api/kingdom/'));
   // The viewer answers this machine (a loopback host, through no proxy) and what a paired Kingdom
   // forwards; nothing else.
   app.use('*', async (c, next) => {
@@ -748,10 +749,21 @@ export function createViewer(config: ViewerConfig) {
   } catch (error) {
     console.warn(`[Secrets] scratch pads not swept: ${(error as Error).message}`);
   }
-  registerKingdomRoutes(app, configStore, configDir, kingdom, holders, (threadId) => {
-    const thread = directory.get(threadId);
-    return thread ? (threadTitle(thread.meta)?.text ?? thread.id) : undefined;
-  });
+  registerKingdomRoutes(
+    app,
+    configStore,
+    configDir,
+    kingdom,
+    holders,
+    (threadId) => {
+      const thread = directory.get(threadId);
+      return thread ? (threadTitle(thread.meta)?.text ?? thread.id) : undefined;
+    },
+    {
+      loginSetup: config.logins?.setup,
+      isRemoteRequest: (request) => viaKingdom.has(request),
+    },
+  );
   registerDeviceRoutes(app, configStore, config.deviceIdentityPath);
   registerKeychainRoutes(app, keychain);
   registerDevRoutes(app, configStore, keychain);
@@ -864,7 +876,23 @@ export function createViewer(config: ViewerConfig) {
       config: () => configStore.config,
       update: (edit, author) => configStore.update(edit, undefined, author),
       store: localStore,
-      busy: (threadId) => turns.hasTurns(threadId),
+      busy: (threadId) => turns.hasTurns(threadId) || runningTasks.runningCount(threadId) > 0,
+      ...makeScheduleRunThreads({
+        threads: () => directory.all(),
+        thread: (threadId) => directory.get(threadId),
+        store: localStore,
+        ...(config.actionQueue ? { queue: config.actionQueue } : {}),
+        threadOpen: (threadId) => streams.threadOpen(threadId),
+      }),
+      archive: async (threadId) => {
+        const result = await actions.execute({
+          kind: 'thread:archive',
+          target: threadId,
+          operator: 'scheduler',
+          timestamp: Date.now(),
+        });
+        if (!result.ok) console.warn(`[Scheduler] ${threadId}: not archived: ${result.message}`);
+      },
       changed: () => streams.schedulesChanged(),
       startRun: async ({ schedule, where, runId, dueAt, made }) => {
         const created = await createThread({

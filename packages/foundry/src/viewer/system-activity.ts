@@ -37,6 +37,7 @@ export function projectHostActivity(
     key: `project-wardens:${projectId}${state.lane ? `:${state.lane}` : ''}`,
     source: 'project-wardens',
     projectId,
+    progress: { done: state.held, total: state.expected },
   };
   if (state.lane) projectLabel = `${projectLabel} (${state.lane})`;
   const detail = `${projectId}${state.lane ? ` (${state.lane})` : ''} ${state.status}: ${state.held}/${state.expected} held${state.setupMs !== undefined ? `, set up in ${state.setupMs} ms` : ''}${state.rssMb !== undefined ? `, ${state.rssMb} MB` : ''}${state.wardensDown ? `, down: ${state.wardensDown.join(', ')}` : ''}${state.reason ? ` (${state.reason})` : ''}${state.remote ? `, served by ${state.remote}` : ''}`;

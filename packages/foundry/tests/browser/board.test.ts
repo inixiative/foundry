@@ -184,6 +184,16 @@ test('the board: a pending approval is answered from its card, filters narrow it
     await toggle.click();
     expect(await page.locator('.board-column--quiet').count()).toBe(0);
 
+    // A click anywhere on a card, not only its title, opens its thread.
+    await page
+      .locator('.board-card', { hasText: 'Rewrite the setup guide' })
+      .locator('.board-card-status')
+      .click();
+    await page.locator('.context-bar-title', { hasText: 'Rewrite the setup guide' }).waitFor();
+    expect(await page.locator('.board').count()).toBe(0);
+    await page.locator('.board-button').click();
+    await page.locator('.board').waitFor();
+
     // One tap answers the prompt; the card leaves Needs you.
     await needs.locator('.board-card button', { hasText: 'Approve' }).click();
     expect((await answered).action).toBe('approve');

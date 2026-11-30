@@ -13,15 +13,46 @@
  * thread turns orange by itself.
  */
 import { html } from './lib.js';
-import { allThreads } from './store.js';
+import { allThreads, schedules } from './store.js';
 import { categoryOf, isClosedThread, isScheduledRun } from './thread-status.js';
 import { nodeState, threadTree } from './thread-tree.js';
 
 /** A root's colour category: its own; subagents never add to it. */
 export const effectiveCategory = (node) => categoryOf(nodeState(node));
 
-/** Open top-level threads (subagents fold into their parent), scheduled runs included. */
-export const openRoots = () => threadTree(allThreads.value.filter((t) => !isClosedThread(t)));
+/**
+ * The run threads the thread views show: an open run that needs the owner now by its own live state
+ * (a question, an approval, an error, `needs-you` or `blocked`), and a schedule's newest run while
+ * the scheduler says it asks something or the schedule is stuck behind it. Every other run lives
+ * under Scheduled (Aron, 2026-11-29: "I should be able to look at the scheduler and see less about
+ * individual runs… and more about processes that I'm trying to interact with over a long
+ * timescale").
+ */
+export const promotedRunIds = () => {
+  const openRuns = allThreads.value.filter((t) => isScheduledRun(t) && !isClosedThread(t));
+  const open = new Set(openRuns.map((t) => t.threadId));
+  const asked = schedules.value.flatMap(({ latest, unhealthy }) =>
+    latest?.open && open.has(latest.threadId) && (latest.asking || unhealthy === 'stuck-overlap')
+      ? [latest.threadId]
+      : [],
+  );
+  const live = threadTree(openRuns)
+    .filter(needsOwner)
+    .map((node) => node.id);
+  return new Set([...asked, ...live]);
+};
+
+/** Is this thread one the thread views list: not a schedule's run, or its promoted newest run? */
+export const listedInThreadViews = (thread, promoted = promotedRunIds()) =>
+  !isScheduledRun(thread) || promoted.has(thread.threadId);
+
+/** Open top-level threads (subagents fold into their parent), a schedule's promoted run included. */
+export const openRoots = () => {
+  const promoted = promotedRunIds();
+  return threadTree(
+    allThreads.value.filter((t) => !isClosedThread(t) && listedInThreadViews(t, promoted)),
+  );
+};
 
 /** Open's threads: open top-level threads that are not a schedule's run (those live under Scheduled). */
 export const openListRoots = () => openRoots().filter((node) => !isScheduledRun(node));
