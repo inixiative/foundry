@@ -1,5 +1,6 @@
 {
-  "version": "2cee47cd9fe6",
+  "version": "e3b4af19ce5b",
+  "transport": "outcome",
   "status": 200,
   "body": [
     {
@@ -16,8 +17,8 @@
   ],
   "recorded": {
     "service": "kingdom",
-    "recordedAt": "2026-11-14T15:10:10.415Z",
-    "agentSession": "0.12.0",
+    "transport": "outcome",
+    "recordedAt": "2026-11-30T15:39:19.085Z",
     "environment": "terminal"
   }
 }
