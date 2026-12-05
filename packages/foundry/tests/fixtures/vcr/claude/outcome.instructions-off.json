@@ -1,5 +1,5 @@
 {
-  "version": "2.1.332",
+  "version": "2.1.336",
   "transport": "outcome",
   "status": 200,
   "body": {
@@ -10,7 +10,7 @@
   "recorded": {
     "service": "claude",
     "transport": "outcome",
-    "recordedAt": "2026-11-30T18:47:06.816Z",
+    "recordedAt": "2026-12-05T06:03:25.168Z",
     "environment": "terminal",
     "cli": "claude",
     "metadata": {
