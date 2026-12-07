@@ -29,10 +29,10 @@
   "recorded": {
     "service": "muse",
     "transport": "process",
-    "recordedAt": "2026-12-05T06:03:59.551Z",
+    "recordedAt": "2026-12-07T00:02:50.376Z",
     "environment": "terminal",
     "cli": "muse",
-    "durationMs": 1576,
+    "durationMs": 1417,
     "metadata": {
       "@inixiative/agent-session": "0.23.1"
     }

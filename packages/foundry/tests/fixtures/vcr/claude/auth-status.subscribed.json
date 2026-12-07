@@ -30,10 +30,10 @@
   "recorded": {
     "service": "claude",
     "transport": "process",
-    "recordedAt": "2026-12-05T06:03:04.723Z",
+    "recordedAt": "2026-12-07T00:01:49.488Z",
     "environment": "terminal",
     "cli": "claude",
-    "durationMs": 105,
+    "durationMs": 113,
     "metadata": {
       "@inixiative/agent-session": "0.23.1"
     }

@@ -9,7 +9,7 @@
   "recorded": {
     "service": "claude",
     "transport": "outcome",
-    "recordedAt": "2026-12-05T06:04:26.477Z",
+    "recordedAt": "2026-12-07T00:03:19.215Z",
     "environment": "terminal",
     "cli": "claude",
     "metadata": {
