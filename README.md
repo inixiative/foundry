@@ -2,17 +2,17 @@
 
 > Part of [inixiative](https://www.inixiative.com), technology for cooperation. See [all the projects](https://github.com/inixiative).
 
-**Stop repeating yourself to Claude.**
+**Stop repeating yourself to your agents.**
 
-Aron Greenspan packaged a decade of lessons into the [building blocks](https://www.inixiative.com/building-blocks/) so he would stop solving the same problems on every project, and coding agents kept writing their own versions beside them. Foundry exists so your agent uses what your codebase already has.
+Foundry is a local workspace for Claude Code and Codex. Save a correction alongside the work that prompted it. With hosted reminders, your agent gets the relevant project decisions before it plans the next task.
 
-Every agent session starts half-amnesiac, so you pay a re-alignment tax: you re-explain your conventions, your decisions and your taste. The model and the harness are outside your control. Your docs, rules and `CLAUDE.md` are the one layer you do control, and Foundry is the workspace around your agent that puts that layer to work.
+Aron Greenspan packaged a decade of work on SaaS apps into [reusable libraries](https://www.inixiative.com/building-blocks/). Then a coding agent built a second sign-in system beside the one his team already had. He built Foundry to help agents learn how you work.
 
-The agent does what you want when it is told the right thing. Our bet is that your corrections compile into docs that tell it automatically. In early runs, when the corrections reached the agent before it planned, its plans came out right.
+[Try the demo](https://www.inixiative.com/foundry/demo/?pitch=repeat) · [Join the Oracle beta waitlist](https://www.inixiative.com/oracle/#waitlist)
 
 ## What it does today
 
-1. **Stop repeating yourself to Claude.** What you've already decided reaches every session. Foundry splits what your project knows across small agents called Wardens, each holding one part. When your request touches a Warden's part, it reminds your agent what already exists and where it's written down. They never block; your agent decides. Wardens are off on a fresh install. Turn them on per project with `"chorus": { "enabled": true }` in the repo's `.foundry/project.json`, or with the project's Wardens switch in Foundry's settings. Repos started from template come with their Wardens built and turned on.
+1. **Record a correction.** Type `/feedback` followed by the correction. You can review it in your feedback inbox.
 2. **Every agent you pay for, in one place.** Claude Code and Codex on your own subscriptions, a worker per thread, and every session captured. Agent apps such as Paseo and T3 Code that speak the Agent Client Protocol (ACP) can drive Foundry too.
 
 ## In progress
@@ -26,9 +26,8 @@ The voice of your project.
 ## How it works
 
 1. **You work with your own agent.** Threads run Claude Code or Codex on the logins already on your machine, from Foundry's viewer or an ACP app. No API key needed.
-2. **Wardens remind your agent.** Your docs are split into regions, one Warden per region, so each Warden holds one part of what your project knows. Each turn, every Warden asks "does this touch my region?" and, if so, names the existing thing and where it's written. Your agent is reminded of it and decides what to do with it.
-3. **Corrections are captured.** `/feedback` records a correction with its context so it can go into your docs, where every later session sees it.
-4. **Every session is kept.** Sessions land in your local [Archive](https://github.com/inixiative/archive).
+2. **Your project guides the next task.** On projects with hosted reminders, small agents called Wardens show your coding agent which parts of your docs apply to its request. The agent decides what to use. A fresh install runs without hosted reminders.
+3. **Every session is kept.** Sessions land in your local [Archive](https://github.com/inixiative/archive).
 
 ## Install
 
@@ -63,7 +62,6 @@ Foundry runs on your machine. It reaches Kingdom for identity, integrations and 
 Underneath, Foundry is a framework for agent systems in which you set the context, permissions and routing each agent gets.
 
 - **Context layers:** stackable context slices with staleness and caching. Agents see what you decide they should see.
-- **Wardens (the chorus):** one small, fresh model call per region of your docs. Layer 1 (Haiku) asks every region "is this mine?"; Layer 2 (Sonnet) confirms each yes and picks the primitive. A Warden answers with the existing thing and where it's written, or `NO_COMMENT`; a timeout leaves the turn to proceed without it.
 - **Tool gate:** structural tool rules decide each native tool request (allow, ask or deny). Asks surface in the viewer, or go to the ACP host, for approval. Core's capability gate is the underlying primitive.
 - **Secret scratch pad:** `$$value` secrets (and recognised tokens) are lifted before the model or transcript sees them and used by reference through `secret_scratch` and `secret_pipe`, powered by [`@inixiative/secret-scratch`](https://github.com/inixiative/secret-scratch).
 - **Thread tree:** subagents are their own threads tied to their parent, stitched into Archive as one artifact.
@@ -86,11 +84,11 @@ Foundry adds opinions: native Claude Code and Codex sessions via `@inixiative/ag
 
 Requires [Bun](https://bun.sh) 1.4.4 (the version in `packageManager`).
 
-Setup (`bun run setup`) is interactive: it picks your worker and model and creates `.foundry/settings.json` with one executor and nothing else. A fresh install's thread is **unwrapped**: your message goes to the native session (Claude Code or Codex) as typed, with no Foundry layers or thread state composed into it. Layers and sources are opt-in settings; Wardens come from a project's regions in its Chorus working copy (`~/.chorus/projects/<owner>/<repo>`, kept in sync through the Chorus region store, never in the repository) once they are turned on for it (`"chorus": { "enabled": true }` in that copy's `.foundry/project.json`, or the project's Wardens switch in settings). The default worker is the Claude Code subscription, which needs no key; only an API-key provider (with `apiTokens`) writes its key to `.env.local`.
+Run `bun run setup` to choose a worker and model. Setup creates `.foundry/settings.json` with one executor. On a fresh install, Foundry sends your message to the native session as you typed it. Context layers and sources are optional. Hosted reminders require separate setup for your project.
 
-Provider choices come from the shared registry. The default worker is Claude Code through the subscription; Codex and API-key providers are settings, and each thread can run on any worker you have a login for.
+The default worker uses your Claude Code subscription. Log in with `claude` first. To run a Codex worker, use `codex login`. You can choose a worker for each thread.
 
-Foundry is subscription-only by default: the Claude Code (or Codex) worker and Claude Haiku 5.5 decisions (through the same Claude login) use the logins already on the machine, so no API key is needed. Log in with `claude` first (and `codex login` for a Codex worker; its Wardens decide on the Claude login). API-key providers require `"apiTokens": true` in `.foundry/settings.json`; see [subscription decisions](docs/subscription-decisions.md).
+For API-key providers, set `"apiTokens": true` in `.foundry/settings.json`. Setup writes the provider key to `.env.local`. See [subscription decisions](docs/subscription-decisions.md).
 
 ### Environment variables
 
@@ -183,7 +181,7 @@ await gate.require("file:write", {
 
 ### Harness (foundry-core)
 
-Core's `Harness` sends a message through the agents you register on a thread: the default executor runs it, after any stages an explicit flow adds. Foundry's own threads are unwrapped by default and add Wardens and layers by setting.
+Core's `Harness` sends a message through the agents you register on a thread: the default executor runs it, after any stages an explicit flow adds. Foundry threads run the executor directly by default.
 
 ```typescript
 import { ContextStack, Executor, Harness, Thread } from "@inixiative/foundry-core";
