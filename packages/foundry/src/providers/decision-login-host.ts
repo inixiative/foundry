@@ -615,7 +615,7 @@ export function createDecisionLoginHost(config: DecisionLoginHostConfig) {
           env: { ...profileEnvironment('claude', source.profileDirectory), ...PROJECT_HOST_ENV },
           spawn: (argv, options) => {
             child = claudeSpawn([...argv, ...PROJECT_HOST_ARGS], options, {
-              ...withoutCompetingCredentials(options.env),
+              ...withoutCompetingCredentials(nativeTextEnvironment(options.env)),
               ...claude.env(),
               // why: the strip drops every CLAUDE_CODE_* key, the host's raised subagent cap included.
               ...extension.env,

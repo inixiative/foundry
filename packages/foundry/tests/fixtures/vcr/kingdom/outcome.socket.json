@@ -1,5 +1,5 @@
 {
-  "version": "403d43d2d675",
+  "version": "78a8de8a8113",
   "transport": "outcome",
   "status": 200,
   "body": [
@@ -18,7 +18,7 @@
   "recorded": {
     "service": "kingdom",
     "transport": "outcome",
-    "recordedAt": "2026-11-30T18:47:47.144Z",
+    "recordedAt": "2026-12-11T21:39:38.472Z",
     "environment": "terminal"
   }
 }

@@ -283,3 +283,26 @@ test("Foundry's own folders take the harness's run kind, else foundry", () => {
   expect(foundryRunKind({ ARCHIVE_RUN: ' test ' })).toBe('test');
   expect(foundryRunKind({ ARCHIVE_RUN: 'nonsense' })).toBe('foundry');
 });
+
+test('non-allowlisted process env keys (such as .env.local credentials and DB URLs) never reach the project host', async () => {
+  const leaked = {
+    GEMINI_API_KEY: 'test-gemini-key',
+    DATABASE_URL: 'postgres://user:pass@localhost:5432/foundry',
+    REDIS_URL: 'redis://localhost:6379',
+    AWS_SECRET_ACCESS_KEY: 'test-aws-secret',
+  };
+  const previous = Object.fromEntries(Object.keys(leaked).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, leaked);
+  const run = claudeDecisions();
+  try {
+    expect(await run.serve()).toBe(true);
+    const launchedEnv = run.tree.processes[0]!.env;
+    for (const key of Object.keys(leaked)) expect(launchedEnv[key]).toBeUndefined();
+  } finally {
+    await run.close();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
