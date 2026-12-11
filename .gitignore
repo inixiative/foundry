@@ -24,3 +24,5 @@ MAP.md
 
 .claude/worktrees/
 .claude/settings.local.json
+/docs/standards/
+/.claude/skills/inixiative-*/
