@@ -82,20 +82,6 @@
   gap: 8px;
   justify-content: flex-end;
 }
-.settings-soon {
-  display: grid;
-  gap: 8px;
-  max-width: 70ch;
-}
-.settings-soon .badge {
-  justify-self: start;
-  font-size: 11px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px dashed hsl(var(--border));
-  color: hsl(var(--muted-foreground));
-}
-
 .loop-body .settings-input {
   width: 100%;
   box-sizing: border-box;

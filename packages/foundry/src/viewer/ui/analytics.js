@@ -10,22 +10,12 @@
  * recent call log with per-span cost, and budget status.
  */
 
-import {
-  analyticsRange,
-  CapacityBand,
-  RANGES,
-  RangeControl,
-  seriesTokens,
-  TokensOverTime,
-  useLogins,
-  useSeries,
-  windowUsed,
-} from './analytics-capacity.js';
+import { CapacityBand, fmtTokens, TokensOverTime } from './analytics-capacity.js';
 import { ComingSoon } from './coming-soon.js';
 import { html, signal, useEffect, useState } from './lib.js';
 import { analyticsPath, navigate, onLink, route } from './route.js';
 import { loadSettings, settingsConfig } from './settings.js';
-import { projects } from './store.js';
+import { authFetch, projects } from './store.js';
 
 // ---------------------------------------------------------------------------
 // State
@@ -40,7 +30,7 @@ const analyticsTab = signal('overview'); // overview | chorus | threads | calls 
 /** One poll: the snapshot, or why there is none. A refusal (unknown project, analytics off) ends polling. */
 async function loadAnalytics(projectId) {
   try {
-    const res = await fetch(
+    const res = await authFetch(
       projectId ? `/api/analytics?project=${encodeURIComponent(projectId)}` : '/api/analytics',
     );
     const body = await res.json();
@@ -62,36 +52,24 @@ function fmt$(n) {
   return `$${n.toFixed(2)}`;
 }
 
-function fmtTokens(n) {
-  if (n == null) return 'Unavailable';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return `${n}`;
-}
-
 function fmtPct(n) {
   if (n == null) return '0%';
   return `${(n * 100).toFixed(1)}%`;
 }
 
 function fmtTime(ts) {
-  return new Date(ts).toLocaleTimeString();
+  return new Date(ts).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Overview — session totals + budget
 // ---------------------------------------------------------------------------
-
-/** The headline: window share and tokens; $ only when Foundry spends API keys (concept-v4). */
-function Headline({ logins, series, range }) {
-  const used = windowUsed(logins);
-  return html`<div class="an-tiles">
-    <div class="an-tile"><span class="an-tile-label">Window used · now</span>
-      <b>${used == null ? '—' : `${used}%`}</b><small>of the busiest login's 5-hour window</small></div>
-    <div class="an-tile"><span class="an-tile-label">Tokens · ${range[1]}</span>
-      <b>${series === undefined ? '…' : fmtTokens(seriesTokens(series))}</b><small>${settingsConfig.value?.apiTokens ? 'subscriptions and API keys' : 'included in your subscriptions'}</small></div>
-  </div>`;
-}
 
 /** The chorus: what the Wardens cost against what they were worth, region by region. */
 function Chorus() {
@@ -99,29 +77,22 @@ function Chorus() {
     <h3>Wardens</h3>
     <div class="an-tile"><span class="an-tile-label">Warden overhead</span>
       <${ComingSoon} inline=${true} what="The Wardens' share of your tokens, and the reminders the agent followed." /></div>
-    <div class="an-tile"><span class="an-tile-label">Corrections recurred</span>
+    <div class="an-tile"><span class="an-tile-label">Repeated corrections</span>
       <${ComingSoon} inline=${true} what="Applied corrections that came back, from Oracle." /></div>
 
     <${ComingSoon} what="Layer 1 and Layer 2 calls and tokens per Warden, the reminders each gave and how many the agent followed, and the Wardens that timed out." />
   </section>`;
 }
 
-/** Neither login capacity nor the timeseries endpoint is scoped to a project. */
-function FoundryUsage() {
-  const logins = useLogins();
-  const series = useSeries(analyticsRange.value);
-  const range = RANGES.find(([r]) => r === analyticsRange.value) ?? RANGES[2];
-  return html`<${Headline} logins=${logins} series=${series} range=${range} />
-    <${CapacityBand} logins=${logins} />
-    <${TokensOverTime} series=${series} rangeLabel=${range[1]} />`;
-}
-
 function Overview({ data, projectId }) {
   useEffect(() => {
     if (!settingsConfig.value) loadSettings();
   }, []);
-  const lead = projectId ? null : html`<${FoundryUsage} />`;
-  if (!data?.session && !data?.observations?.calls)
+  // Both endpoints report this entire Foundry, even when a project is selected.
+  const lead = projectId
+    ? null
+    : html`<${CapacityBand} />${data && html`<${TokensOverTime} calls=${data.observations?.calls} />`}`;
+  if (!data || (!data.session && !data.observations?.calls))
     return html`<div class="analytics-overview">${lead}<div class="analytics-empty">${data ? 'No calls recorded yet.' : 'Loading analytics…'}</div></div>`;
   const api = !!settingsConfig.value?.apiTokens;
 
@@ -136,78 +107,40 @@ function Overview({ data, projectId }) {
     <div class="analytics-overview">
       ${lead}
       <!-- Recorded totals; dollars only when Foundry spends API keys -->
-      <h2 class="an-recorded">Recorded totals</h2>
+      <section class="an-box an-recorded">
+      <h3>${o ? 'All recorded usage' : 'Session usage'}</h3>
       <div class="an-tiles">
         ${api ? html`<${StatCard} label="Cost" value=${fmt$(o?.unavailableCostCalls ? null : (o?.knownCost ?? s.totalCost))} />` : null}
         <${StatCard} label="Tokens" value=${fmtTokens(o?.knownTokens ?? s.totalTokens)} />
         <${StatCard} label="Calls" value=${o?.calls ?? s.totalCalls} />
         ${api ? html`<${StatCard} label="Average cost per call" value=${fmt$(o?.unavailableCostCalls ? null : o?.calls ? o.knownCost / o.calls : 0)} />` : null}
       </div>
-      <!-- Budget gauge -->
+      <dl class="an-breakdown">
+        <div><dt>Input tokens</dt><dd>${fmtTokens(o?.knownInput ?? s.totalInput)}</dd></div>
+        <div><dt>Output tokens</dt><dd>${fmtTokens(o?.knownOutput ?? s.totalOutput)}</dd></div>
+        <div><dt>Cache read</dt><dd>${fmtTokens(cacheRead)}</dd></div>
+        <div><dt>Cache write</dt><dd>${fmtTokens(cacheWrite)}</dd></div>
+      </dl>
+      </section>
       ${
         (b.limitTokens || b.limitCost) && !o?.unavailableCostCalls
-          ? html`
-        <div class="budget-section">
-          <div class="section-label">BUDGET</div>
-          <${BudgetGauge} budget=${b} />
-        </div>
-      `
+          ? html`<section class="an-box">
+              <h3>Current session budget</h3>
+              <${BudgetGauge} budget=${b} />
+            </section>`
           : null
       }
-
-      <!-- Token breakdown -->
-      <div class="breakdown-row">
-        <div class="breakdown-half">
-          <div class="section-label">INPUT TOKENS</div>
-          <div class="breakdown-value">${fmtTokens(o?.knownInput ?? s.totalInput)}</div>
-        </div>
-        <div class="breakdown-half">
-          <div class="section-label">OUTPUT TOKENS</div>
-          <div class="breakdown-value">${fmtTokens(o?.knownOutput ?? s.totalOutput)}</div>
-        </div>
-      </div>
-
-      <div class="breakdown-row">
-        <div class="breakdown-half">
-          <div class="section-label">CACHE READ TOKENS</div>
-          <div class="breakdown-value">${cacheRead == null ? '—' : fmtTokens(cacheRead)}</div>
-        </div>
-        <div class="breakdown-half">
-          <div class="section-label">CACHE WRITE TOKENS</div>
-          <div class="breakdown-value">${cacheWrite == null ? '—' : fmtTokens(cacheWrite)}</div>
-        </div>
-      </div>
-      <!-- Top models -->
-      ${
-        data.topModels?.length > 0
-          ? html`
-        <div class="ranked-section">
-          <div class="section-label">TOP MODELS BY SPEND</div>
-          ${data.topModels.slice(0, 5).map(
-            (m) => html`
-            <${RankedRow} key=${m.key} item=${m} unpriced=${!!o?.unavailableCostCalls} />
-          `,
-          )}
-        </div>
-      `
-          : null
-      }
-
-      <!-- Top agents -->
-      ${
-        data.topAgents?.length > 0
-          ? html`
-        <div class="ranked-section">
-          <div class="section-label">TOP AGENTS BY SPEND</div>
-          ${data.topAgents.slice(0, 5).map(
-            (a) => html`
-            <${RankedRow} key=${a.key} item=${a} unpriced=${!!o?.unavailableCostCalls} />
-          `,
-          )}
-        </div>
-      `
-          : null
-      }
+      ${[
+        ['models', data.topModels],
+        ['agents', data.topAgents],
+      ].map(([name, items]) =>
+        items?.length
+          ? html`<div class="ranked-section an-box" key=${name}>
+          <div class="section-label">Top ${name} by ${o?.unavailableCostCalls ? 'known spend' : 'spend'}</div>
+          ${items.slice(0, 5).map((item) => html`<${RankedRow} key=${item.key} item=${item} unpriced=${!!o?.unavailableCostCalls} />`)}
+        </div>`
+          : null,
+      )}
     </div>
   `;
 }
@@ -239,7 +172,7 @@ function BudgetGauge({ budget }) {
 function RankedRow({ item, unpriced }) {
   return html`
     <div class="ranked-row">
-      <div class="ranked-bar" style="width: ${Math.max(item.percentage * 100, 2)}%"></div>
+      ${!unpriced && html`<div class="ranked-bar" style="width: ${item.percentage * 100}%"></div>`}
       <span class="ranked-key">${item.key}</span>
       <span class="ranked-cost">${fmt$(unpriced ? null : item.cost)}</span>
       <span class="ranked-tokens">${fmtTokens(item.tokens)}</span>
@@ -259,23 +192,23 @@ function Threads({ data }) {
 
   return html`
     <div class="analytics-threads">
-      <div class="section-label">THREAD COST BREAKDOWN</div>
+      <div class="section-label">Usage by thread</div>
       <div class="thread-table">
         <div class="thread-header">
           <span class="th-id">Thread</span>
           <span class="th-cost">Cost</span>
           <span class="th-tokens">Tokens</span>
           <span class="th-calls">Calls</span>
-          <span class="th-avg">Avg/Call</span>
+          <span class="th-avg">Cost per call</span>
         </div>
         ${threads.map(
           (t) => html`
           <div key=${t.threadId} class="thread-row">
             <span class="th-id" title=${t.threadId}>${t.threadId}</span>
-            <span class="th-cost">${fmt$(data.observations?.unavailableCostCalls ? null : t.cost)}</span>
-            <span class="th-tokens">${fmtTokens(t.totalTokens)}</span>
-            <span class="th-calls">${t.calls}</span>
-            <span class="th-avg">${fmt$(data.observations?.unavailableCostCalls ? null : t.avgCostPerCall)}</span>
+            <span class="th-cost" data-label="Cost">${fmt$(data.observations?.unavailableCostCalls ? null : t.cost)}</span>
+            <span class="th-tokens" data-label="Tokens">${fmtTokens(t.totalTokens)}</span>
+            <span class="th-calls" data-label="Calls">${t.calls}</span>
+            <span class="th-avg" data-label="Cost per call">${fmt$(data.observations?.unavailableCostCalls ? null : t.avgCostPerCall)}</span>
           </div>
         `,
         )}
@@ -294,7 +227,7 @@ function Calls({ data }) {
 
   return html`
     <div class="analytics-calls">
-      <div class="section-label">RECENT CALLS (last 100)</div>
+      <div class="section-label">Recent calls · last 100</div>
       <div class="call-table">
         <div class="call-header">
           <span class="cl-time">Time</span>
@@ -312,7 +245,7 @@ function Calls({ data }) {
           <div key=${i} class="call-row ${c.cached ? 'cached' : ''}">
             <span class="cl-time">${fmtTime(c.timestamp)}</span>
             <span class="cl-model" title=${c.model}>${c.model.split('/').pop()}</span>
-            <span class="cl-agent">${c.agentId ?? '-'}</span>
+            <span class="cl-agent" data-label="Agent">${c.agentId ?? '-'}</span>
             <span class="cl-in" data-label="Input">${fmtTokens(c.input)}</span>
             <span class="cl-out" data-label="Output">${fmtTokens(c.output)}</span>
             <span class="cl-cost" data-label="Cost">${fmt$(c.cost)}</span>
@@ -342,10 +275,11 @@ function Models({ data }) {
 
   return html`
     <div class="analytics-models">
+      <p class="analytics-availability">Current session</p>
       ${
         byProvider.length > 0
           ? html`
-        <div class="section-label">BY PROVIDER</div>
+        <div class="section-label">By provider</div>
         <div class="model-table">
           ${byProvider.map(
             (p) => html`
@@ -365,7 +299,7 @@ function Models({ data }) {
       ${
         byModel.length > 0
           ? html`
-        <div class="section-label" style="margin-top: 16px">BY MODEL</div>
+        <div class="section-label" style="margin-top: 16px">By model</div>
         <div class="model-table">
           ${byModel.map(
             (m) => html`
@@ -389,18 +323,21 @@ function Models({ data }) {
 function RecordedModels({ data }) {
   const unpriced = !!data?.observations?.unavailableCostCalls;
   const sections = [
-    ['BY PROVIDER', data?.topProviders ?? []],
-    ['BY MODEL', data?.topModels ?? []],
+    ['By provider', data?.topProviders ?? []],
+    ['By model', data?.topModels ?? []],
   ];
   if (!sections.some(([, items]) => items.length))
     return html`<div class="analytics-empty">No model usage data yet.</div>`;
   return html`<div class="analytics-models">
-    ${sections.map(
-      ([label, items]) => html`<div key=${label} class="ranked-section">
+    <p class="analytics-availability">All recorded usage</p>
+    ${sections
+      .filter(([, items]) => items.length)
+      .map(
+        ([label, items]) => html`<div key=${label} class="ranked-section">
         <div class="section-label">${label}</div>
         ${items.map((item) => html`<${RankedRow} key=${item.key} item=${item} unpriced=${unpriced} />`)}
       </div>`,
-    )}
+      )}
   </div>`;
 }
 
@@ -443,7 +380,7 @@ export function AnalyticsPage() {
     { id: 'overview', label: 'Overview' },
     { id: 'chorus', label: 'Wardens' },
     { id: 'threads', label: 'Threads' },
-    { id: 'calls', label: 'Call Log' },
+    { id: 'calls', label: 'Call log' },
     { id: 'models', label: 'Models' },
   ];
 
@@ -451,18 +388,17 @@ export function AnalyticsPage() {
     <main class="analytics-page">
       <div class="analytics-header">
         <h1 class="analytics-title">Analytics</h1>
-        <select class="settings-input small analytics-scope" aria-label="Analytics scope" value=${projectId ?? ''}
+        <select class="settings-input analytics-scope" aria-label="Analytics scope" value=${projectId ?? ''}
           onChange=${(e) => navigate(analyticsPath(e.target.value || null))}>
-          <option value="">Foundry · every call</option>
+          <option value="">Entire Foundry</option>
           ${known ? null : html`<option value=${projectId}>${projectId} (not registered)</option>`}
           ${projectList.map((p) => html`<option key=${p.id} value=${p.id}>${p.label}</option>`)}
         </select>
-        ${!projectId && tab === 'overview' && html`<${RangeControl} />`}
-        <div class="analytics-tabs">
+        <div class="analytics-tabs" role="group" aria-label="Analytics views">
           ${tabs.map(
             (t) => html`
             <button
-              key=${t.id}
+              key=${t.id} type="button" aria-pressed=${tab === t.id}
               class="analytics-tab ${tab === t.id ? 'active' : ''}"
               onClick=${() => {
                 analyticsTab.value = t.id;
@@ -473,7 +409,7 @@ export function AnalyticsPage() {
         </div>
       </div>
 
-      <div class="analytics-body">
+      <div class="analytics-body" key=${`${projectId}/${tab}`}>
         ${
           state.error && !data
             ? html`<section class="settings-card coming-soon-card analytics-soon" title=${state.error}>
@@ -499,7 +435,9 @@ export function AnalyticsPage() {
         ${
           state.error && !data
             ? null
-            : html`
+            : !data && tab !== 'overview' && tab !== 'chorus'
+              ? html`<div class="analytics-empty" role="status">Loading analytics…</div>`
+              : html`
         ${tab === 'overview' ? html`<${Overview} data=${data} projectId=${projectId} />` : null}
         ${tab === 'chorus' ? html`<${Chorus} />` : null}
         ${tab === 'threads' ? html`<${Threads} data=${data} />` : null}

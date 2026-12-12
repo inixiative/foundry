@@ -264,6 +264,7 @@ export function initHotkeys() {
     if (!enabled) return;
     if (e.key === 'Escape' && document.querySelector('.panel-menu:popover-open')) return;
     const tag = e.target.tagName;
+    if (tag === 'SELECT') return;
     const typing = tag === 'INPUT' || tag === 'TEXTAREA';
     const inStack = e.target.classList?.contains('prompt-stack');
 

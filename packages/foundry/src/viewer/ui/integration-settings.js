@@ -11,6 +11,7 @@
 
 import { kingdomIntegrationsUrl } from './hosted-archive-link.js';
 import { html, useEffect, useState } from './lib.js';
+import { onLink, settingsPath } from './route.js';
 import { kingdomStatus, loadKingdomStatus } from './store.js';
 
 const REFERENCES = {
@@ -33,12 +34,12 @@ export function IntegrationSection({ id, name }) {
   const integration = archive?.integrations?.find((i) => i.key === id);
   return html`
     <section class="settings-card integration-card" data-integration=${id}>
-      <div class="settings-card-header"><span class="settings-card-title">Connected</span></div>
+      <div class="settings-card-header"><span class="settings-card-title">Archive references</span></div>
       ${
         !archive
           ? html`<p class="settings-desc">Checking the local Archive…</p>`
           : !archive.reachable
-            ? html`<p class="settings-desc">The local Archive is not running, so nothing links sessions to ${name} yet. Set it up in Settings → Archive.</p>`
+            ? html`<p class="settings-desc">The local Archive is not running, so nothing links sessions to ${name} yet. <a href=${settingsPath(null, 'archive')} onClick=${onLink}>Set up Archive</a>.</p>`
             : integration
               ? html`<p><span class="mode-chip tone-ok">Session references</span> The local Archive links each session to the ${name} ${REFERENCES[id] ?? 'items'} it mentions (<code>${integration.key}</code>${integration.prefix ? html`, prefix <code>${integration.prefix}</code>` : ''}).</p>`
               : html`<p class="settings-desc">The local Archive does not list ${name} among its integrations.</p>`
@@ -55,7 +56,7 @@ export function IntegrationSection({ id, name }) {
                 ? html`<a key=${url} class="action-btn" href=${href} target="_blank" rel="noopener noreferrer">Manage ${name} in ${new URL(href).host} ↗</a>`
                 : html`<p key=${url} class="settings-desc">${url} is not an https Kingdom; add ${name} in Kingdom directly.</p>`;
             })
-          : html`<p class="settings-desc">Pair a Kingdom in Settings → Kingdom to add a ${name} account.</p>`
+          : html`<p class="settings-desc"><a href=${settingsPath(null, 'kingdom')} onClick=${onLink}>Pair a Kingdom</a> to add a ${name} account.</p>`
       }
     </section>
   `;

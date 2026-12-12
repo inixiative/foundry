@@ -86,10 +86,24 @@
 }
 
 /* Appearance settings page */
-.appearance-section {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.appearance-section > .settings-desc {
+  margin: 0 0 16px;
+}
+.appearance-section .settings-empty {
+  padding: 10px 0 0;
+  text-align: left;
+}
+.appearance-section .appearance-actions-row .settings-input {
+  flex: 1 1 148px;
+}
+.appearance-section .appearance-actions-row .proj-btn {
+  margin: 0;
+}
+.appearance-section code {
+  overflow-wrap: anywhere;
+}
+.appearance-section input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 .appearance-banner {
   padding: 10px 12px;
@@ -114,10 +128,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface2);
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
 }
 .appearance-row-info {
   display: flex;

@@ -287,7 +287,7 @@ function Header() {
         <${SectionList} slot="header.left" items=${leftItems} context=${headerCtx} />
       </div>
       <nav class="header-center" aria-label="Main navigation">
-        ${compact && html`<${PaneToggle} panel="projects" label="Thread list" />`}
+        ${compact && html`<${PaneToggle} panel="projects" label="Browse" />`}
         ${mobile ? html`<${ViewMenu} utilities=${utilities}>${navigation}</${ViewMenu}>` : navigation}
         ${compact && html`<${PaneToggle} panel="detail" label="Panels" />`}
       </nav>
@@ -326,7 +326,6 @@ function PaneToggle({ panel, label }) {
   if (feedbackInboxOpen.value || activePanel.value === 'feedback') main = 'Feedback';
   const left = panel === 'projects';
   const icon = left ? 'list' : 'panels';
-  const caption = left ? 'Lists' : label;
   const name = open ? `Back to ${main.toLowerCase()}` : label;
   const select = () => {
     showThreadsWorkspace();
@@ -338,7 +337,7 @@ function PaneToggle({ panel, label }) {
   return html`<button type="button" class="pane-toggle" aria-label=${name} title=${name}
     aria-expanded=${open} aria-controls=${`workspace-${panel}`} onClick=${select}>
     <${TabIcon} tab=${open ? 'threads' : icon} />
-    <span>${open ? main : caption}</span>
+    <span>${open ? main : label}</span>
   </button>`;
 }
 

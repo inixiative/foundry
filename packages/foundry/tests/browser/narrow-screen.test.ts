@@ -148,7 +148,7 @@ test('compact navigation puts every view in one row and both panes return to cha
       ).toBeLessThan(64);
     }
     await page.setViewportSize({ width: 887, height: 900 });
-    for (const name of ['Thread list', 'Panels']) {
+    for (const name of ['Browse', 'Panels']) {
       const button = pane(name);
       const shown = page.locator(`#${await button.getAttribute('aria-controls')}`);
       await button.press('Enter');
@@ -163,7 +163,7 @@ test('compact navigation puts every view in one row and both panes return to cha
     await nav.locator('.board-button').click();
     await page.locator('.board').waitFor();
     await nav.getByRole('button', { name: /^Threads/ }).click();
-    await pane('Thread list').click();
+    await pane('Browse').click();
     await page.locator('.rail-toggle-btn.is-active').waitFor({ state: 'visible' });
     // Plan lives in the right panel (Aron 11-15): its key shows the panel's pane, 1 brings the thread back.
     await back.click();
@@ -194,7 +194,7 @@ test('compact navigation puts every view in one row and both panes return to cha
       await page.keyboard.press('Escape');
       await menu.waitFor({ state: 'hidden' });
     }
-    await pane('Thread list').click();
+    await pane('Browse').click();
     await page.locator('.rail-toggle-btn.is-active').click();
     await page.locator('.rail-toggle-btn[data-rail-id="projects"]').waitFor();
     expect(await menuFits()).toBe(true);

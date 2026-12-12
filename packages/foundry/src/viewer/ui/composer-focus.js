@@ -239,6 +239,7 @@ export function initComposerFocus() {
   document.addEventListener('change', (e) => {
     if (!e.target.matches?.('select') || e.target.closest?.('[role="dialog"], [aria-modal="true"]'))
       return;
+    if (!composerOnScreen()) return;
     e.target.blur();
     soon();
   });

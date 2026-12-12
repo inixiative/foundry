@@ -27,6 +27,7 @@ import { KeychainSection } from './keychain-settings.js';
 import { KingdomSettings } from './kingdom-settings.js';
 import { effect, html, signal, useEffect, useState } from './lib.js';
 import { MessageBoxSection } from './message-box.js';
+import { viewportWidth } from './panel-sizes.js';
 import { ProfileSection } from './profile-settings.js';
 import { ChorusSwitch, ProjectOverrides, ProjectSources } from './project-setting-rows.js';
 import { ProvidersSection } from './provider-settings.js';
@@ -469,7 +470,7 @@ function ProjectChorus({ projectId }) {
   return html`
     <div class="settings-card" data-setting="chorus">
       <div class="settings-card-header">
-        <span class="settings-card-title">Wardens</span>
+        <span class="settings-card-title">Warden configuration</span>
         <span class="settings-desc">${
           chorus.on
             ? `${chorus.regions.length} Wardens, ${kb(total)} of knowledge`
@@ -498,7 +499,13 @@ function ProjectChorus({ projectId }) {
           ? html`<p class="settings-desc">Work items (<code>chorus.consumed</code>): ${chorus.consumed.enabled ? 'on' : 'off'}${chorus.consumed.from === 'default' ? ', the default' : `, set in ${chorus.consumed.from === 'settings' ? 'your settings' : 'the repository'}`}. Reception charter (<code>chorus.reception</code>): ${chorus.reception.on ? 'on' : 'off'}${chorus.reception.from === 'default' ? (chorus.on ? ', with the Wardens' : ', only while Wardens run') : `, set in ${chorus.reception.from === 'settings' ? 'your settings' : 'the repository'}`}.</p>`
           : null
       }
-      <p class="settings-desc">Read-only. Each Warden knows one topic of the project. Topics come from layers read in order: a later layer's topic replaces an earlier one with the same id, whole. Wardens run only when turned on: <code>"chorus": { "enabled": true }</code> in the <code>.foundry/project.json</code> of the repository's Chorus working copy (<code>~/.chorus/projects/&lt;owner&gt;/&lt;repo&gt;/</code>, kept by the Chorus host from the region store), or <code>projects[id].chorus</code> in settings.json, which wins. The working copy is shared, so its chorus is edited there and sent with <code>chorus store publish</code>, never set for everyone here.</p>
+      <details class="settings-guidance">
+        <summary>How Foundry selects Wardens</summary>
+        <p class="settings-desc">This view is read-only. Each Warden covers one topic. If two layers define the same topic ID, the later definition wins.</p>
+        <p class="settings-desc">The Chorus host keeps the shared copy in <code>~/.chorus/projects/&lt;owner&gt;/&lt;repo&gt;/</code>.
+          Set <code>"chorus": { "enabled": true }</code> in its <code>.foundry/project.json</code> and publish changes with <code>chorus store publish</code>.
+          This machine’s <code>projects[id].chorus</code> in <code>settings.json</code> overrides the shared setting.</p>
+      </details>
       ${
         chorus.missingDocs?.length
           ? html`<p class="settings-desc">Missing docs: ${chorus.missingDocs
@@ -514,7 +521,7 @@ function ProjectChorus({ projectId }) {
         chorus.layers.length
           ? html`
         <div class="settings-section-label">Layers (${chorus.layers.length}, in order)</div>
-        <table class="settings-table chorus-table">
+        <div class="chorus-scroll"><table class="settings-table chorus-table">
           <thead><tr><th>#</th><th>Label</th><th>Folder</th><th>Topics</th></tr></thead>
           <tbody>
             ${chorus.layers.map(
@@ -524,7 +531,7 @@ function ProjectChorus({ projectId }) {
               </tr>`,
             )}
           </tbody>
-        </table>
+        </table></div>
       `
           : null
       }
@@ -532,7 +539,7 @@ function ProjectChorus({ projectId }) {
         chorus.regions.length
           ? html`
         <div class="settings-section-label">Topics (${chorus.regions.length})</div>
-        <table class="settings-table chorus-table">
+        <div class="chorus-scroll"><table class="settings-table chorus-table">
           <thead><tr><th>Topic</th><th>Layer</th><th>Size</th><th>Key</th></tr></thead>
           <tbody>
             ${chorus.regions.map(
@@ -552,7 +559,7 @@ function ProjectChorus({ projectId }) {
               </tr>`,
             )}
           </tbody>
-        </table>
+        </table></div>
       `
           : null
       }
@@ -591,10 +598,10 @@ function ChorusStages({ roles, decision }) {
   return html`
     <div class="settings-section-label">Classification (<code>chorus.wardens.stages</code>)</div>
     <p class="settings-desc">Wardens: ${roles.warden.stages.length} stage${roles.warden.stages.length === 1 ? '' : 's'}, from ${layerName(roles.warden.from)}. Heralds: not built${roles.herald.regions ? `; ${roles.herald.regions} Herald topic${roles.herald.regions === 1 ? '' : 's'} not run` : ''}.</p>
-    <table class="settings-table chorus-table">
+    <div class="chorus-scroll"><table class="settings-table chorus-table">
       <thead><tr><th>#</th><th>Task</th><th>Doc</th><th>Outcomes</th><th>Model</th><th>Escalates</th><th>Deadline</th><th>Charter / protocols</th></tr></thead>
       <tbody>${rows(roles.warden)}</tbody>
-    </table>
+    </table></div>
   `;
 }
 
@@ -602,15 +609,22 @@ function ChorusStages({ roles, decision }) {
 // Scope + section navigation
 // ---------------------------------------------------------------------------
 
-function SettingsNav({ projectId, section, projectList }) {
+function settingsSections(projectId, section) {
   // The Dev section shows while dev mode is on here or for any project, or a Chorus host is set.
   const devAnywhere =
     devMode.value ||
     Boolean(settingsConfig.value?.__chorus) ||
     Object.values(settingsConfig.value?.projects ?? {}).some((p) => p.__devMode === true);
-  const sections = projectId
+  return projectId
     ? PROJECT_SETTINGS
-    : FOUNDRY_SETTINGS.filter(([id]) => id !== 'dev' || devAnywhere);
+    : FOUNDRY_SETTINGS.filter(([id]) => id !== 'dev' || devAnywhere || section === 'dev');
+}
+
+function sectionOption([id, label, , soon]) {
+  return html`<option key=${id} value=${id}>${soon ? `${label} (soon)` : label}</option>`;
+}
+
+function SettingsNav({ projectId, section, projectList, sections, compact }) {
   const projectHref = settingsPath(projectId ?? projectList[0]?.id);
   const known = !projectId || projectList.some((p) => p.id === projectId);
   return html`
@@ -633,9 +647,11 @@ function SettingsNav({ projectId, section, projectList }) {
               ${known ? null : html`<option value=${projectId}>${projectId} (not registered)</option>`}
               ${projectList.map((p) => html`<option key=${p.id} value=${p.id}>${p.label}</option>`)}
             </select>`
-          : html`<p class="settings-scope-note">Everything this Foundry runs on, shared by every project.</p>`
+          : html`<p class="settings-scope-note">Applies across projects.</p>`
       }
-      <ul class="settings-sections">
+      ${
+        !compact &&
+        html`<ul class="settings-sections">
         ${sections.map(([id, label, group, soon], i) => {
           const heading = group && group !== sections[i - 1]?.[2];
           return html`
@@ -647,12 +663,16 @@ function SettingsNav({ projectId, section, projectList }) {
                 }</a>
             </li>`;
         })}
-      </ul>
-      <label class="dev-mode-switch settings-dev-mode">
+      </ul>`
+      }
+      ${
+        !(compact && projectId) &&
+        html`<label class="dev-mode-switch settings-dev-mode">
         <${Switch} checked=${devMode.value} label="Dev mode"
           onChange=${(on) => setDevMode(on).then((next) => next && saved(next))} />
-        <span>Dev mode<span class="settings-desc">On this machine: shows dev-only fields, such as a custom Kingdom URL, and the Dev section, where a local Chorus host serves the Wardens. A project can override it under its Wardens.</span></span>
-      </label>
+        <span>Dev mode<span class="settings-desc">Show local hosts and developer settings on this machine.</span></span>
+      </label>`
+      }
     </nav>
   `;
 }
@@ -688,9 +708,9 @@ function FoundrySection({ section, config }) {
   if (section === 'about') return html`<${AboutSection} />`;
   if (section === 'dev') return html`<${DevSection} config=${config} onSaved=${saved} />`;
   if (section === 'loops')
-    return html`<div class="settings-soon"><span class="badge">Coming soon</span><p>Saved loops you reuse: a <b>Repeat until</b> (do, check, stop) or a <b>Learn from this</b> made from a message's ⋯ menu, kept here to run again in any thread.</p></div>`;
+    return html`<${ComingSoon} card=${true} what="Save a loop from a message’s menu and reuse it in another thread." />`;
   if (section === 'skills')
-    return html`<div class="settings-soon"><span class="badge">Coming soon</span><p>Skills your agents can use: the harness's own skills pass through untouched; Foundry's will be listed and managed here.</p></div>`;
+    return html`<${ComingSoon} card=${true} what="Manage Foundry skills here. Your agent keeps its own skills." />`;
   if (section === 'providers')
     return html`<${ProvidersSection} vendors=${config.vendors} onSaved=${saved} />`;
   if (section === 'kingdom')
@@ -796,7 +816,9 @@ export function SettingsPage() {
     id,
     label: p.label || id,
   }));
-  const label = [...FOUNDRY_SETTINGS, ...PROJECT_SETTINGS].find(([id]) => id === section)?.[1];
+  const sections = settingsSections(projectId, section);
+  const compact = viewportWidth.value <= 720;
+  const label = sections.find(([id]) => id === section)?.[1];
   const onFocusChange = (next) => {
     selectedFocus.value = next;
   };
@@ -810,11 +832,25 @@ export function SettingsPage() {
 
   return html`
     <main class="settings-page">
-      <${SettingsNav} projectId=${projectId} section=${section} projectList=${projectList} />
+      <${SettingsNav} projectId=${projectId} section=${section} projectList=${projectList} sections=${sections} compact=${compact} />
       <div class="settings-main">
         <header class="settings-page-header">
-          <span class="settings-breadcrumb">${projectId ? project?.label || projectId : 'Foundry'}</span>
-          <h1 class="settings-title">${label}</h1>
+          <div class=${compact ? 'visually-hidden' : 'settings-heading'}>
+            <span class="settings-breadcrumb">${projectId ? project?.label || projectId : 'Foundry'}</span>
+            <h1 class="settings-title">${label}</h1>
+          </div>
+          ${
+            compact &&
+            html`<select class="settings-input settings-picker" aria-label="Settings section" value=${section}
+            onChange=${(e) => navigate(settingsPath(projectId, e.target.value))}>
+            ${sections.map((item, i) => {
+              const group = item[2];
+              if (!group) return sectionOption(item);
+              if (sections[i - 1]?.[2] === group) return null;
+              return html`<optgroup key=${group} label=${group}>${sections.filter((row) => row[2] === group).map(sectionOption)}</optgroup>`;
+            })}
+          </select>`
+          }
           ${focus ? html`<span class="settings-title-focus">${focus.kind}:${focus.id}</span>` : null}
           <button type="button" class="action-btn settings-chat-view"
             title="Start a Forge Master thread about these settings" onClick=${askForgeMaster}>Ask the Forge Master</button>

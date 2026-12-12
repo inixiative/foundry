@@ -79,7 +79,7 @@ test('an incoming request is a hatched row in Shared; it opens a request view wh
     await page.locator('.board').waitFor();
     await page.locator('[title="Threads (t)"]').click();
     await page.setViewportSize({ width: 887, height: 920 });
-    await page.getByRole('button', { name: 'Thread list', exact: true }).click();
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
     await row.click();
     await view.waitFor();
     await page.getByLabel('Keep it personal').check();

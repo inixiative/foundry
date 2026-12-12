@@ -116,11 +116,9 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
 
     // GitHub and Linear: what is connected; the account lives in Kingdom (pair one to manage it).
     await nav('GitHub').click();
-    await page
-      .locator('.integration-card', {
-        hasText: 'Pair a Kingdom in Settings → Kingdom to add a GitHub account.',
-      })
-      .waitFor();
+    const pair = page.locator('.integration-card').getByRole('link', { name: 'Pair a Kingdom' });
+    await pair.waitFor();
+    expect(await pair.getAttribute('href')).toBe('/settings/kingdom');
     expect(await page.locator('.integration-card .coming-soon').count()).toBe(0);
 
     // Devices without Kingdom says what peers are for.
@@ -204,7 +202,7 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
     expect(await page.locator('.analytics-scope').inputValue()).toBe(project.id);
     await page.getByRole('link', { name: 'View Foundry usage and capacity' }).waitFor();
     expect(await page.locator('.an-range, .an-capacity, .an-tokens').count()).toBe(0);
-    await page.locator('.analytics-tab', { hasText: 'Call Log' }).click();
+    await page.locator('.analytics-tab', { hasText: 'Call log' }).click();
     await page.getByRole('link', { name: 'View Foundry usage and capacity' }).click();
     await page.locator('.analytics-tab.active', { hasText: 'Overview' }).waitFor();
     await page.locator('.an-range').waitFor();
@@ -247,6 +245,34 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
 
     // No horizontal overflow on a narrow phone.
     await page.setViewportSize({ width: 333, height: 800 });
+    await page.goto(`${origin}/settings/appearance`);
+    const picker = page.getByRole('combobox', { name: 'Settings section' });
+    await picker.waitFor();
+    expect(await picker.inputValue()).toBe('appearance');
+    expect(await picker.locator('optgroup[label="Integrations"] option').count()).toBe(4);
+    expect(await picker.locator('option[value="dev"]').count()).toBe(0);
+    await picker.focus();
+    await page.keyboard.press('m');
+    expect(await picker.inputValue()).toBe('messagebox');
+    expect(await picker.evaluate((el: HTMLElement) => el === document.activeElement)).toBe(true);
+    await picker.selectOption('providers');
+    expect(await picker.evaluate((el: HTMLElement) => el === document.activeElement)).toBe(true);
+    expect(await picker.inputValue()).toBe('providers');
+    await page.locator('.settings-title', { hasText: 'Providers' }).waitFor({ state: 'attached' });
+    expect(new URL(page.url()).pathname).toBe('/settings/providers');
+    await page.goBack();
+    await page.waitForFunction(
+      () => document.querySelector<HTMLSelectElement>('.settings-picker')?.value === 'messagebox',
+    );
+    await page.getByRole('link', { name: 'Project', exact: true }).click();
+    await picker.selectOption('chorus');
+    await page.locator('.chorus-table').first().waitFor();
+    expect(new URL(page.url()).pathname).toBe(`/projects/${project.id}/settings/chorus`);
+    expect(
+      await page
+        .locator('.settings-body')
+        .evaluate((el: HTMLElement) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
     for (const path of [
       '/settings/profile',
       '/settings/providers',

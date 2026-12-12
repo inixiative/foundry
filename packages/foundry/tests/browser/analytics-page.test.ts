@@ -43,7 +43,11 @@ test('Analytics leads with each login’s windows and charts tokens over the cho
     const browser = await chromium.launch({ headless: true });
     cleanup.unshift(['browser', () => browser.close()]);
     const page = await (
-      await browser.newContext({ viewport: { width: 1440, height: 900 } })
+      await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        timezoneId: 'America/Santiago',
+        locale: 'en-US',
+      })
     ).newPage();
     page.setDefaultTimeout(15_000);
     const errors: string[] = [];
@@ -77,16 +81,32 @@ test('Analytics leads with each login’s windows and charts tokens over the cho
         }),
       ),
     );
-    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    let dataState: 'ready' | 'unavailable' | 'empty' = 'ready';
     let asked = '';
     await page.route(
       '**/api/analytics/timeseries*',
       (route: { request: () => { url: () => string }; fulfill: (r: object) => unknown }) => {
         asked = route.request().url();
+        if (dataState === 'unavailable')
+          return route.fulfill({ status: 503, ...json({ error: 'Offline' }) });
+        if (dataState === 'empty') return route.fulfill(json([]));
+        const hourly = asked.includes('period=hourly');
         route.fulfill(
           json([
-            { bucket: `${day(1)}T00:00:00.000Z`, input: 600, output: 400, cost: 0, calls: 3 },
-            { bucket: `${day(0)}T00:00:00.000Z`, input: 1200, output: 800, cost: 0, calls: 5 },
+            {
+              bucket: hourly ? '2026-12-11T00:00' : '2026-12-10',
+              input: 600,
+              output: 400,
+              cost: 0,
+              calls: 3,
+            },
+            {
+              bucket: hourly ? '2026-12-11T01:00' : '2026-12-11',
+              input: 1200,
+              output: 800,
+              cost: 0,
+              calls: 5,
+            },
           ]),
         );
       },
@@ -100,9 +120,15 @@ test('Analytics leads with each login’s windows and charts tokens over the cho
     await row.locator('.an-meter', { hasText: '52%' }).waitFor();
     await row.locator('.an-meter', { hasText: '34%' }).waitFor();
     await row.locator('.an-cap-reset', { hasText: /resets in 1 h/ }).waitFor();
-    // The headline reads the same window, and the chart the range's tokens.
-    await page.locator('.an-tile', { hasText: '52%' }).waitFor();
-    await page.locator('.an-tile', { hasText: '3.0K' }).waitFor();
+    // The date range belongs to token usage. Subscription windows and lifetime totals stay independent.
+    await capacity.locator('.an-heading', { hasText: '52%' }).waitFor();
+    await page.locator('.an-tokens .an-usage', { hasText: '3.0K' }).waitFor();
+    await page.locator('.an-tokens .an-range').waitFor();
+    const recorded = await page.locator('.an-recorded').innerText();
+    const first = page.locator('.an-col').first();
+    expect(await first.innerText()).toContain('Dec 10');
+    await first.press('Enter');
+    expect(await page.locator('.an-readout').innerText()).toContain('1,000 tokens · 3 calls');
     expect(await page.locator('.an-chart .an-col').count()).toBe(2);
     expect(asked).toContain('period=daily');
     // The series is fetched in an effect after the heading paints: wait for the request itself.
@@ -113,6 +139,15 @@ test('Analytics leads with each login’s windows and charts tokens over the cho
     );
     // Check the request that was awaited, not the shared `asked` (a later daily refetch can overwrite it).
     expect((await hourly).url()).toContain('period=hourly');
+    await page.locator('.an-col small', { hasText: '12 AM' }).waitFor();
+    expect(await page.locator('.an-recorded').innerText()).toBe(recorded);
+    dataState = 'unavailable';
+    await page.getByRole('button', { name: '30 days' }).click();
+    await page.getByText('Token usage is unavailable.').waitFor();
+    expect(await page.locator('.an-chart').count()).toBe(0);
+    dataState = 'empty';
+    await page.getByRole('button', { name: '7 days' }).click();
+    await page.getByText('No calls recorded in this range.').waitFor();
     // Proposed metrics live on the Wardens tab, apart from measured totals.
     expect(await page.locator('.an-tiles .coming-soon').count()).toBe(0);
     await page.locator('.analytics-tab', { hasText: 'Wardens' }).click();
@@ -121,6 +156,15 @@ test('Analytics leads with each login’s windows and charts tokens over the cho
       .locator('.coming-soon')
       .waitFor();
     await page.locator('.an-box', { hasText: 'Layer 1 and Layer 2' }).waitFor();
+    // A failed pool read is different from a confirmed empty login list.
+    await page.route('**/api/providers/accounts*', (route: { fulfill: (r: object) => unknown }) =>
+      route.fulfill(json([])),
+    );
+    await page.route('**/api/providers/pools*', (route: { fulfill: (r: object) => unknown }) =>
+      route.fulfill({ status: 503, ...json({ error: 'Offline' }) }),
+    );
+    await page.getByRole('button', { name: 'Overview' }).click();
+    await capacity.getByText('Subscription usage is unavailable.').waitFor();
     expect(errors).toEqual([]);
   } finally {
     await releaseAll(cleanup);

@@ -8,6 +8,7 @@
  * workspace/rail/panel visibility overrides, display flags, and `?safe-ui=1` recovery link.
  */
 
+import { devMode } from './dev-mode.js';
 import {
   customUiManifest,
   extensionStatuses,
@@ -195,15 +196,14 @@ export function AppearanceSection({ config, onSaved }) {
             <a class="proj-btn" href="/settings/appearance">Exit safe mode</a>
           </div>`
         : html`<p class="settings-desc">
-            Personal to this machine (never written to a repository). If a custom theme or extension
-            causes trouble, open <a href="/?safe-ui=1"><code>/?safe-ui=1</code></a> to boot without custom CSS or JS.
+            Changes apply only to this machine. <a href="/?safe-ui=1">Open in safe mode</a> to bypass custom themes and extensions.
           </p>`
     }
 
     <section class="settings-card" data-setting="ui.colorScheme">
       <h3>Color scheme</h3>
       <p class="settings-desc">
-        Choose Foundry’s light or dark appearance, or follow your operating system’s setting.
+        System follows your device’s appearance.
       </p>
       <div class="appearance-actions-row">
         <div class="color-scheme-segmented" role="radiogroup" aria-label="Color scheme">
@@ -236,8 +236,7 @@ export function AppearanceSection({ config, onSaved }) {
     <section class="settings-card" data-setting="ui.theme">
       <h3>Custom theme</h3>
       <p class="settings-desc">
-        Place CSS variable overrides in <code>${'<configDir>'}/ui/theme.css</code> or named themes in
-        <code>${'<configDir>'}/ui/themes/${'<slug>'}.css</code>.
+        Put CSS overrides in <code>${'<configDir>'}/ui/theme.css</code> or add a named theme under <code>${'<configDir>'}/ui/themes/${'<slug>'}.css</code>.
       </p>
       <div class="appearance-actions-row">
         <select
@@ -247,7 +246,7 @@ export function AppearanceSection({ config, onSaved }) {
           disabled=${saving}
           onChange=${(e) => handleThemeChange(e.target.value)}
         >
-          <option value="">${manifest.hasDefaultTheme ? 'Default (theme.css)' : 'Built-in (no theme.css)'}</option>
+          <option value="">${manifest.hasDefaultTheme ? 'Default (theme.css)' : 'Built-in theme'}</option>
           ${ui.theme && !manifest.themes.includes(ui.theme) ? html`<option value=${ui.theme}>${ui.theme} (missing)</option>` : null}
           ${manifest.themes.map((slug) => html`<option key=${slug} value=${slug}>${slug}</option>`)}
         </select>
@@ -261,15 +260,14 @@ export function AppearanceSection({ config, onSaved }) {
     <section class="settings-card" data-setting="ui.extensions">
       <h3>Local extensions</h3>
       <p class="settings-desc">
-        Extensions under <code>${'<configDir>'}/ui/extensions/${'<id>'}.js</code> (or
-        <code>${'<id>'}/index.js</code>) are opt-in and run only when enabled here.
+        Enable extensions individually. Foundry reads <code>${'<configDir>'}/ui/extensions/${'<id>'}.js</code> or <code>${'<id>'}/index.js</code> in the same folder.
       </p>
       <div class="appearance-actions-row">
         <button type="button" class="proj-btn" onClick=${refreshCustomUiManifest}>Rescan folder</button>
       </div>
       ${
         discoveredIds.length === 0
-          ? html`<div class="settings-empty">No local extensions found in <code>ui/extensions/</code>.</div>`
+          ? html`<div class="settings-empty">No local extensions found.</div>`
           : html`<div class="appearance-list">
               ${discoveredIds.map((id) => {
                 const enabled = enabledExtensions.includes(id);
@@ -390,7 +388,7 @@ export function AppearanceSection({ config, onSaved }) {
 
     <section class="settings-card" data-setting="ui.flags">
       <h3>Display options</h3>
-      <p class="settings-desc">Component display toggles saved under <code>ui.flags</code>.</p>
+      <p class="settings-desc">Choose what appears in threads and panels.</p>
       <div class="appearance-list">
         ${DISPLAY_FLAGS.filter((item) => SHOW_PANEL_EDITOR || item.component !== 'rightPanel').map(
           (item) => {
@@ -398,7 +396,7 @@ export function AppearanceSection({ config, onSaved }) {
             return html`<div key=${`${item.component}.${item.flag}`} class="appearance-row">
             <div class="appearance-row-info">
               <div class="appearance-row-title">${item.label}</div>
-              <div class="appearance-row-meta mono">${item.component}.${item.flag}</div>
+              ${devMode.value && html`<div class="appearance-row-meta mono">${item.component}.${item.flag}</div>`}
             </div>
             <${Switch}
               checked=${Boolean(val)}
