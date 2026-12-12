@@ -75,6 +75,13 @@ test('an incoming request is a hatched row in Shared; it opens a request view wh
     const view = page.locator('.request-view');
     await view.waitFor();
     expect(await view.textContent()).toContain('Bring her agent into a thread');
+    await page.locator('.board-button').click();
+    await page.locator('.board').waitFor();
+    await page.locator('[title="Threads (t)"]').click();
+    await page.setViewportSize({ width: 887, height: 920 });
+    await page.getByRole('button', { name: 'Thread list', exact: true }).click();
+    await row.click();
+    await view.waitFor();
     await page.getByLabel('Keep it personal').check();
     const accept = page.getByRole('link', { name: /^Accept · personal · review in Kingdom/ });
     expect(await accept.getAttribute('href')).toBe(REQUEST.reviewUrl);

@@ -255,7 +255,6 @@ export const watchtowerFilter = signal({});
 export function openDevicePage(deviceId) {
   batch(() => {
     showThreadsWorkspace();
-    incomingOpenId.value = null;
     devicePageId.value = deviceId;
     projectPage.value = 'device';
     projectHomeOpen.value = true;
@@ -303,7 +302,6 @@ export function openProjectHome(projectId) {
   batch(() => {
     showThreadsWorkspace();
     selectScope(projectId);
-    incomingOpenId.value = null;
     projectPage.value = 'home';
     projectHomeOpen.value = true;
   });
@@ -422,9 +420,10 @@ export function showThreadView() {
   });
 }
 
-/** Return to the Threads workspace view (closing Board, Watchtower, or any custom workspace view). */
+/** Return to the Threads workspace view (closing a request, Board, Watchtower, or a custom view). */
 export function showThreadsWorkspace() {
   batch(() => {
+    incomingOpenId.value = null;
     compactPanel.value = 'conversation';
     boardOpen.value = false;
     watchtowerOpen.value = false;
@@ -437,7 +436,6 @@ export function openCustomView(viewId) {
   if (route.peek().page !== 'workspace') return;
   batch(() => {
     showThreadsWorkspace();
-    incomingOpenId.value = null;
     activeCustomView.value = viewId;
   });
 }
@@ -466,18 +464,20 @@ export function toggleScheduled() {
 /** The board is a workspace view: it toggles only there. */
 export function toggleBoard() {
   if (route.peek().page !== 'workspace') return;
-  compactPanel.value = 'conversation';
-  watchtowerOpen.value = false;
-  activeCustomView.value = null;
-  boardOpen.value = !boardOpen.value;
+  batch(() => {
+    const open = !boardOpen.peek();
+    showThreadsWorkspace();
+    boardOpen.value = open;
+  });
 }
 
 export function toggleWatchtower() {
   if (route.peek().page !== 'workspace') return;
-  compactPanel.value = 'conversation';
-  boardOpen.value = false;
-  activeCustomView.value = null;
-  watchtowerOpen.value = !watchtowerOpen.value;
+  batch(() => {
+    const open = !watchtowerOpen.peek();
+    showThreadsWorkspace();
+    watchtowerOpen.value = open;
+  });
 }
 
 /** The open thread's launch settings (GET /api/threads/:id/launch): provider, model, effort, permission mode. */
@@ -809,7 +809,6 @@ export function toggleGraphPanel() {
     !projectHomeOpen.peek();
   batch(() => {
     showThreadsWorkspace();
-    incomingOpenId.value = null;
     projectHomeOpen.value = false;
     activePanel.value = visible ? 'conversation' : 'graph';
   });

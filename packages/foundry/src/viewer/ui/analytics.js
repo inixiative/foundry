@@ -481,7 +481,16 @@ export function AnalyticsPage() {
               </section>`
             : null
         }
-        ${projectId ? html`<p class="analytics-availability">Calls recorded on this project’s threads. <a href=${analyticsPath(null)} onClick=${onLink}>View Foundry usage and capacity</a></p>` : null}
+        ${
+          projectId &&
+          html`<p class="analytics-availability">
+          Calls recorded on this project’s threads.
+          <a href=${analyticsPath(null)} onClick=${(event) => {
+            onLink(event);
+            if (event.defaultPrevented) analyticsTab.value = 'overview';
+          }}>View Foundry usage and capacity</a>
+        </p>`
+        }
         ${
           incomplete &&
           html`<p class="analytics-availability">Totals include known usage and costs only. Usage is missing for ${observations.unavailableUsageCalls} calls and cost for ${observations.unavailableCostCalls} calls.

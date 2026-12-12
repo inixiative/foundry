@@ -10,7 +10,14 @@
  */
 
 import { html, useState } from './lib.js';
-import { activeProjectId, incoming, incomingOpenId, projects, showToast } from './store.js';
+import {
+  activeProjectId,
+  incoming,
+  incomingOpenId,
+  projects,
+  showThreadsWorkspace,
+  showToast,
+} from './store.js';
 
 const ROUTES = [
   [
@@ -54,6 +61,7 @@ export function IncomingRows() {
       return html`<button type="button" key=${r.id} class="incoming-row ${incomingOpenId.value === r.id ? 'is-open' : ''}"
         title=${`${r.requester} · ${r.name} · not accepted yet`}
         onClick=${() => {
+          showThreadsWorkspace();
           incomingOpenId.value = r.id;
         }}>
         <span class="incoming-row-who"><span class="incoming-glyph" aria-hidden="true">⇩</span>${r.requester}</span>
