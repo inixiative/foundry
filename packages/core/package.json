@@ -43,6 +43,6 @@
     }
   },
   "devDependencies": {
-    "@inixiative/archive": "^0.35.3"
+    "@inixiative/archive": "^0.35.4"
   }
 }
