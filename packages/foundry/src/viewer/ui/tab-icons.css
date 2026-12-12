@@ -169,8 +169,7 @@
   inset: auto;
   margin: 0;
   padding: 5px;
-  --menu-width: min(232px, 90vw);
-  width: var(--menu-width);
+  width: var(--panel-menu-width);
   max-height: 65dvh;
   overflow-y: auto;
   background: var(--surface);
