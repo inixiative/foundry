@@ -485,16 +485,8 @@ test('Warden loop: before work, after post-hooks (pending, commit, NO_COMMENT), 
     const m = await mob.newPage();
     attach(m, '390');
     await m.goto(`${origin}/#project=P&thread=a`);
-    const tab = async (name: RegExp) => {
-      const t = m
-        .locator('.panel-navigation button, .panel-navigation [role=tab]')
-        .filter({ hasText: name })
-        .first();
-      if (await t.count()) await t.click();
-    };
     await m.locator('.context-bar-title').waitFor();
     await inspectLayer(m, 'architecture');
-    await tab(/inspect/i);
     await drawer(m).locator('.warden-understanding').waitFor();
     const mLayer = {
       revision: await drawer(m)
@@ -504,12 +496,11 @@ test('Warden loop: before work, after post-hooks (pending, commit, NO_COMMENT), 
       overflow: await overflow(m),
     };
     await shot(m, '390-layer-architecture');
-    await tab(/chat/i);
+    await m.getByRole('button', { name: 'Back to chat' }).click();
     await m.locator(".chat-msg[data-turn-id='t55'][data-actor='agent']").waitFor();
     const row = m.locator(".chat-msg[data-turn-id='t55'][data-actor='agent']");
     await row.scrollIntoViewIfNeeded();
     await row.locator('.chat-trace-btn').click();
-    await tab(/inspect/i);
     await drawer(m).locator(".historical-detail-status[data-status='loaded']").waitFor();
     await m.getByRole('button', { name: 'Turn Context' }).click();
     await drawer(m).locator('.warden-participant').first().waitFor();

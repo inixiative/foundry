@@ -1,10 +1,9 @@
-/* The summary stays visible. Expanded pill groups share one row and keep their overflow controls. */
+/* The summary always stays in place. A folded branch truncates in place and expands with the controls. */
 .band-grid {
   container-type: inline-size;
   display: grid;
-  grid-template-columns: minmax(30%, 1fr) fit-content(70%);
-  gap: 4px 12px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 .band-heading,
 .band-summary {
@@ -86,16 +85,152 @@
   padding-inline: 2px;
   color: var(--text-dim);
 }
-.band-who {
-  justify-self: start;
+.band-details {
+  display: grid;
+  gap: 7px;
+  padding: 11px 0 3px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
 }
-.band-runs {
-  justify-self: end;
-}
-.band-group {
+.band-row {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  gap: 8px;
   position: relative;
-  display: flex;
   min-width: 0;
+}
+.band-label {
+  font: 500 12px / 28px var(--font);
+  color: var(--text-dim);
+}
+.band-row .band-pills {
+  flex-wrap: wrap;
+}
+.band-row .band-pill {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 4px 9px;
+  min-height: 28px;
+  height: auto;
+  font: 500 12.5px / 1.3 var(--font);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  gap: 6px;
+}
+.band-row .band-pill svg {
+  flex-shrink: 0;
+}
+.band-row .band-pill .tab-icon {
+  color: var(--text-dim);
+}
+.band-row .band-add-agent,
+.band-row .band-chorus {
+  border-color: transparent;
+  color: var(--text-dim);
+  background: none;
+  padding-inline: 3px;
+}
+.band-row button {
+  cursor: pointer;
+}
+.band-row button:hover,
+.band-row button:focus-visible {
+  color: var(--text);
+  background: var(--surface2);
+  border-color: var(--line-strong);
+}
+.band-row .band-run .edge-icon {
+  width: 14px;
+  height: 14px;
+}
+.band-row .band-pop {
+  position: static;
+}
+.band-row .band-popover {
+  left: min(102px, max(0px, 100% - 360px));
+  width: min(360px, 100%);
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+}
+@container (max-width: 415px) {
+  .band-row {
+    grid-template-columns: 77px minmax(0, 1fr);
+    gap: 4px;
+  }
+  .band-label {
+    font: 500 11.5px / 26px var(--font);
+  }
+  .band-details {
+    gap: 5px;
+    margin-top: 2px;
+    padding-top: 7px;
+  }
+  .band-row .band-pills {
+    gap: 4px;
+  }
+  .band-row .band-pill {
+    min-height: 26px;
+    font-size: 12px;
+    padding: 3px 5px;
+    gap: 3px;
+  }
+  .band-row .band-add-agent {
+    padding-inline: 0;
+  }
+  .band-summary {
+    gap: 4px;
+  }
+  .band-summary .band-where .band-pill {
+    gap: 3px;
+  }
+  .band-summary .band-status::before {
+    content: none;
+  }
+}
+@media (max-height: 660px), (max-width: 480px) {
+  .band-details {
+    max-height: 34dvh;
+    overflow-y: auto;
+  }
+  .band-row .band-popover {
+    position: static;
+  }
+  .band-row .band-pop:focus-within {
+    flex-wrap: wrap;
+  }
+  .band-row .band-pop:not(:focus-within) .band-popover {
+    display: none;
+  }
+}
+.band-where {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.band-where .band-pill,
+.band-where .band-pill > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.band-where .band-pill > span {
+  white-space: nowrap;
+}
+.band-where .pill-icon {
+  margin-right: 0;
+}
+.band-grid:has(.band-details) .band-where {
+  flex-wrap: wrap;
+}
+.band-grid:has(.band-details) .band-where .band-pill > span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.band-grid:has(.band-details) .band-where .band-pill {
+  height: auto;
+  min-height: 22px;
   max-width: 100%;
 }
 .band-pills {
@@ -107,63 +242,4 @@
 }
 .band-pills > * {
   flex: none;
-}
-.band-run {
-  gap: 0;
-}
-.band-pills.is-tight .band-drop {
-  display: none;
-}
-.band-group.is-over .band-pills {
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  padding-right: 26px;
-}
-/* A pill's popover is placed against its group, not the pill: a group that overflows scrolls, and
-   a scroller clips only what it positions, so the popover stays whole. band-pills.js sets the left. */
-.band-pills > .band-pop {
-  position: static;
-}
-.band-pills > .band-pop > .band-popover {
-  left: var(--band-pop-left, 0px);
-}
-/* A pill the group's edge would cut is hidden whole: pills never clip mid-word; "…" lists it. */
-.band-pills > .is-cut {
-  visibility: hidden;
-}
-.band-group.is-over .band-pills::-webkit-scrollbar {
-  display: none;
-}
-.band-more {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-}
-.band-more-button {
-  height: 18px;
-  padding: 0 6px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--muted));
-  color: var(--text);
-  font: 600 11px var(--font-ui, inherit);
-  cursor: pointer;
-}
-.band-more-list {
-  display: flex;
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 40;
-  flex-wrap: wrap;
-  gap: 6px;
-  width: max-content;
-  max-width: 420px;
-  padding: 8px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 10px;
-  background: hsl(var(--card));
-  box-shadow: 0 12px 30px var(--shadow-color-md);
 }

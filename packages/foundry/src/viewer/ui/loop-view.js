@@ -17,11 +17,10 @@ import { lifecycle } from './lifecycle.js';
 import { InlineMarkdown } from './markdown.js';
 import { activeThreadId, allThreads, commentOn, focusTurnId, threadData } from './store.js';
 
-/** The plan → build → review → land strip. `onOpen` (optional) makes it a link to the Loop tab. */
-export function LifecycleStrip({ turns, meta, onOpen, showNow = false }) {
+/** The plan → build → review → land strip. */
+export function LifecycleStrip({ turns, meta, showNow = false }) {
   const steps = lifecycle(turns, meta);
-  return html`<ol class="lifecycle ${onOpen ? 'lifecycle--link' : ''}" aria-label="Where the work stands"
-    onClick=${onOpen} title=${onOpen ? 'Open the Loop' : undefined}>
+  return html`<ol class="lifecycle" aria-label="Where the work stands">
     ${steps.map(
       (
         s,
@@ -29,7 +28,6 @@ export function LifecycleStrip({ turns, meta, onOpen, showNow = false }) {
         <span class="lifecycle-mark"></span>${s.label}${showNow && s.current ? ' · now' : ''}
       </li>`,
     )}
-    ${onOpen ? html`<li class="lifecycle-open" aria-hidden="true">Loop →</li>` : null}
   </ol>`;
 }
 

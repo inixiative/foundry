@@ -202,6 +202,8 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
     await page.getByRole('link', { name: 'Analytics' }).click();
     expect(new URL(page.url()).pathname).toBe(`/projects/${project.id}/analytics`);
     expect(await page.locator('.analytics-scope').inputValue()).toBe(project.id);
+    await page.getByRole('link', { name: 'View Foundry usage and capacity' }).waitFor();
+    expect(await page.locator('.an-range, .an-capacity, .an-tokens').count()).toBe(0);
 
     await page.goBack();
     expect(new URL(page.url()).pathname).toBe(`/projects/${project.id}/settings/integrations`);

@@ -254,9 +254,7 @@ export const watchtowerFilter = signal({});
 /** Open a machine's page ('here' = this machine): its threads and checkouts. */
 export function openDevicePage(deviceId) {
   batch(() => {
-    boardOpen.value = false;
-    watchtowerOpen.value = false;
-    activeCustomView.value = null;
+    showThreadsWorkspace();
     incomingOpenId.value = null;
     devicePageId.value = deviceId;
     projectPage.value = 'device';
@@ -267,10 +265,9 @@ export function openDevicePage(deviceId) {
 /** Open the board filtered to one machine (by the name its cards carry). */
 export function openMachineBoard(machineName) {
   batch(() => {
+    showThreadsWorkspace();
     boardFilter.value = { device: new Set([machineName]) };
     projectHomeOpen.value = false;
-    watchtowerOpen.value = false;
-    activeCustomView.value = null;
     boardOpen.value = true;
   });
 }
@@ -278,10 +275,9 @@ export function openMachineBoard(machineName) {
 /** Open the Watchtower filtered to one machine. */
 export function openMachineWatchtower(machineName) {
   batch(() => {
+    showThreadsWorkspace();
     watchtowerFilter.value = { device: new Set([machineName]) };
     projectHomeOpen.value = false;
-    boardOpen.value = false;
-    activeCustomView.value = null;
     watchtowerOpen.value = true;
   });
 }
@@ -289,10 +285,9 @@ export function openMachineWatchtower(machineName) {
 /** Open the board filtered to one project. */
 export function openProjectBoard(projectId) {
   batch(() => {
+    showThreadsWorkspace();
     boardFilter.value = { project: new Set([projectId]) };
     projectHomeOpen.value = false;
-    watchtowerOpen.value = false;
-    activeCustomView.value = null;
     boardOpen.value = true;
   });
 }
@@ -306,10 +301,8 @@ export function openProjectKnowledge(projectId) {
 /** Open a project's home page (null = Global, threads outside any project). */
 export function openProjectHome(projectId) {
   batch(() => {
+    showThreadsWorkspace();
     selectScope(projectId);
-    boardOpen.value = false;
-    watchtowerOpen.value = false;
-    activeCustomView.value = null;
     incomingOpenId.value = null;
     projectPage.value = 'home';
     projectHomeOpen.value = true;
@@ -318,19 +311,24 @@ export function openProjectHome(projectId) {
 /** One turn open in the turn view ({ threadId, turnId }), or null. It opens in the right panel at its
  * widest step and never replaces the centre; closing returns the panel to the size it had. */
 export const turnViewTarget = signal(null);
-let sizeBeforeTurnView = null;
+let beforeTurnView = null;
 
 export function openTurnView(threadId, turnId) {
-  if (!turnViewTarget.peek()) sizeBeforeTurnView = rightSize.peek();
+  if (!turnViewTarget.peek())
+    beforeTurnView = { size: rightSize.peek(), pane: compactPanel.peek() };
   rightSize.value = 'wide';
+  compactPanel.value = 'detail';
   turnViewTarget.value = { threadId, turnId };
 }
 
 export function closeTurnView() {
   if (!turnViewTarget.peek()) return;
   turnViewTarget.value = null;
-  if (sizeBeforeTurnView) rightSize.value = sizeBeforeTurnView;
-  sizeBeforeTurnView = null;
+  if (beforeTurnView) {
+    rightSize.value = beforeTurnView.size;
+    if (compactPanel.peek() === 'detail') compactPanel.value = beforeTurnView.pane;
+  }
+  beforeTurnView = null;
 }
 /** Threads the rail shows expanded (their subagents listed), asked for from outside the row. */
 export const railExpanded = signal(new Set());
@@ -367,7 +365,7 @@ export function focusTab(tab, { toggle = false } = {}) {
       !watchtowerOpen.peek() &&
       !activeCustomView.peek();
     batch(() => {
-      if (toggle && showingLeft) {
+      if (toggle && !isNarrow && showingLeft) {
         projectSidebarOpen.value = false;
         return;
       }
@@ -391,7 +389,7 @@ export function focusTab(tab, { toggle = false } = {}) {
     !watchtowerOpen.peek() &&
     !activeCustomView.peek();
   batch(() => {
-    if (toggle && showing) {
+    if (toggle && !isNarrow && showing) {
       detailDrawerOpen.value = false;
       return;
     }
@@ -427,6 +425,7 @@ export function showThreadView() {
 /** Return to the Threads workspace view (closing Board, Watchtower, or any custom workspace view). */
 export function showThreadsWorkspace() {
   batch(() => {
+    compactPanel.value = 'conversation';
     boardOpen.value = false;
     watchtowerOpen.value = false;
     activeCustomView.value = null;
@@ -437,8 +436,7 @@ export function showThreadsWorkspace() {
 export function openCustomView(viewId) {
   if (route.peek().page !== 'workspace') return;
   batch(() => {
-    boardOpen.value = false;
-    watchtowerOpen.value = false;
+    showThreadsWorkspace();
     incomingOpenId.value = null;
     activeCustomView.value = viewId;
   });
@@ -468,6 +466,7 @@ export function toggleScheduled() {
 /** The board is a workspace view: it toggles only there. */
 export function toggleBoard() {
   if (route.peek().page !== 'workspace') return;
+  compactPanel.value = 'conversation';
   watchtowerOpen.value = false;
   activeCustomView.value = null;
   boardOpen.value = !boardOpen.value;
@@ -475,6 +474,7 @@ export function toggleBoard() {
 
 export function toggleWatchtower() {
   if (route.peek().page !== 'workspace') return;
+  compactPanel.value = 'conversation';
   boardOpen.value = false;
   activeCustomView.value = null;
   watchtowerOpen.value = !watchtowerOpen.value;
@@ -790,6 +790,7 @@ export function openFeedbackSource(item) {
 
 /** Open a layer in the detail drawer (from the chat or the graph). */
 export function inspectLayer(layerId) {
+  closeTurnView();
   selectedEvent.value = null;
   dismissTraceSelection();
   inspectTarget.value = { kind: 'layer', id: layerId };
@@ -810,7 +811,6 @@ export function toggleGraphPanel() {
     showThreadsWorkspace();
     incomingOpenId.value = null;
     projectHomeOpen.value = false;
-    compactPanel.value = 'conversation';
     activePanel.value = visible ? 'conversation' : 'graph';
   });
 }
@@ -1409,6 +1409,7 @@ function ownsTraceRequest(requestId, threadId) {
 }
 
 export async function loadTraceDetail(traceId) {
+  closeTurnView();
   const threadId = activeThreadId.value;
   const message = messages.value.find((message) => message.traceId === traceId);
   const requestId = ++traceSequence;
@@ -1470,6 +1471,7 @@ export async function loadTraceDetail(traceId) {
 
 /** Open any owned turn directly through the journal detail route, whether or not its row is in the loaded page. */
 export async function openTurnDetail(threadId, turnId) {
+  closeTurnView();
   const requestId = ++traceSequence;
   currentTrace.value = null;
   selectedEvent.value = null;

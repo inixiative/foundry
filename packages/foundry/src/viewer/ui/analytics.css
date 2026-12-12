@@ -1,24 +1,4 @@
 /* Analytics as designed in concept-v4 (analytics-capacity.js): tiles, the capacity band, tokens over time. */
-.an-range {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-.an-range > button {
-  padding: 3px 10px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--text-dim);
-  font: 500 12.5px var(--font);
-  cursor: pointer;
-}
-.an-range > button[aria-pressed="true"] {
-  background: hsl(var(--app-primary) / 0.4);
-  color: var(--text);
-}
 .an-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -39,9 +19,7 @@
 }
 .an-tile-label,
 .an-box > h3 {
-  font: 600 11px var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 14px var(--font);
   color: var(--text-dim);
 }
 .an-tile > b {
@@ -171,7 +149,40 @@
 }
 /* The header wraps: scope, range, then the tabs, which scroll sideways when they don't fit. */
 .analytics-header {
+  padding: 16px 22px;
   flex-wrap: wrap;
+  background: var(--bg);
+}
+.analytics-page {
+  background: var(--bg);
+}
+.analytics-header .analytics-scope {
+  flex-basis: 200px;
+}
+.analytics-header .an-range {
+  overflow-x: auto;
+}
+.analytics-header + .analytics-body {
+  padding: 18px 22px;
+}
+.analytics-overview .an-tile > b {
+  font-size: 30px;
+}
+.analytics-body .an-box {
+  gap: 12px;
+}
+.analytics-body .an-box .an-tile {
+  border: 0;
+  padding-inline: 0;
+}
+@media (max-width: 600px) {
+  .analytics-header,
+  .analytics-header + .analytics-body {
+    padding: 10px 12px;
+  }
+  .analytics-header .analytics-tabs {
+    margin-left: 0;
+  }
 }
 .analytics-page {
   min-width: 0;
@@ -181,4 +192,11 @@
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+}
+.an-recorded {
+  margin: 18px 0 10px;
+  font: 600 17px var(--display);
+}
+.analytics-availability a {
+  color: var(--accent);
 }

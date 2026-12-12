@@ -89,8 +89,13 @@ export function buildChecklist({ turns, children = [], needsYou = false }) {
   return { goals, loose };
 }
 
-/** Plan progress: done steps over all steps. */
-export function progress(checklist) {
+/** Plan progress counts the visible checklist. Recorded outcomes take priority over inferred steps. */
+export function progress(checklist, outcomes) {
+  if (outcomes?.length)
+    return {
+      done: outcomes.filter((item) => item.status === 'done').length,
+      total: outcomes.length,
+    };
   const steps = checklist.goals.flatMap((g) => g.steps);
   return { done: steps.filter((s) => s.state === 'done').length, total: steps.length };
 }

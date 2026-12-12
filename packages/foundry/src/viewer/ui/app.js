@@ -26,7 +26,8 @@ import { KnowledgePage } from './knowledge.js';
 import { html, render, useEffect, useRef, useState } from './lib.js';
 import { loadMachineProfile } from './machine-icons.js';
 import { NavRail } from './nav-rail.js';
-import { panelColumns, panelFit, RestoreTab } from './panel-sizes.js';
+import { PanelMenu } from './panel-menu.js';
+import { Chevron, panelColumns, panelFit, RestoreTab, viewportWidth } from './panel-sizes.js';
 import { ProjectHome } from './project-home.js';
 import { RightPanel } from './right-panel.js';
 import {
@@ -110,10 +111,10 @@ function PageNav() {
   const scope = scopeProjectId();
   const link = (href, label, current) =>
     html`<a href=${href} aria-current=${current ? 'page' : undefined} onClick=${onLink}><${TabIcon} tab=${label.toLowerCase()} />${label}</a>`;
-  return html`<nav class="page-nav" aria-label="Pages">
+  return html`<span class="page-nav">
     ${link(settingsPath(scope), 'Settings', page === 'settings')}
     ${link(analyticsPath(scope), 'Analytics', page === 'analytics')}
-  </nav>`;
+  </span>`;
 }
 
 /** Search, beside the pages: icon-only on narrow screens; / opens it too. */
@@ -191,7 +192,7 @@ function KingdomPill() {
   const kingdoms = settingsConfig.value?.kingdomIntegrations ?? [];
   const url = kingdoms.find((k) => k?.url)?.url;
   if (!kingdoms.length || !url)
-    return html`<a class="top-pill header-div-before" href=${settingsPath(null, 'kingdom')} onClick=${onLink}>${KINGDOM_ICON}Connect to Kingdom</a>`;
+    return html`<a class="top-pill header-div-before" title="Connect to Kingdom" href=${settingsPath(null, 'kingdom')} onClick=${onLink}>${KINGDOM_ICON}Connect to Kingdom</a>`;
   return html`<a class="top-pill header-div-before" href=${`${new URL(url).origin}/dashboard`} target="_blank" rel="noopener" title="Open Kingdom in a new window">${KINGDOM_ICON}Kingdom</a>`;
 }
 
@@ -235,6 +236,8 @@ function IncomingIndicator() {
 }
 
 function Header() {
+  const compact = viewportWidth.value < 1100 && route.value.page === 'workspace';
+  const mobile = viewportWidth.value < 810;
   const isConnected = connected.value;
   const count = eventCount.value;
   const headerCtx = { page: route.value.page, connected: isConnected, eventCount: count };
@@ -256,6 +259,7 @@ function Header() {
     { id: 'page-nav', render: () => html`<${PageNav} />` },
   ];
 
+  const navigation = html`<${SectionList} slot="header.center" items=${centerItems} context=${headerCtx} />`;
   const rightItems = [
     { id: 'update-notice', render: () => html`<${UpdateNotice} />` },
     { id: 'incoming', render: () => html`<${IncomingIndicator} />` },
@@ -276,55 +280,66 @@ function Header() {
     },
   ];
 
+  const utilities = html`<${SectionList} slot="header.right" items=${rightItems} context=${headerCtx} />`;
   return html`
     <div class="header">
       <div class="header-left">
         <${SectionList} slot="header.left" items=${leftItems} context=${headerCtx} />
       </div>
-      <div class="header-center">
-        <${SectionList} slot="header.center" items=${centerItems} context=${headerCtx} />
-      </div>
-      <div class="header-right">
-        <${SectionList} slot="header.right" items=${rightItems} context=${headerCtx} />
-      </div>
+      <nav class="header-center" aria-label="Main navigation">
+        ${compact && html`<${PaneToggle} panel="projects" label="Thread list" />`}
+        ${mobile ? html`<${ViewMenu} utilities=${utilities}>${navigation}</${ViewMenu}>` : navigation}
+        ${compact && html`<${PaneToggle} panel="detail" label="Panels" />`}
+      </nav>
+      ${!mobile && html`<div class="header-right">${utilities}</div>`}
     </div>
   `;
 }
 
-// The left rail (its own Attention · Open · Projects toggle) is the one Threads tab.
-const panelViews = [
-  ['projects', 'Threads'],
-  ['conversation', 'Chat'],
-  ['detail', 'Inspect'],
-];
+/** One set of routes, either inline or in the current section's disclosure. */
+function ViewMenu({ children, utilities }) {
+  const page = route.value.page;
+  let view = activeCustomView.value ?? 'threads';
+  if (watchtowerOpen.value) view = 'watchtower';
+  if (boardOpen.value) view = 'board';
+  const label =
+    page === 'workspace'
+      ? (mainViews('workspace').find((v) => v.id === view)?.label ?? 'Sections')
+      : page[0].toUpperCase() + page.slice(1);
+  const trigger = ({ id, place, open }) => html`<button class="view-menu" type="button"
+    popovertarget=${id} aria-expanded=${open} onClick=${place} title="Choose a section">
+    <span>${label}</span><${Chevron} toward=${open ? 'up' : 'down'} /></button>`;
+  return html`<${PanelMenu} side="left" id="section-menu" label="Sections" trigger=${trigger}>
+    ${(close) =>
+      html`<div class="section-links" onClick=${(e) => {
+        if (e.target.closest('a, .ws-seg button, .help-btn')) close();
+      }}>${children}<div class="section-utilities">${utilities}</div></div>`}
+  </${PanelMenu}>`;
+}
 
-function PanelNavigation() {
-  const views = panelViews;
-  const select = (id) => {
-    if (id === 'projects') projectSidebarOpen.value = true;
-    if (id === 'detail') detailDrawerOpen.value = true;
-    compactPanel.value = id;
+/** On a compact screen a side occupies the whole workspace. The same button brings the chat back. */
+function PaneToggle({ panel, label }) {
+  const open = compactPanel.value === panel;
+  let main = 'Chat';
+  if (activePanel.value === 'graph') main = 'Graph';
+  if (projectHomeOpen.value) main = 'Project';
+  if (feedbackInboxOpen.value || activePanel.value === 'feedback') main = 'Feedback';
+  const left = panel === 'projects';
+  const icon = left ? 'list' : 'panels';
+  const caption = left ? 'Lists' : label;
+  const name = open ? `Back to ${main.toLowerCase()}` : label;
+  const select = () => {
+    showThreadsWorkspace();
+    if (open) return;
+    if (left) projectSidebarOpen.value = true;
+    else detailDrawerOpen.value = true;
+    compactPanel.value = panel;
   };
-  const onKeyDown = (event, index) => {
-    let next;
-    if (event.key === 'ArrowRight') next = (index + 1) % views.length;
-    if (event.key === 'ArrowLeft') next = (index + views.length - 1) % views.length;
-    if (event.key === 'Home') next = 0;
-    if (event.key === 'End') next = views.length - 1;
-    if (next === undefined) return;
-    event.preventDefault();
-    select(views[next][0]);
-    event.currentTarget.parentElement.children[next].focus();
-  };
-  return html`<nav class="panel-navigation" role="tablist" aria-label="Workspace views">
-    ${views.map(
-      ([id, label], index) => html`<button key=${id} role="tab"
-      aria-selected=${compactPanel.value === id} aria-controls=${`workspace-${id}`}
-      tabIndex=${compactPanel.value === id ? 0 : -1}
-      onKeyDown=${(event) => onKeyDown(event, index)}
-      onClick=${() => select(id)}>${label}</button>`,
-    )}
-  </nav>`;
+  return html`<button type="button" class="pane-toggle" aria-label=${name} title=${name}
+    aria-expanded=${open} aria-controls=${`workspace-${panel}`} onClick=${select}>
+    <${TabIcon} tab=${open ? 'threads' : icon} />
+    <span>${open ? main : caption}</span>
+  </button>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -348,6 +363,7 @@ function FeedbackScope({ onSpanSelect, onLayerClick }) {
 
 function App() {
   const handleSpanSelect = (span) => {
+    closeTurnView();
     selectedEvent.value = null;
     inspectTarget.value = null;
     selectedSpanId.value = span?.id ?? null;
@@ -363,9 +379,6 @@ function App() {
       },
       prevItem: () => {
         /* TODO: span navigation */
-      },
-      expandItem: () => {
-        /* TODO: expand selected */
       },
       escape: () => {
         if (route.value.page === 'search') {
@@ -403,9 +416,6 @@ function App() {
       toggleGraph: toggleGraphPanel,
       toggleBoard,
       toggleWatchtower,
-      toggleRightPanel: () => {
-        detailDrawerOpen.value = !detailDrawerOpen.value;
-      },
       rightTabKeys: Object.fromEntries(
         RIGHT_TABS.filter((t) => RIGHT_TAB_KEYS[t]).map((t) => [t, RIGHT_TAB_KEYS[t]]),
       ),
@@ -454,7 +464,6 @@ function App() {
   return html`
     <div class="app">
       <${Header} />
-      <${PanelNavigation} />
 
       <div class=${panelClass} data-compact-panel=${compactPanel.value}
         style=${fullWidthView ? '' : `grid-template-columns: ${panelColumns()}`}>

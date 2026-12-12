@@ -13,7 +13,6 @@
 
 import { ActionPalette } from './action-palette.js';
 import { ArtifactCards } from './artifacts.js';
-import { PillGroup } from './band-pills.js';
 import { chorusNotice, lastDegraded } from './chorus-health.js';
 import { ChorusPill } from './chorus-pill.js';
 import { returnFocus } from './composer-focus.js';
@@ -314,7 +313,7 @@ function ContextBar({ showContextFill = true } = {}) {
   const peopleCount = external.length;
   const limited = external.every((m) => m.permissions?.length && !holds(m, 'member.log'));
   const checking = data.conversation?.members && !view;
-  const harness = harnessName(launch?.provider);
+
   // The thread's agents, counted once for the band and the Context tab (thread-agents.js).
   const agents = threadAgents(view, data.threadId);
   const agentCount = agentCountOf(agents);
@@ -374,89 +373,95 @@ function ContextBar({ showContextFill = true } = {}) {
             );
           }}>${fill.toFixed(0)}% context</button>`
         }
-        <${PillGroup} className="band-where" label="Where it lives" render=${() => html`
-          <span class="band-pill band-where--keep" title=${project ? `Project: ${project.label}` : 'No project'}>${FolderIcon()}${project ? project.label : 'Global'}</span>
-          ${
-            expanded && owner
-              ? html`<span class="band-pill band-where--keep" title=${`Kingdom: ${owner}`}>${owner}</span>`
-              : expanded && project?.tags?.[0]
-                ? html`<span class="band-pill band-where--keep band-org" title=${`Organisation tag: ${project.tags[0]} (the project's Kingdom names it once linked)`}>${project.tags[0]}</span>`
-                : null
-          }
-          ${
-            place.branch
-              ? html`<span class="band-pill context-bar-chip--branch" title=${place.repository ? `branch of ${place.repository}` : 'branch'}>${BranchIcon()}${place.branch}</span>`
-              : null
-          }
-          ${
-            expanded && data.meta?.context?.checkout
-              ? html`<${WorktreePill} checkout=${data.meta.context.checkout} onRecreate=${() => recreateWorktree(data.threadId)} />`
-              : expanded && place.worktreeShort
-                ? html`<span class="band-pill worktree-pill" title=${`${place.worktree}\nFrom the thread's working folder (no worktree record yet)`}>${FolderIcon()}${place.worktreeShort}</span>`
-                : null
-          }
-        `} />
+        <span class="band-where">
+          <span class="band-pill" title=${project ? `Project: ${project.label}` : 'No project'}>${FolderIcon()}<span>${project ? project.label : 'Global'}</span></span>
+          ${place.branch && html`<span class="band-pill context-bar-chip--branch" title=${place.branch}>${BranchIcon()}<span>${place.branch}</span></span>`}
+        </span>
         </div>
         ${
           expanded &&
-          html`<${PillGroup} className="band-who" label="Who is in it" render=${() => html`
+          html`<div class="band-details">
+          <div class="band-row band-workspace" role="group" aria-label="Workspace">
+          <span class="band-label">Workspace</span><div class="band-pills">
+          ${
+            owner
+              ? html`<span class="band-pill band-where--keep" title=${`Kingdom: ${owner}`}><${TabIcon} tab="crown" />${owner}</span>`
+              : project?.tags?.[0]
+                ? html`<span class="band-pill band-where--keep band-org" title=${`Organisation tag: ${project.tags[0]} (the project's Kingdom names it once linked)`}><${TabIcon} tab="crown" />${project.tags[0]}</span>`
+                : null
+          }
+          ${
+            data.meta?.context?.checkout
+              ? html`<${WorktreePill} checkout=${data.meta.context.checkout} onRecreate=${() => recreateWorktree(data.threadId)} />`
+              : place.worktreeShort
+                ? html`<span class="band-pill worktree-pill" title=${`${place.worktree}\nFrom the thread's working folder (no worktree record yet)`}>${FolderIcon()}${place.worktreeShort}</span>`
+                : html`<span class="band-pill"><${TabIcon} tab="projects" />${project?.label ?? 'Global'}</span>`
+          }
           <${ForkLink} threadId=${data.threadId} forkedFrom=${meta.forkedFrom} />
           <${ScheduledLink} scheduledBy=${meta.scheduledBy} />
-          <span class="band-pill band-count band-pop" tabindex="0" role="button" onClick=${openParticipants}
-            aria-label=${`${agentCount} agent${agentCount === 1 ? '' : 's'} · open Participants`}>
-            <span class="band-glyph" aria-hidden="true">🤖</span>${agentCount}
-            <span class="band-popover" role="tooltip">
-              <span class="band-pop-head">Agents · ${agentCount}</span>
-              <span class="band-pop-row is-primary"><b>${model ?? harness ?? 'Your agent'}</b><span>${[worker, effort ? `effort ${effort}` : null].filter(Boolean).join(' · ') || 'your agent'}</span><i>host</i></span>
-              ${agents.locals.map((m) => html`<span key=${m.member.id} class="band-pop-row"><b>${m.displayName}</b><span>your thread on this machine</span><i>${m.voice ?? 'local'}</i></span>`)}
-              ${agents.remote.map((m) => html`<span key=${m.member.id} class="band-pop-row"><b>${m.displayName}’s agent</b><span>through their Signet</span><i>member</i></span>`)}
-              ${agents.subagents.map((t) => html`<span key=${t.threadId} class="band-pop-row"><b>${threadName(t)}</b><span>${t.meta?.spawn?.agentType ?? 'subagent'}</span><i>subagent</i></span>`)}
-            </span>
-          </span>
-          <span class="band-pill band-count band-pop ${peopleCount ? 'band-chip--shared' : ''}" tabindex="0" role="button" onClick=${openParticipants}
+
+          </div></div>
+          <div class="band-row band-who" role="group" aria-label="Participants">
+          <span class="band-label">Participants</span><div class="band-pills">
+          ${
+            checking
+              ? html`<button type="button" class="band-pill" onClick=${openParticipants}><${TabIcon} tab="participants" />${loaded ? 'Access unknown' : 'Checking access'}</button>`
+              : html`<button type="button" class="band-pill band-count band-pop ${peopleCount ? 'band-chip--shared' : ''}" onClick=${openParticipants}
             aria-label=${`${peopleCount + 1} ${peopleCount ? 'people' : 'person'} · open Participants`}>
-            <span class="band-glyph" aria-hidden="true">👤</span>${peopleCount + 1}
+            <${TabIcon} tab="participants" />${peopleCount ? `${peopleCount + 1} people` : 'You'}
             <span class="band-popover" role="tooltip">
               <span class="band-pop-head">People · ${peopleCount + 1}</span>
               <span class="band-pop-row is-primary"><b>You</b><span>acting as ${owner ? `your ${owner} membership` : 'your personal account'}</span><i>trusted</i></span>
               ${external.map((m) => html`<span key=${m.member.id} class="band-pop-row"><b>${m.displayName}</b><span>${m.member.kind === 'signet' ? 'joined through a Signet' : m.member.kind}</span><i>${m.trust ?? ''}</i></span>`)}
               <span class="band-pop-note">Trusted: in your org, or a vendor set up properly through Kingdom. Untrusted: everyone else.</span>
             </span>
-          </span>
-          ${meta.projectId ? html`<${ChorusPill} projectId=${meta.projectId} />` : null}
+          </button>`
+          }
+          <button type="button" class="band-pill band-count band-pop" onClick=${openParticipants}
+            aria-label=${`${agentCount} agent${agentCount === 1 ? '' : 's'} · open Participants`}>
+            <${TabIcon} tab="agent" />${agentCount} ${agentCount === 1 ? 'agent' : 'agents'}
+            <span class="band-popover" role="tooltip">
+              <span class="band-pop-head">Agents · ${agentCount}</span>
+              <span class="band-pop-row is-primary"><b>${model ?? harnessName(launch?.provider) ?? 'Your agent'}</b><span>${[worker, effort ? `effort ${effort}` : null].filter(Boolean).join(' · ') || 'your agent'}</span><i>host</i></span>
+              ${agents.locals.map((m) => html`<span key=${m.member.id} class="band-pop-row"><b>${m.displayName}</b><span>your thread on this machine</span><i>${m.voice ?? 'local'}</i></span>`)}
+              ${agents.remote.map((m) => html`<span key=${m.member.id} class="band-pop-row"><b>${m.displayName}’s agent</b><span>through their Signet</span><i>member</i></span>`)}
+              ${agents.subagents.map((t) => html`<span key=${t.threadId} class="band-pop-row"><b>${threadName(t)}</b><span>${t.meta?.spawn?.agentType ?? 'subagent'}</span><i>subagent</i></span>`)}
+            </span>
+          </button>
           ${
             signets.length
               ? html`<span class="band-pill band-signet" title=${`Signets in this thread (manage in Kingdom):\n${signets.map(signetLine).join('\n')}`}
-                  aria-label=${`${signets.length} Signet${signets.length === 1 ? '' : 's'}`}>Signet${signets.length > 1 ? html` ${signets.length}` : null}</span>`
-              : null
-          }
-        `} />
-        <${PillGroup} className="band-runs" label="How it runs" render=${() => html`
-          ${
-            runs.length
-              ? html`<button type="button" class="band-pill band-run" data-run="pill" onClick=${openThreadRun}
-                  title=${`${[worker, ...runs].filter(Boolean).join(' · ')}${launch?.effort ? '' : ' (default effort)'} · change for this thread`}>${
-                    worker ? html`<span class="band-drop">${worker}\u00a0·\u00a0</span>` : null
-                  }${runs.join(' · ')}</button>`
+                  aria-label=${`${signets.length} Signet${signets.length === 1 ? '' : 's'}`}><${TabIcon} tab="permissions" />${signets.length} ${signets.length === 1 ? 'Signet' : 'Signets'}</span>`
               : null
           }
           <button type="button" class="band-pill band-add-agent" data-agents="add-band" aria-haspopup="dialog"
-            aria-label="Add an agent" title="Add an agent to this thread" onClick=${openThreadAgents}>+</button>
+            aria-label="Add an agent" title="Add an agent to this thread" onClick=${openThreadAgents}>+ Agent</button>
+        </div></div>
+        <div class="band-row band-runs" role="group" aria-label="Run">
+          <span class="band-label">Run</span><div class="band-pills">
+          ${
+            runs.length
+              ? html`<button type="button" class="band-pill band-run" data-run="pill" onClick=${openThreadRun}
+                  title=${`${[worker, ...runs].filter(Boolean).join(' · ')}${launch?.effort ? '' : ' (default effort)'} · change for this thread`}>
+                  <${TabIcon} tab="settings" /><span>${runs.join(' · ')}</span><${Chevron} toward="down" /></button>`
+              : null
+          }
           ${
             showContextFill && fill !== null
-              ? html`<span class="band-pill band-meter" title=${`Estimated context fill: ${fmtNum(threadContextTokens.value)} of ${fmtNum(contextWindow)} tokens`}>
+              ? html`<button type="button" onClick=${() => focusTab('context')} class="band-pill band-meter" title=${`Estimated context fill: ${fmtNum(threadContextTokens.value)} of ${fmtNum(contextWindow)} tokens`}>
                   <span class="band-meter-bar"><span style=${`width:${fill.toFixed(0)}%`}></span></span>${fill.toFixed(0)}%
-                </span>`
+                </button>`
               : null
           }
           ${
             MODES[launch?.permissionMode]
-              ? html`<span class="band-pill band-mode" data-mode=${MODES[launch.permissionMode].word.toLowerCase()} title=${MODES[launch.permissionMode].label}>
+              ? html`<button type="button" onClick=${() => focusTab('permissions')} class="band-pill band-mode" data-mode=${MODES[launch.permissionMode].word.toLowerCase()} title=${MODES[launch.permissionMode].label}>
                   <${ModeIcon} mode=${launch.permissionMode} />${MODES[launch.permissionMode].word}
-                </span>`
+                </button>`
               : null
           }
-        `} />`
+          ${meta.projectId ? html`<${ChorusPill} projectId=${meta.projectId} />` : null}
+        </div></div></div>`
         }
       </div>
     </div>
@@ -540,7 +545,7 @@ function SystemStrip({ threadId }) {
         ${view.others.length ? html`<span class="system-strip-more">+${view.others.length} more</span>` : null}
         ${
           log.length || view.others.length
-            ? html`<button class="system-strip-toggle" aria-expanded=${open} title=${open ? 'Hide the details' : 'Show the details'} onClick=${() => setOpen(!open)}>${open ? '▾' : '▸'}</button>`
+            ? html`<button class="system-strip-toggle" aria-expanded=${open} title=${open ? 'Hide the details' : 'Show the details'} onClick=${() => setOpen(!open)}><${Chevron} toward=${open ? 'up' : 'down'} /></button>`
             : null
         }
       </div>`
@@ -1002,8 +1007,8 @@ function UserContent({ content }) {
 
 /** Every message: Inspect opens its turn in the turn view (the right panel, widened). */
 function InspectLink({ turnId }) {
-  return html`<button type="button" class="inspect-link" title="Open this turn in the turn view"
-    onClick=${() => openTurnView(activeThreadId.peek(), turnId)}>Inspect</button>`;
+  return html`<button type="button" class="inspect-link" title="Turn details" aria-label="Turn details"
+    onClick=${() => openTurnView(activeThreadId.peek(), turnId)}><${TabIcon} tab="details" /></button>`;
 }
 
 /** The thread's open subagents, above the composer (concept-v4 "Subagents · running N"); each opens. */
@@ -1081,7 +1086,7 @@ export function InjectedContext() {
         html`<h3 class="rp-section-title">Standing context</h3>
         ${layers.map((l) => html`<div class="injection-layer" title=${l.hash || undefined}><span>${l.id}</span>${Number.isFinite(l.tokens) && html`<small>~${fmtTokenCount(l.tokens)} tokens</small>`}</div>`)}`
       }
-      <button class="rp-back" onClick=${() => openTurnView(activeThreadId.peek(), turnId)}>Inspect turn</button>
+      <button class="rp-back" onClick=${() => openTurnView(activeThreadId.peek(), turnId)}>Turn details <${Chevron} toward="right" /></button>
     </details>`,
     )}
   </section>`;
@@ -1266,7 +1271,13 @@ function AgentMessage({ msg, index, onTraceClick }) {
 
   return html`
     <div class="chat-msg chat-agent ${msg.error ? 'chat-error' : ''} ${isStreaming ? 'chat-streaming' : ''}" data-turn-id=${msg.turnId ?? ''} data-actor="agent" title=${`t${index + 1} · ${sentAt(msg)}`}>
-      <div class="chat-attribution"><span class="chat-msg-who">${agentWho(msg, execStage)}</span>${msg.timestamp ? html`<time>${timeOfDay(msg.timestamp)}</time>` : null}</div>
+      <div class="chat-attribution"><span class="chat-msg-who">${agentWho(msg, execStage)}</span>${msg.timestamp ? html`<time>${timeOfDay(msg.timestamp)}</time>` : null}
+        ${
+          hasTrace &&
+          html`<button type="button" class="chat-trace-btn" onClick=${() => onTraceClick(msg.traceId)}
+          title=${`Turn trace${msg.trace?.totalDurationMs ? ` · ${(msg.trace.totalDurationMs / 1000).toFixed(1)} s` : ''}`} aria-label="Turn trace"><${TabIcon} tab="status" /></button>`
+        }
+      </div>
       <${MessageMenu} msg=${msg} index=${index} onFeedback=${give.onFeedback} />
       <!-- Pre-execution bar: classify → route → context loading -->
       <${PipelineBar}
@@ -1276,19 +1287,6 @@ function AgentMessage({ msg, index, onTraceClick }) {
         onTraceClick=${onTraceClick}
         traceId=${msg.traceId}
       />
-
-      <!-- Trace link (inline) -->
-      ${
-        hasTrace
-          ? html`
-        <div class="chat-pipeline">
-          <button class="chat-trace-btn" onClick=${() => onTraceClick(msg.traceId)}
-            title=${`Inspect this turn in the detail panel${msg.trace?.totalDurationMs ? ` · ${(msg.trace.totalDurationMs / 1000).toFixed(1)} s` : ''}`}>Inspect</button>
-        </div>
-      `
-          : null
-      }
-
 
       <${LiveWork} msg=${msg} />
 

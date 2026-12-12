@@ -105,9 +105,7 @@ test('the centre keeps 560 px: the rail folds and the right panel keeps its colu
   }
 }, 60_000);
 
-// Aron 11-14: under 1100 px the workspace is tabs, and the Threads tab showed an empty page (the
-// tab had no panel since the rail took over the thread list). Every tab shows its panel.
-test('under 1100 px every workspace tab shows its panel', async () => {
+test('compact navigation puts every view in one row and both panes return to chat', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-tabs-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -136,22 +134,39 @@ test('under 1100 px every workspace tab shows its panel', async () => {
 
     await page.goto(`${origin}/#thread=main`);
     await page.locator('textarea.chat-input').waitFor();
-    const tabs = page.locator('.panel-navigation [role=tab]');
-    expect(await tabs.allTextContents()).toEqual(['Threads', 'Chat', 'Inspect']);
-    for (const name of ['Threads', 'Chat', 'Inspect']) {
-      await tabs.filter({ hasText: name }).click();
-      const shown = page.locator(
-        `#${await tabs.filter({ hasText: name }).getAttribute('aria-controls')}`,
-      );
-      await shown.waitFor({ state: 'visible' });
-      const box = await shown.boundingBox();
-      expect(box?.width ?? 0).toBeGreaterThan(800);
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    const pane = (name: string) => nav.getByRole('button', { name, exact: true });
+    const back = pane('Back to chat');
+    for (const width of [1099, 887, 810]) {
+      await page.setViewportSize({ width, height: 900 });
+      await nav.locator('.page-nav a').last().waitFor();
+      expect(
+        await nav.evaluate((el: HTMLElement) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        await page.locator('.header').evaluate((el: HTMLElement) => el.offsetHeight),
+      ).toBeLessThan(64);
     }
-    // The Threads tab is the rail, with its own view picker.
-    await tabs.filter({ hasText: 'Threads' }).click();
+    await page.setViewportSize({ width: 887, height: 900 });
+    for (const name of ['Thread list', 'Panels']) {
+      const button = pane(name);
+      const shown = page.locator(`#${await button.getAttribute('aria-controls')}`);
+      await button.press('Enter');
+      await shown.waitFor();
+      expect((await shown.boundingBox())?.width ?? 0).toBeGreaterThan(800);
+      await back.press('Space');
+      await page.locator('.panel-center textarea.chat-input').waitFor();
+    }
+    await pane('Panels').click();
+    await page.keyboard.press('Alt+BracketRight');
+    await page.locator('.rp-content').waitFor();
+    await nav.locator('.board-button').click();
+    await page.locator('.board').waitFor();
+    await nav.getByRole('button', { name: /^Threads/ }).click();
+    await pane('Thread list').click();
     await page.locator('.rail-toggle-btn.is-active').waitFor({ state: 'visible' });
     // Plan lives in the right panel (Aron 11-15): its key shows the panel's pane, 1 brings the thread back.
-    await tabs.filter({ hasText: 'Chat' }).click();
+    await back.click();
     await page.locator('body').click({ position: { x: 450, y: 5 } });
     await page.keyboard.press('Alt+Digit2');
     await page.locator('.right-panel .plan').waitFor({ state: 'visible' });
@@ -160,7 +175,7 @@ test('under 1100 px every workspace tab shows its panel', async () => {
     await page.locator('.panel-center textarea.chat-input').waitFor({ state: 'visible' });
     expect(await page.locator('.panels').getAttribute('data-compact-panel')).toBe('conversation');
 
-    // At phone width neither picker may clip its options. Graph opens the centre from Inspect.
+    // At phone width neither picker may clip its options. Graph opens the centre from Panels.
     await page.setViewportSize({ width: 390, height: 680 });
     const menu = page.locator('.panel-menu:popover-open');
     const menuFits = () =>
@@ -168,13 +183,24 @@ test('under 1100 px every workspace tab shows its panel', async () => {
         const rect = el.getBoundingClientRect();
         return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
       });
-    await tabs.filter({ hasText: 'Threads' }).click();
+    for (const width of [320, 333, 390]) {
+      await page.setViewportSize({ width, height: 680 });
+      await nav.locator('.view-menu').click();
+      await menu.getByRole('link', { name: 'Analytics' }).waitFor();
+      expect(await menuFits()).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await menu.locator(':focus').count()).toBe(1);
+      expect(await menu.locator('.ws-seg > button, .page-nav a').count()).toBe(6);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden' });
+    }
+    await pane('Thread list').click();
     await page.locator('.rail-toggle-btn.is-active').click();
     await page.locator('.rail-toggle-btn[data-rail-id="projects"]').waitFor();
     expect(await menuFits()).toBe(true);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
-    await tabs.filter({ hasText: 'Inspect' }).click();
+    await pane('Panels').click();
     await page.locator('.rp-all').click();
     await page.locator('.rp-option[data-rtab-id="feedback"]').waitFor();
     expect(await menuFits()).toBe(true);
@@ -182,6 +208,8 @@ test('under 1100 px every workspace tab shows its panel', async () => {
     await menu.waitFor({ state: 'hidden' });
     await page.locator('.rp-graph').click();
     await page.locator('.panel-center .graph-panel').waitFor();
+    await pane('Panels').click();
+    await pane('Back to graph').click();
     await page.locator('.graph-back').click();
     const composer = page.locator('.panel-center textarea.chat-input');
     await composer.waitFor({ state: 'attached' });

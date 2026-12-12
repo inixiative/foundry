@@ -79,7 +79,9 @@ function holding(el) {
 
 /** A dialog is open over the page: it holds the keyboard, whatever has focus inside it. */
 const dialogOpen = () =>
-  !!document.querySelector('[aria-modal="true"], .gloss-review, .overlay-backdrop');
+  !!document.querySelector(
+    '[aria-modal="true"], .gloss-review, .overlay-backdrop, .panel-menu:popover-open',
+  );
 
 const selecting = () => {
   const selection = window.getSelection?.();
@@ -149,6 +151,7 @@ export function initComposerFocus() {
     (e) => {
       if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return;
       if (e.key.length !== 1) return;
+      if (e.key === ' ' && e.target.closest?.('button, summary, [role="button"]')) return;
       if (holding(e.target) || isComposer(e.target) || dialogOpen()) return;
       const box = composerOnScreen();
       if (!box) return;

@@ -269,19 +269,6 @@
 .right-panel--turn .tv-head {
   flex-wrap: wrap;
 }
-.inspect-link {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: hsl(var(--muted-foreground));
-  font: inherit;
-  font-size: inherit;
-  text-decoration: underline dotted;
-  cursor: pointer;
-}
-.inspect-link:hover {
-  color: hsl(var(--app-primary));
-}
 /* The turn summary and the Wardens table (design review 11-02). */
 .tv-summary {
   display: grid;

@@ -5,7 +5,8 @@
   padding: 16px 22px 26px;
   display: grid;
   align-content: start;
-  gap: 18px;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .scheduled-head {
   display: flex;
@@ -13,22 +14,10 @@
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-.scheduled-head h2 {
-  margin: 0;
-  font-family: var(--display);
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  line-height: 36px;
-}
-.scheduled-sub {
-  flex: 1;
-  color: var(--text-dim);
-  font-size: 12.5px;
-}
 .scheduled-head .schedule-primary {
-  font: 500 12px var(--ui);
-  padding: 4px 10px;
+  margin-left: auto;
+  font: 600 13px var(--font);
+  padding: 8px 12px;
   border-radius: 6px;
   cursor: pointer;
   background: var(--accent);
@@ -37,26 +26,26 @@
 }
 .scheduled-section {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  gap: 12px;
 }
 .scheduled-section-head {
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  font: 600 10.5px var(--ui);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+  gap: 8px;
+  font: 600 16px var(--display);
 }
 .scheduled-count {
-  font-weight: 700;
-  color: var(--text);
+  color: var(--text-dim);
+  font: 500 13px var(--font);
 }
 .scheduled-empty {
-  margin: 0;
+  margin: 0 0 4px 22px;
   color: var(--text-dim);
-  font-size: 12.5px;
+  font: 400 14px / 1.5 var(--font);
 }
 .scheduled-card {
   display: grid;

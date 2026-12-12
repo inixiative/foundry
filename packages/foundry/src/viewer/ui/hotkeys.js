@@ -394,11 +394,6 @@ export function registerDefaults(actions) {
     category: 'navigation',
     action: actions.prevItem,
   });
-  bind('enter', {
-    description: 'Expand / select',
-    category: 'navigation',
-    action: actions.expandItem,
-  });
   bind('escape', {
     description: 'Close overlay / deselect',
     category: 'navigation',

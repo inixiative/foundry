@@ -12,6 +12,11 @@ import { safeCall } from './error-boundary.js';
 import { html } from './lib.js';
 
 const PATHS = {
+  list: html`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16M6 9h1m-1 4h1"/>`,
+  panels: html`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16M14 11h7"/>`,
+  agent: html`<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 7V3H9M2 12v3m20-3v3M9 12v2m6-2v2"/>`,
+  crown: html`<path d="M5 16 2 5l6 5 4-7 4 7 6-5-3 11zM6 20h12"/>`,
+  details: html`<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h4"/>`,
   threads: html`<path d="M6 15H5l-3 3V5q0-2 2-2h11q2 0 2 2v2"/><path d="M9 9h11q2 0 2 2v11l-4-3H9q-2 0-2-2v-6q0-2 2-2Z"/>`,
   board: html`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>`,
   watchtower: html`<path d="m3 10 11-5 3 6-11 5zM14 5l4-2 3 6-4 2M11 14l-4 7M12 14l5 7"/>`,

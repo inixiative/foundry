@@ -350,7 +350,6 @@ export function Board() {
             html`<button key=${id} type="button" aria-pressed=${zone === id} onClick=${() => setZone(id)}>${label}<span class="board-zone-count">${n}</span></button>`,
         )}
       </span>
-      <span class="board-filter-label">Filter</span>
       <${FilterChips} groups=${groups} selected=${chips} onChange=${(next) => {
         boardFilter.value = next;
       }}>

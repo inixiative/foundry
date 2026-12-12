@@ -236,8 +236,8 @@ export function AppearanceSection({ config, onSaved }) {
     <section class="settings-card" data-setting="ui.theme">
       <h3>Custom theme</h3>
       <p class="settings-desc">
-        Place CSS variable overrides in <code>&lt;configDir&gt;/ui/theme.css</code> or named themes in
-        <code>&lt;configDir&gt;/ui/themes/&lt;slug&gt;.css</code>.
+        Place CSS variable overrides in <code>${'<configDir>'}/ui/theme.css</code> or named themes in
+        <code>${'<configDir>'}/ui/themes/${'<slug>'}.css</code>.
       </p>
       <div class="appearance-actions-row">
         <select
@@ -261,8 +261,8 @@ export function AppearanceSection({ config, onSaved }) {
     <section class="settings-card" data-setting="ui.extensions">
       <h3>Local extensions</h3>
       <p class="settings-desc">
-        Extensions under <code>&lt;configDir&gt;/ui/extensions/&lt;id&gt;.js</code> (or
-        <code>&lt;id&gt;/index.js</code>) are opt-in and run only when enabled here.
+        Extensions under <code>${'<configDir>'}/ui/extensions/${'<id>'}.js</code> (or
+        <code>${'<id>'}/index.js</code>) are opt-in and run only when enabled here.
       </p>
       <div class="appearance-actions-row">
         <button type="button" class="proj-btn" onClick=${refreshCustomUiManifest}>Rescan folder</button>

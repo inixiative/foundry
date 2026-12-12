@@ -37,7 +37,7 @@ const host = (patch: Partial<ProjectHostState>): ProjectHostState => ({
 // Aron, 2026-11-28: "They should be above the thread and graph area, next to the participants… a
 // status check for reloading, for connected, for not connected… have them emit events". The pill
 // reads the host activity pushed over /ws on every state change; no poll.
-test('the thread header shows the chorus status beside the participants, live from host events', async () => {
+test('the thread header shows the chorus status in the Run row, live from host events', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-chorus-pill-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -105,9 +105,9 @@ test('the thread header shows the chorus status beside the participants, live fr
     push(host({ status: 'starting', reason: 'start', held: 0 }));
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);
     await page.locator('.band-toggle').click();
-    const pill = page.locator('.band-who .band-chorus');
+    const pill = page.locator('.band-runs .band-chorus');
     await pill.filter({ hasText: 'Loading' }).waitFor();
-    expect(await pill.locator('.band-glyph').textContent()).toBe('✦');
+    expect(await pill.innerText()).toContain('Chorus');
     expect(await pill.locator('.band-chorus-count').textContent()).toBe('0/4');
     expect(await pill.locator('.chorus-dev-badge').textContent()).toBe('dev');
 
@@ -130,23 +130,22 @@ test('the thread header shows the chorus status beside the participants, live fr
     expect(pop).not.toContain('reloading');
     expect(pop).toMatch(/Served by[\s\S]*http:\/\/127\.0\.0\.1:4650/);
     expect(pop).toMatch(/Dev mode[\s\S]*no Kingdom/);
-    // A row that overflows scrolls; the scroller must not clip the popover, which stays under its pill.
-    const squeeze = await page.addStyleTag({ content: '.band-who { max-width: 180px; }' });
-    await page.locator('.band-who.is-over').waitFor();
-    await page.locator('.band-who .band-pills').evaluate((el: HTMLElement) => {
-      el.scrollLeft = el.scrollWidth;
+    // The controls wrap in a narrow row. Hover content stays within the header.
+    const squeeze = await page.addStyleTag({
+      content: '.band-runs .band-pills { max-width: 220px; }',
     });
-    const scrolledPill = page.locator('.band-who .band-pills > .band-chorus:not(.is-cut)');
-    await scrolledPill.waitFor();
-    await scrolledPill.hover();
-    const shown = await scrolledPill.evaluate((pillEl: HTMLElement) => {
+    await pill.hover();
+    const shown = await pill.evaluate((pillEl: HTMLElement) => {
       const popover = pillEl.querySelector('.band-popover') as HTMLElement;
       const r = popover.getBoundingClientRect();
+      const band = pillEl.closest('.band-grid')!.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return { onTop: popover.contains(hit), offset: r.left - pillEl.getBoundingClientRect().left };
+      return {
+        onTop: popover.contains(hit),
+        fits: r.left >= band.left && r.right <= band.right + 1,
+      };
     });
-    expect(shown.onTop).toBe(true);
-    expect(Math.abs(shown.offset)).toBeLessThan(2);
+    expect(shown).toEqual({ onTop: true, fits: true });
     await squeeze.evaluate((tag: HTMLElement) => tag.remove());
     await page.screenshot({ path: join(dir, 'ready.png') });
     if (process.env.FOUNDRY_QA_SHOTS)

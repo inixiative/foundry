@@ -228,8 +228,7 @@ test('graph panel: thread graph, live turn flow, learning loop, inspect, pan/zoo
 
     // ---- Compact width: the graph fills the center panel with no horizontal page overflow ----
     await page.setViewportSize({ width: 390, height: 844 });
-    // Inspecting put the drawer in front; the compact navigation brings the center panel (still in graph mode) back.
-    await page.locator(".panel-navigation [aria-controls='workspace-conversation']").click();
+    // Resizing from desktop starts at the centre, with the graph still open.
     await page.getByRole('tab', { name: 'Turn flow' }).click();
     await page.locator(".graph-node[data-node-id='executor']").waitFor();
     expect(

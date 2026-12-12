@@ -61,8 +61,7 @@ export function ChorusPill({ projectId }) {
     .sort((a, b) => a.key.length - b.key.length || a.key.localeCompare(b.key));
   return html`<span class="band-pill band-chorus band-pop" tabindex="0" data-chorus=${state}
       aria-label=${`Chorus ${label}${counted ? `, ${chorus.held} of ${chorus.expected} Wardens held` : ''}${chorus.dev ? ', dev mode' : ''}`}>
-    <span class="band-glyph" aria-hidden="true">✦</span>
-    <span class="system-strip-dot band-chorus-dot" data-tone=${tone} aria-hidden="true"></span>${counted ? html`<span class="band-chorus-count">${chorus.held}/${chorus.expected}</span>` : null}${label}
+    <span class="system-strip-dot band-chorus-dot" data-tone=${tone} aria-hidden="true"></span>Chorus ${counted ? html`<span class="band-chorus-count">${chorus.held}/${chorus.expected}</span>` : null}${label}
     ${chorus.dev ? html`<span class="chorus-dev-badge ${chorus.failing ? 'chorus-dev-badge--failing' : ''}">dev</span>` : null}
     <span class="band-popover" role="tooltip">
       <span class="band-pop-head">Chorus · ${label}${counted ? ` · ${chorus.held}/${chorus.expected} Wardens` : ''}</span>

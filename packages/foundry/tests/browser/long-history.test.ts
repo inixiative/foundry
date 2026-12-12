@@ -939,8 +939,6 @@ test('long history after-run: index pagination to the oldest record, lazy detail
     const m = await mob.newPage();
     attach(m, '390');
     await m.goto(`${origin}/#thread=release-notes`);
-    const chatTab = m.locator('.panel-navigation [aria-controls="workspace-conversation"]');
-    if (await chatTab.isVisible()) await chatTab.click();
     await m.locator('.chat-history-older').waitFor();
     await m.evaluate(() => {
       const el = document.querySelector('.chat-messages');

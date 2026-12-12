@@ -124,8 +124,33 @@
 .rp-reference > summary,
 .injected-context summary {
   cursor: pointer;
+  padding: 9px 0;
+  color: var(--text);
+  font: 550 13px / 1.4 var(--font);
+}
+.injected-context details + details {
+  border-top: 1px solid var(--line);
+}
+.injected-context .rp-section-title {
+  margin: 6px 0 2px;
+  text-transform: none;
+  font: 500 12px var(--font);
+  color: var(--text-dim);
+}
+.injected-context .rp-back {
+  display: inline-flex;
+  align-items: center;
   padding: 6px 0;
-  font-weight: 500;
+  margin-bottom: 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+.injected-context .edge-icon {
+  width: 14px;
+}
+.injected-context summary::marker,
+.rp-reference > summary::marker {
+  color: var(--text-dim);
 }
 .injection-layer {
   display: flex;
@@ -144,7 +169,8 @@
   inset: auto;
   margin: 0;
   padding: 5px;
-  width: min(232px, 90vw);
+  --menu-width: min(232px, 90vw);
+  width: var(--menu-width);
   max-height: 65dvh;
   overflow-y: auto;
   background: var(--surface);

@@ -6,14 +6,10 @@
 /**
  * The Plan: what this thread is doing and where it stands, without scrolling the conversation.
  *
- * About first: what the work is, where it came from, what it is doing now and what waits on you.
- * Then the checklist: the agent's own plan (Claude's TodoWrite, Codex's update_plan) as recorded
- * turn by turn, each step with its status and the turn where it got there, child threads nested
- * under the step that spawned them. Then the plan → build → review → land strip, which opens Loop.
- * Decisions join the checklist when the running thread summary exists; it isn't built yet.
+ * Start with what needs a reply. Prefer recorded outcomes over inferred steps, then show
+ * the lifecycle, recorded decisions and provenance. Empty sections stay out of the way.
  */
 
-import { ComingSoon } from './coming-soon.js';
 import { useFlowStream } from './graph-view.js';
 import { html, useState } from './lib.js';
 import { liveThreadStatus, liveWorkLabel } from './live-state.js';
@@ -141,11 +137,11 @@ function groupedOutcomes(outcomes) {
   return groups;
 }
 
-/** One section of the what and why; "not recorded yet" until the agent records it. */
 function PlanSection({ title, sub, items }) {
+  if (!items?.length) return null;
   return html`<section class="plan-section" aria-label=${title}>
-    <header class="plan-section-head"><h3>${title}</h3><small>${sub}</small></header>
-    ${items?.length ? html`<ul class="plan-items">${items.map((it, i) => html`<${PlanItem} key=${i} item=${it} />`)}</ul>` : html`<div class="rp-dim">Not recorded yet.</div>`}
+    <header class="plan-section-head"><h3 title=${sub}>${title}</h3></header>
+    <ul class="plan-items">${items.map((it, i) => html`<${PlanItem} key=${i} item=${it} />`)}</ul>
   </section>`;
 }
 
@@ -174,28 +170,10 @@ export function Plan() {
       parentTurnId: t.meta?.parentTurnId,
     }));
   const checklist = buildChecklist({ turns, children, needsYou: waiting.length > 0 });
-  const { done, total } = progress(checklist);
-  // The plan's what and why, once the agent records it on the thread (see PlanSection).
   const recorded = meta.plan ?? {};
+  const { done, total } = progress(checklist, recorded.outcomes);
 
   return html`<article class="plan">
-    <section class="plan-about" aria-label="About">
-      <header class="plan-section-head"><h3>About</h3><small>what this thread is, where it came from, where it stands</small></header>
-      <${ComingSoon} inline=${true}
-        what="A running summary of the thread, updated each turn, leads here." />
-      ${meta.description && meta.description !== threadName(data) ? html`<p class="plan-desc">${meta.description}</p>` : null}
-
-      <${Line} label="From">
-        ${parent ? html`<button class="rp-link plan-link" onClick=${() => selectThread(parent.threadId)}>Started from “${threadName(parent)}”</button>` : null}
-        ${meta.spawn?.description ? html`<div>${meta.spawn.description}</div>` : null}
-        ${refs.length ? html`<div class="plan-refs"><${ReferenceChips} meta=${meta} /></div>` : null}
-        ${!parent && !meta.spawn && !refs.length ? html`<span class="rp-dim">You started it here.</span>` : null}
-      </${Line}>
-
-      <${Line} label="Now">
-        <span class="plan-now"><${StatusIcon} state=${state} still=${true} /> ${STATES[state]?.label}${lastAgent?.streaming ? ` · ${liveWorkLabel(lastAgent)}` : ''}</span>
-      </${Line}>
-
       ${
         waiting.length
           ? html`<${Line} label="Needs you">
@@ -209,26 +187,9 @@ export function Plan() {
           </${Line}>`
           : null
       }
-      <div class="plan-actions">
-        <button class="proj-btn" onClick=${() => createThread({ description: `Follow-up to: ${threadName(data)}`, branch: meta.context?.branch ?? meta.branch ?? undefined })}>Start another thread for this</button>
-        <button class="proj-btn" onClick=${() => executeAction('thread:archive', threadId)}>Close this thread</button>
-      </div>
-    </section>
-
-    <p class="plan-intro">The plan is what you want and why${meta.plan?.updatedAt ? html`<span class="rp-dim"> · recorded by the agent ${new Date(meta.plan.updatedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : null}.
-      <button type="button" class="rp-link" onClick=${() => {
-        focusTab('loop');
-      }}>The Loop is how it’s being done →</button></p>
-
-    <section class="plan-lifecycle" aria-label="Where the work stands">
-      <${LifecycleStrip} turns=${turns} meta=${meta} showNow=${true} onOpen=${() => {
-        focusTab('loop');
-      }} />
-    </section>
-
-    <section class="plan-section plan-checklist" aria-label="Your outcomes">
+    <section class="plan-section plan-checklist" aria-label="Checklist">
       <header class="plan-section-head">
-        <h3>Your outcomes</h3><small>what done looks like</small>
+        <h3>${recorded.outcomes?.length ? 'Your outcomes' : 'Checklist'}</h3>
         ${total ? html`<span class="rp-dim">${done} of ${total} done</span>` : null}
       </header>
       ${
@@ -245,7 +206,7 @@ export function Plan() {
                   <ul class="plan-steps">${g.steps.map((s) => html`<${Step} key=${s.text} step=${s} turnLabel=${turnLabel} />`)}</ul>
                 </div>`,
               )
-            : html`<div class="rp-dim">The agent hasn’t recorded its steps on this thread’s recent turns.</div>`
+            : html`<div class="rp-dim">No steps recorded in recent turns.</div>`
       }
       ${
         checklist.loose.length
@@ -257,30 +218,53 @@ export function Plan() {
       }
     </section>
 
+    ${recorded.updatedAt && html`<p class="plan-intro">Last recorded by the agent ${new Date(recorded.updatedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</p>`}
+    <section class="plan-lifecycle" aria-label="Where the work stands">
+      <button type="button" class="rp-link" onClick=${() => focusTab('loop')}>Work loop →</button>
+      <${LifecycleStrip} turns=${turns} meta=${meta} showNow=${true} />
+    </section>
+
     <${PlanSection} title="Pain and friction" sub="what this removes" items=${recorded.pains} />
     <${PlanSection} title="Strategy" sub="how to get there"
       items=${recorded.strategy?.length ? recorded.strategy : checklist.goals.filter((g) => g.goal).map((g) => ({ text: g.goal }))} />
     <${PlanSection} title="Reasons" sub="why this way, and not the alternatives" items=${recorded.reasons} />
 
-    <section class="plan-section" aria-label="Technical plan">
-      <header class="plan-section-head"><h3>Technical plan</h3><small>for each concern: the system it uses, and the decision</small></header>
-      ${
-        recorded.technical?.length
-          ? html`<div class="plan-tech">${recorded.technical.map(
-              (r, i) => html`<div key=${i} class="plan-tech-row">
+    ${
+      !!recorded.technical?.length &&
+      html`<section class="plan-section" aria-label="Technical plan">
+      <header class="plan-section-head"><h3>Technical plan</h3></header>
+      <div class="plan-tech">${recorded.technical.map(
+        (r, i) => html`<div key=${i} class="plan-tech-row">
                 <span class="plan-tech-concern">${r.concern}</span>
                 <span class="plan-decision d-${r.decision}" title=${DECISIONS[r.decision]?.[1] ?? ''}>${DECISIONS[r.decision]?.[0] ?? r.decision}</span>
                 <span class="plan-tech-system"><code class="cmd">${r.system}</code>${r.path ? html`<small>${r.path}</small>` : null}</span>
                 <${InlineMarkdown} className="plan-tech-reason" text=${r.reason} />
               </div>`,
-            )}</div>`
-          : html`<div class="rp-dim">Not recorded yet. Each concern will show its decision (${Object.values(
-              DECISIONS,
-            )
-              .map(([w]) => w)
-              .join(' · ')}), the system it uses and where it lives, and why.</div>`
-      }
+      )}</div>
+    </section>`
+    }
+    <section class="plan-about" aria-label="About">
+      <header class="plan-section-head"><h3>About this thread</h3></header>
+      ${meta.description && meta.description !== threadName(data) ? html`<p class="plan-desc">${meta.description}</p>` : null}
+
+      <${Line} label="From">
+        ${parent ? html`<button class="rp-link plan-link" onClick=${() => selectThread(parent.threadId)}>Started from “${threadName(parent)}”</button>` : null}
+        ${meta.spawn?.description ? html`<div>${meta.spawn.description}</div>` : null}
+        ${refs.length ? html`<div class="plan-refs"><${ReferenceChips} meta=${meta} /></div>` : null}
+        ${!parent && !meta.spawn && !refs.length ? html`<span class="rp-dim">You started it here.</span>` : null}
+      </${Line}>
+
+      <${Line} label="Now">
+        <span class="plan-now"><${StatusIcon} state=${state} still=${true} /> ${STATES[state]?.label}${lastAgent?.streaming ? ` · ${liveWorkLabel(lastAgent)}` : ''}</span>
+      </${Line}>
+
+      <div class="plan-actions">
+        <button class="proj-btn" onClick=${() => createThread({ description: `Follow-up to: ${threadName(data)}`, branch: meta.context?.branch ?? meta.branch ?? undefined })}>New follow-up</button>
+        <button class="proj-btn" onClick=${() => executeAction('thread:archive', threadId)}>Close thread</button>
+      </div>
     </section>
+
+
 
   </article>`;
 }

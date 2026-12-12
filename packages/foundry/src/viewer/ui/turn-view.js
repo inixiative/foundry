@@ -413,10 +413,10 @@ export function TurnView() {
       ? `${((timeline.endedAt - timeline.startedAt) / 1000).toFixed(1)} s`
       : null;
 
-  return html`<section class="turn-view" ref=${root} tabIndex="-1" onKeyDown=${onKeyDown} aria-label="Turn">
+  return html`<section class="turn-view" ref=${root} tabIndex="-1" onKeyDown=${onKeyDown} aria-label="Turn details">
     <header class="tv-head">
       <button type="button" class="proj-btn tv-close" onClick=${close} title="Close the turn view (Esc)">✕ Close</button>
-      <h2>Turn</h2>
+      <h2>Turn details</h2>
       <span class="tv-input">${input?.text ?? ''}</span>
       <span class="tv-spacer"></span>
       ${timeline?.status ? html`<span class="tv-dim">${timeline.status}${took ? ` · ${took}` : ''}</span>` : null}

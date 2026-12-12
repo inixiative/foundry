@@ -14,7 +14,14 @@
  */
 
 import { computed, effect, html, signal } from './lib.js';
-import { detailDrawerOpen, leftSize, projectSidebarOpen, railView, rightSize } from './store.js';
+import {
+  compactPanel,
+  detailDrawerOpen,
+  leftSize,
+  projectSidebarOpen,
+  railView,
+  rightSize,
+} from './store.js';
 import { leftTabById } from './ui-registry.js';
 
 export const LEFT_LEVELS = ['hidden', 'strip', 'normal', 'wide'];
@@ -76,6 +83,7 @@ effect(() => {
 
 /** Step a side one level smaller (-1) or larger (+1), stopping at its ends. */
 export function stepSize(side, delta) {
+  if (viewportWidth.peek() < 1100) return;
   const levels = side === 'left' ? LEFT_LEVELS : RIGHT_LEVELS;
   const size = side === 'left' ? leftSize : rightSize;
   const i = Math.max(0, Math.min(levels.length - 1, levels.indexOf(size.peek()) + delta));
@@ -85,6 +93,7 @@ export function stepSize(side, delta) {
 /** The window's width, kept current. */
 export const viewportWidth = signal(window.innerWidth);
 window.addEventListener('resize', () => {
+  if (viewportWidth.peek() >= 1100 && window.innerWidth < 1100) compactPanel.value = 'conversation';
   viewportWidth.value = window.innerWidth;
 });
 
@@ -96,7 +105,7 @@ const CENTRE_MIN = 560;
  * Projects view's wider list only takes what the centre can spare, so picking Projects never folds
  * the rail; when an open rail and right panel still leave the centre too narrow, the rail folds to
  * its strip. The right panel never needs to float: its shares (at most a third of the window) always
- * fit beside the strip from 1100 px, and below that the workspace is tabs instead (styles.css).
+ * fit beside the strip from 1100 px, and below that one pane fills the workspace (styles.css).
  * Widening the window restores the layout you had.
  */
 export const panelFit = computed(() => {
@@ -132,6 +141,7 @@ export function Chevron({ toward }) {
 const growsToward = (side) => (side === 'left' ? 'right' : 'left');
 
 export function SizeControls({ side }) {
+  if (viewportWidth.value < 1100) return null;
   const size = side === 'left' ? leftSize : rightSize;
   const folded = side === 'left' && panelFit.value.leftFolded;
   const collapsed = folded || !['normal', 'wide'].includes(size.value);
@@ -164,7 +174,7 @@ export function SizeControls({ side }) {
 /** A hidden side's restore tab: slim, mid-height on that screen edge. */
 export function RestoreTab({ side }) {
   const size = (side === 'left' ? leftSize : rightSize).value;
-  if (size !== 'hidden') return null;
+  if (viewportWidth.value < 1100 || size !== 'hidden') return null;
   return html`<button type="button" class="restore-tab restore-tab--${side}" aria-label=${side === 'left' ? 'Show the left list' : 'Show the right panel'}
     title=${side === 'left' ? 'Show the left list · ⌥⇧[' : 'Show the right panel · ⌥⇧]'} onClick=${() => stepSize(side, 1)}>
     <${Chevron} toward=${growsToward(side)} /></button>`;

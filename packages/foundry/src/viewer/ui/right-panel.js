@@ -94,7 +94,7 @@ function tabFacts(tab, threadId) {
   const meta = active?.meta ?? {};
   switch (tab) {
     case 'plan':
-      return { count: promptCounts.value[threadId], info: 'Checklist, progress and child threads' };
+      return { count: promptCounts.value[threadId] };
     case 'loop':
       return { info: meta.loop ? loopSummary(meta.loop) : 'How the work is being done' };
     case 'artifacts': {

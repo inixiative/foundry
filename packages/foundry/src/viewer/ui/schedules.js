@@ -29,6 +29,7 @@ import {
   schedules,
   selectThread,
 } from './store.js';
+import { TabIcon } from './tab-icons.js';
 import { projectLabel } from './thread-labels.js';
 import { isClosedThread } from './thread-status.js';
 import { ThreadNode, threadTree } from './thread-tree.js';
@@ -131,13 +132,12 @@ export function ScheduledView() {
     );
   const section = (title, list, body, empty) =>
     html`<section class="scheduled-section" aria-label=${title}>
-      <h3 class="scheduled-section-head">${title}<span class="scheduled-count">${list.length}</span></h3>
+      <h3 class="scheduled-section-head"><${TabIcon} tab=${title === 'Loops' ? 'loop' : title === 'Needs you' ? 'attention' : 'scheduled'} />${title}<span class="scheduled-count">${list.length}</span></h3>
       ${list.length ? body : empty ? html`<p class="scheduled-empty">${empty}</p>` : null}
     </section>`;
   return html`<div class="scheduled-view" aria-label="Scheduled">
     <header class="scheduled-head">
       <h2>Scheduled</h2>
-      <span class="scheduled-sub">Work that runs on its own: each schedule a process you tend over time.</span>
       ${editing ? null : html`<button type="button" class="schedule-primary" onClick=${() => setEditing('new')}>+ New schedule</button>`}
     </header>
     ${
@@ -155,7 +155,7 @@ export function ScheduledView() {
             'Schedules',
             others,
             cards(others),
-            'Nothing is scheduled. Add one here, or ask an agent to schedule something: each run is a new thread, archived once it finishes.',
+            'No schedules yet. Create one here or ask an agent to schedule work. Each run opens a new thread.',
           )
         : null
     }
@@ -167,7 +167,7 @@ export function ScheduledView() {
         (n) =>
           html`<${ThreadNode} key=${n.id} thread=${n} selectedId=${activeThreadId.value} onSelect=${selectThread} />`,
       )}</div>`,
-      'No thread is running a loop.',
+      'No loops are running.',
     )}
   </div>`;
 }

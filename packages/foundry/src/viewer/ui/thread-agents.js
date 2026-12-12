@@ -26,6 +26,7 @@ import {
   threadData,
   threadLaunch,
 } from './store.js';
+import { TabIcon } from './tab-icons.js';
 import { threadName } from './thread-labels.js';
 import { isClosedThread } from './thread-status.js';
 
@@ -75,7 +76,7 @@ export function AgentsFact() {
 /** The same, as a row of the Participants panel (with or without members). */
 export function AgentsLine({ threadId, view }) {
   return html`<div class="conversation-floor thread-agents-fact" data-agents="line">
-    <span class="conversation-dim">Agents</span>
+    <${TabIcon} tab="agent" />
     <${AgentsButtons} count=${agentCountOf(threadAgents(view, threadId))} />
   </div>`;
 }

@@ -159,21 +159,17 @@ test('Plan shows the about and the checklist, a step opens its turn; Work shows 
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);
     await page.locator('.context-bar-title', { hasText: 'Checkout errors since 2:02' }).waitFor();
 
-    // Plan (key 2), in the right panel beside the thread: About, then the checklist.
+    // Plan (key 2), in the right panel beside the thread: checklist first.
     await page.keyboard.press('Alt+Digit2');
     const plan = page.locator('.right-panel .plan');
     await plan.locator('.plan-about').waitFor();
     await plan.locator('.plan-section-head', { hasText: '1 of 2 done' }).waitFor();
-    // Plan is the what and why: five sections, and a link to the Loop for the how.
-    expect(await plan.locator('.plan-section-head h3').allInnerTexts()).toEqual([
-      'About',
-      'Your outcomes',
-      'Pain and friction',
-      'Strategy',
-      'Reasons',
-      'Technical plan',
-    ]);
-    await plan.getByRole('button', { name: /The Loop is how/ }).waitFor();
+    // Skip unrecorded sections. The work loop and provenance follow the checklist.
+    const headings = await plan.locator('.plan-section-head h3').allInnerTexts();
+    expect(headings[0]).toBe('Checklist');
+    expect(headings.at(-1)).toBe('About this thread');
+    expect(headings).not.toContain('Technical plan');
+    await plan.getByRole('button', { name: 'Work loop' }).waitFor();
     const survey = plan.locator('.plan-step', { hasText: 'Survey the callers' });
     expect(await survey.getAttribute('data-state')).toBe('done');
     expect(await survey.locator('.plan-when').first().innerText()).toBe('t2');
@@ -182,7 +178,7 @@ test('Plan shows the about and the checklist, a step opens its turn; Work shows 
     ).toBe('working');
     // The child thread spawned on turn 1 nests under the step in progress then.
     await survey.locator('.plan-child', { hasText: 'Find the callers' }).waitFor();
-    // Stage chips sit above the checklist, the current one marked "now".
+    // Stage chips follow the checklist, the current one marked "now".
     await plan.locator('.lifecycle-step.is-current', { hasText: '· now' }).waitFor();
     expect(
       await plan.evaluate(
@@ -191,7 +187,7 @@ test('Plan shows the about and the checklist, a step opens its turn; Work shows 
             el
               .querySelector('.plan-lifecycle')!
               .compareDocumentPosition(el.querySelector('.plan-checklist')!) &
-            Node.DOCUMENT_POSITION_FOLLOWING
+            Node.DOCUMENT_POSITION_PRECEDING
           ),
       ),
     ).toBe(true);

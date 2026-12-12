@@ -23,7 +23,7 @@ import {
 } from './analytics-capacity.js';
 import { ComingSoon } from './coming-soon.js';
 import { html, signal, useEffect, useState } from './lib.js';
-import { analyticsPath, navigate, route } from './route.js';
+import { analyticsPath, navigate, onLink, route } from './route.js';
 import { loadSettings, settingsConfig } from './settings.js';
 import { projects } from './store.js';
 
@@ -83,18 +83,13 @@ function fmtTime(ts) {
 // ---------------------------------------------------------------------------
 
 /** The headline: window share and tokens; $ only when Foundry spends API keys (concept-v4). */
-function Headline({ logins, series }) {
-  const range = RANGES.find(([r]) => r === analyticsRange.value) ?? RANGES[2];
+function Headline({ logins, series, range }) {
   const used = windowUsed(logins);
   return html`<div class="an-tiles">
     <div class="an-tile"><span class="an-tile-label">Window used · now</span>
       <b>${used == null ? '—' : `${used}%`}</b><small>of the busiest login's 5-hour window</small></div>
     <div class="an-tile"><span class="an-tile-label">Tokens · ${range[1]}</span>
       <b>${series === undefined ? '…' : fmtTokens(seriesTokens(series))}</b><small>${settingsConfig.value?.apiTokens ? 'subscriptions and API keys' : 'included in your subscriptions'}</small></div>
-    <div class="an-tile"><span class="an-tile-label">Warden overhead</span>
-      <${ComingSoon} inline=${true} what="The Wardens' share of your tokens, and the reminders the agent followed." /></div>
-    <div class="an-tile"><span class="an-tile-label">Corrections recurred</span>
-      <${ComingSoon} inline=${true} what="Applied corrections that came back, from Oracle." /></div>
   </div>`;
 }
 
@@ -102,22 +97,32 @@ function Headline({ logins, series }) {
 function Chorus() {
   return html`<section class="an-box">
     <h3>Wardens</h3>
+    <div class="an-tile"><span class="an-tile-label">Warden overhead</span>
+      <${ComingSoon} inline=${true} what="The Wardens' share of your tokens, and the reminders the agent followed." /></div>
+    <div class="an-tile"><span class="an-tile-label">Corrections recurred</span>
+      <${ComingSoon} inline=${true} what="Applied corrections that came back, from Oracle." /></div>
+
     <${ComingSoon} what="Layer 1 and Layer 2 calls and tokens per Warden, the reminders each gave and how many the agent followed, and the Wardens that timed out." />
   </section>`;
 }
 
-function Overview({ data }) {
-  useEffect(() => {
-    if (!settingsConfig.value) loadSettings();
-  }, []);
+/** Neither login capacity nor the timeseries endpoint is scoped to a project. */
+function FoundryUsage() {
   const logins = useLogins();
   const series = useSeries(analyticsRange.value);
   const range = RANGES.find(([r]) => r === analyticsRange.value) ?? RANGES[2];
-  const lead = html`<${Headline} logins=${logins} series=${series} />
+  return html`<${Headline} logins=${logins} series=${series} range=${range} />
     <${CapacityBand} logins=${logins} />
     <${TokensOverTime} series=${series} rangeLabel=${range[1]} />`;
+}
+
+function Overview({ data, projectId }) {
+  useEffect(() => {
+    if (!settingsConfig.value) loadSettings();
+  }, []);
+  const lead = projectId ? null : html`<${FoundryUsage} />`;
   if (!data?.session && !data?.observations?.calls)
-    return html`<div class="analytics-overview">${lead}<div class="analytics-empty">No calls recorded yet.</div></div>`;
+    return html`<div class="analytics-overview">${lead}<div class="analytics-empty">${data ? 'No calls recorded yet.' : 'Loading analytics…'}</div></div>`;
   const api = !!settingsConfig.value?.apiTokens;
 
   // A project's view has no live session totals; it reads recorded history only.
@@ -131,14 +136,13 @@ function Overview({ data }) {
     <div class="analytics-overview">
       ${lead}
       <!-- Recorded totals; dollars only when Foundry spends API keys -->
-      <div class="stats-grid">
-        ${api ? html`<${StatCard} label="Recorded cost" value=${fmt$(o?.unavailableCostCalls ? null : (o?.knownCost ?? s.totalCost))} accent="blue" />` : null}
-        <${StatCard} label="Recorded tokens" value=${fmtTokens(o?.knownTokens ?? s.totalTokens)} accent="green" />
-        <${StatCard} label="Recorded calls" value=${o?.calls ?? s.totalCalls} accent="purple" />
-        ${api ? html`<${StatCard} label="Avg $/Call" value=${fmt$(o?.unavailableCostCalls ? null : o?.calls ? o.knownCost / o.calls : 0)} accent="orange" />` : null}
+      <h2 class="an-recorded">Recorded totals</h2>
+      <div class="an-tiles">
+        ${api ? html`<${StatCard} label="Cost" value=${fmt$(o?.unavailableCostCalls ? null : (o?.knownCost ?? s.totalCost))} />` : null}
+        <${StatCard} label="Tokens" value=${fmtTokens(o?.knownTokens ?? s.totalTokens)} />
+        <${StatCard} label="Calls" value=${o?.calls ?? s.totalCalls} />
+        ${api ? html`<${StatCard} label="Average cost per call" value=${fmt$(o?.unavailableCostCalls ? null : o?.calls ? o.knownCost / o.calls : 0)} />` : null}
       </div>
-      ${o ? html`<p class="analytics-availability">Recorded history: known subtotals only. Usage unavailable for ${o.unavailableUsageCalls} calls; cost unavailable for ${o.unavailableCostCalls} calls. Persistence: ${o.persistence}.</p>` : null}
-
       <!-- Budget gauge -->
       ${
         (b.limitTokens || b.limitCost) && !o?.unavailableCostCalls
@@ -208,13 +212,8 @@ function Overview({ data }) {
   `;
 }
 
-function StatCard({ label, value, accent }) {
-  return html`
-    <div class="stat-card stat-${accent}">
-      <div class="stat-value">${value}</div>
-      <div class="stat-label">${label}</div>
-    </div>
-  `;
+function StatCard({ label, value }) {
+  return html`<div class="an-tile"><span class="an-tile-label">${label}</span><b>${value}</b></div>`;
 }
 
 function BudgetGauge({ budget }) {
@@ -412,7 +411,13 @@ function RecordedModels({ data }) {
 export function AnalyticsPage() {
   const { projectId } = route.value;
   const [state, setState] = useState({});
-  const data = state.data ?? null;
+  const data = state.projectId === projectId ? state.data : null;
+  const observations = data?.observations;
+  const incomplete =
+    observations &&
+    (observations.unavailableUsageCalls > 0 ||
+      observations.unavailableCostCalls > 0 ||
+      (observations.persistence && observations.persistence !== 'settled'));
   const tab = analyticsTab.value;
   const projectList = projects.value;
   const known = !projectId || projectList.some((p) => p.id === projectId);
@@ -424,7 +429,7 @@ export function AnalyticsPage() {
     const poll = async () => {
       const next = await loadAnalytics(projectId);
       if (!live) return;
-      setState(next);
+      setState({ ...next, projectId });
       if (!next.final) timer = setTimeout(poll, 5000);
     };
     poll();
@@ -445,13 +450,14 @@ export function AnalyticsPage() {
   return html`
     <main class="analytics-page">
       <div class="analytics-header">
+        <h1 class="analytics-title">Analytics</h1>
         <select class="settings-input small analytics-scope" aria-label="Analytics scope" value=${projectId ?? ''}
           onChange=${(e) => navigate(analyticsPath(e.target.value || null))}>
           <option value="">Foundry · every call</option>
           ${known ? null : html`<option value=${projectId}>${projectId} (not registered)</option>`}
           ${projectList.map((p) => html`<option key=${p.id} value=${p.id}>${p.label}</option>`)}
         </select>
-        <${RangeControl} />
+        ${!projectId && tab === 'overview' && html`<${RangeControl} />`}
         <div class="analytics-tabs">
           ${tabs.map(
             (t) => html`
@@ -471,18 +477,21 @@ export function AnalyticsPage() {
         ${
           state.error && !data
             ? html`<section class="settings-card coming-soon-card analytics-soon" title=${state.error}>
-                <span class="coming-soon">Coming soon</span>
-                <p class="settings-desc">Analytics for this view are not available yet.</p>
+                <p class="settings-desc">Analytics are unavailable for this view.</p>
               </section>`
             : null
         }
-        ${projectId ? html`<p class="analytics-availability">Calls recorded on this project's threads. Live session totals and the budget are on the Foundry view.</p>` : null}
-        ${tab !== 'overview' && data?.observations ? html`<p class="analytics-availability">Known subtotals only. Usage unavailable for ${data.observations.unavailableUsageCalls} calls; cost unavailable for ${data.observations.unavailableCostCalls} calls. Unpriced subtotals do not establish free usage.</p>` : null}
+        ${projectId ? html`<p class="analytics-availability">Calls recorded on this project’s threads. <a href=${analyticsPath(null)} onClick=${onLink}>View Foundry usage and capacity</a></p>` : null}
+        ${
+          incomplete &&
+          html`<p class="analytics-availability">Totals include known usage and costs only. Usage is missing for ${observations.unavailableUsageCalls} calls and cost for ${observations.unavailableCostCalls} calls.
+          ${observations.persistence && observations.persistence !== 'settled' && html`<span>Record status · ${observations.persistence}</span>`}</p>`
+        }
         ${
           state.error && !data
             ? null
             : html`
-        ${tab === 'overview' ? html`<${Overview} data=${data} />` : null}
+        ${tab === 'overview' ? html`<${Overview} data=${data} projectId=${projectId} />` : null}
         ${tab === 'chorus' ? html`<${Chorus} />` : null}
         ${tab === 'threads' ? html`<${Threads} data=${data} />` : null}
         ${tab === 'calls' ? html`<${Calls} data=${data} />` : null}

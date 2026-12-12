@@ -187,14 +187,9 @@ body {
 
 .app {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100dvh;
   min-width: 0;
-}
-
-.panel-navigation {
-  display: none;
-  grid-row: 2;
 }
 
 .header {
@@ -215,8 +210,6 @@ body {
   min-width: 0;
 }
 
-/* The middle of the top bar: the Board (and Incoming), in the workspace only. The thread header
-   names the thread, project and owner, so the top bar doesn't repeat them. */
 .header-center {
   display: flex;
   align-items: center;
@@ -263,7 +256,7 @@ body {
 }
 
 .panels {
-  grid-row: 3;
+  grid-row: 2;
   display: grid;
   min-width: 0;
   min-height: 0;
@@ -1382,21 +1375,25 @@ body {
   flex-wrap: wrap;
 }
 
-.chat-trace-btn {
-  font-family: var(--font);
-  font-size: 9px;
+.chat-trace-btn,
+.inspect-link {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
   color: var(--text-dim);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 1px 6px;
-  border-radius: 3px;
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  border-radius: 5px;
   cursor: pointer;
-  margin-left: auto;
 }
-
-.chat-trace-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.chat-trace-btn {
+  margin-left: 4px;
+}
+.chat-trace-btn:hover,
+.inspect-link:hover {
+  color: var(--text);
+  background: var(--surface2);
 }
 
 .chat-badge.exec {
@@ -2844,30 +2841,8 @@ body {
 
 /* ---- Settings + analytics pages ---- */
 
-.page-nav {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 12px;
-}
-.page-nav a {
-  color: var(--text-dim);
-  text-decoration: none;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 4px;
-}
-.page-nav a:hover {
-  color: var(--text);
-  background: var(--surface2);
-}
-.page-nav a[aria-current="page"] {
-  color: var(--text);
-  background: var(--accent-dim);
-}
-
 .settings-page {
-  grid-row: 2 / 4;
+  grid-row: 2;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   min-height: 0;
@@ -3030,7 +3005,7 @@ body {
 }
 
 .analytics-page {
-  grid-row: 2 / 4;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -3407,12 +3382,6 @@ body {
   background: var(--surface2);
 }
 
-.analytics-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--accent);
-}
-
 .analytics-tabs {
   display: flex;
   gap: 2px;
@@ -3505,18 +3474,6 @@ body {
     flex: 1;
     padding: 6px;
   }
-  .analytics-body .stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .analytics-body .stat-card {
-    min-width: 0;
-    padding: 10px;
-  }
-  .analytics-body .stat-value {
-    font-size: 16px;
-    overflow-wrap: anywhere;
-  }
   .analytics-body .ranked-row {
     flex-wrap: wrap;
   }
@@ -3554,49 +3511,6 @@ body {
     padding: 6px 0;
     font-size: 9px;
   }
-}
-
-/* Stats grid */
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.stat-card {
-  padding: 14px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--surface2);
-}
-
-.stat-value {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.stat-label {
-  font-size: 10px;
-  color: var(--text-dim);
-  margin-top: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.stat-blue .stat-value {
-  color: var(--accent);
-}
-.stat-green .stat-value {
-  color: var(--ok);
-}
-.stat-purple .stat-value {
-  color: var(--accent);
-}
-.stat-orange .stat-value {
-  color: var(--warn);
 }
 
 /* Budget gauge */
@@ -3919,6 +3833,21 @@ body {
   font-size: 11px;
 }
 
+.proj-sidebar-header .sidebar-add-btn {
+  flex-shrink: 0;
+}
+@media (max-width: 420px) {
+  .proj-sidebar-header .proj-sidebar-count {
+    display: none;
+  }
+  .scope-actions {
+    flex-wrap: wrap;
+    padding: 4px;
+  }
+  .scope-actions .rail-new-thread--block {
+    min-width: 100px;
+  }
+}
 .proj-sidebar-header {
   display: flex;
   align-items: center;
@@ -3928,10 +3857,7 @@ body {
 }
 
 .proj-sidebar-title {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font: 600 12px var(--font);
   color: var(--text-dim);
 }
 
@@ -4807,35 +4733,8 @@ body {
     gap: 6px;
     padding-inline: 8px;
   }
-  .header-right > :not(.header-item--keep) {
+  .header-right > :not(.header-item--keep, .help-btn, .top-pill, .incoming-anchor) {
     display: none;
-  }
-  .panel-navigation {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
-  }
-  .panel-navigation button {
-    font: inherit;
-    font-size: 11px;
-    letter-spacing: 0;
-    min-width: 0;
-    min-height: 36px;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--text-dim);
-    cursor: pointer;
-  }
-  .panel-navigation button[aria-selected="true"] {
-    border-bottom-color: var(--ok);
-    color: var(--text);
-  }
-  .panel-navigation button:focus-visible {
-    outline: 1px solid var(--accent);
-    outline-offset: -3px;
   }
   .panels {
     grid-template-columns: minmax(0, 1fr) !important;
@@ -5193,6 +5092,16 @@ body {
   padding: 4px 8px;
   border-bottom: 1px solid var(--line);
   flex: none;
+}
+.graph-header .graph-tab,
+.graph-header .graph-back {
+  padding: 7px 10px;
+  border-radius: 7px;
+  font: 500 12.5px var(--font);
+}
+.graph-header .graph-tab--active {
+  background: var(--accent-dim);
+  border-color: transparent;
 }
 .graph-tabs {
   flex-wrap: wrap;
@@ -5587,20 +5496,10 @@ a.thread-ref:hover {
   .header-title {
     display: none;
   }
-  .page-nav {
-    margin-left: 0;
-  }
-  .page-nav a {
-    padding: 3px 5px;
-  }
   /* Icon only: the label is the button's title. */
   .header .gloss-launch {
     font-size: 0;
     gap: 0;
-  }
-  /* Kingdom stays reachable from Settings. */
-  .header-right > :not(.header-item--keep-sm) {
-    display: none;
   }
 }
 
@@ -6325,29 +6224,24 @@ a.thread-ref:hover {
 
 /* Agent conversations: the participants panel and the sessions-list marker */
 .conversation-panel {
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-deeper);
-  font-size: 11px;
-  padding: 6px 12px;
-  flex-shrink: 0;
-  max-height: 40vh;
-  overflow-y: auto;
+  font: 13px / 1.45 var(--font);
 }
-.conversation-panel--empty {
-  display: flex;
-  justify-content: flex-end;
+.conversation-panel--empty,
+.conversation-panel-body {
+  display: grid;
+  gap: 12px;
 }
 .conversation-panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   cursor: pointer;
-}
-.conversation-panel-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
 }
 .conversation-floor,
 .conversation-requests {
@@ -6355,6 +6249,23 @@ a.thread-ref:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--line);
+}
+.conversation-panel .thread-agents-fact .run-picker-link {
+  font: 500 13px var(--font);
+  text-decoration: none;
+  color: var(--text);
+}
+.conversation-panel .thread-agents-fact .proj-btn {
+  margin-left: auto;
+}
+.rp-content .proj-btn,
+.settings-body .proj-btn,
+.settings-page-header .action-btn {
+  font: 500 12px / 18px var(--font);
+  padding: 4px 8px;
+  border-radius: 6px;
 }
 .conversation-members,
 .conversation-posts {
@@ -6551,6 +6462,15 @@ a.thread-ref:hover {
 }
 .header-center {
   gap: 3px;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.header-center > * {
+  flex: none;
+}
+.header-center :focus-visible {
+  outline-offset: -2px;
 }
 .header .page-nav,
 .ws-seg {
@@ -6561,6 +6481,8 @@ a.thread-ref:hover {
   background: transparent;
   border: 0;
 }
+.pane-toggle,
+.view-menu,
 .header .page-nav a,
 .ws-seg > button {
   display: inline-flex;
@@ -6576,11 +6498,15 @@ a.thread-ref:hover {
   cursor: pointer;
   white-space: nowrap;
 }
+.pane-toggle:hover,
+.view-menu:hover,
 .header .page-nav a:hover,
 .ws-seg > button:hover {
   background: var(--surface2);
   color: var(--text);
 }
+.view-menu,
+.pane-toggle[aria-expanded="true"],
 .header .page-nav a[aria-current="page"],
 .ws-seg > button.is-active {
   background: var(--accent-dim);
@@ -6964,15 +6890,30 @@ a.thread-ref:hover {
 .plan {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   max-width: 780px;
+  overflow-wrap: anywhere;
 }
 .plan-about {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.plan-lifecycle .lifecycle {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
+  gap: 4px;
+  padding: 8px 0 0;
+}
+.plan-lifecycle .lifecycle-step {
+  border-radius: 4px;
+  padding: 5px 7px;
+  font-size: 11.5px;
+}
+.plan-lifecycle .lifecycle-step.is-current {
+  background: var(--accent-dim);
+  color: var(--accent);
 }
 .plan-desc {
   margin: 0;
@@ -6980,16 +6921,12 @@ a.thread-ref:hover {
 }
 .plan-line {
   display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: 10px;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 6px;
 }
 .plan-label {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 12px;
   color: var(--text-dim);
-  padding-top: 3px;
 }
 .plan-value {
   min-width: 0;
@@ -7026,12 +6963,6 @@ a.thread-ref:hover {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-.plan-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 8px;
 }
 .plan-section-head h3 {
   font-family: var(--display);
@@ -7099,15 +7030,6 @@ a.thread-ref:hover {
 }
 .plan-decisions {
   margin-top: 10px;
-  font-size: 12px;
-}
-.lifecycle--link {
-  cursor: pointer;
-}
-.lifecycle-open {
-  align-self: center;
-  margin-left: auto;
-  color: var(--text-dim);
   font-size: 12px;
 }
 .work-section .rp-link {
@@ -7248,10 +7170,34 @@ a.thread-ref:hover {
 .active-rail {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.active-rail .rail-pane {
+  flex: 1 1 auto;
+}
+.active-rail .rail-pane:has(.rail-frame > .rail-empty:only-child) {
+  flex: none;
+}
+.active-rail .rail-pane + .rail-pane {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.active-rail .rail-pane-head {
+  text-transform: none;
+  font: 600 13px var(--font);
+  letter-spacing: 0;
+}
+.active-rail .rail-pane-head .rail-pane-count {
+  font-size: 12px;
+}
+.active-rail .rail-pane[aria-label="Shared"] .rail-pane-head::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--shared);
 }
 .rail-pane {
   display: flex;
@@ -7278,7 +7224,7 @@ a.thread-ref:hover {
   color: var(--dim);
 }
 /* Yours leads with a lime dot, as in the mockup. */
-.rail-pane:first-child .rail-pane-head::before {
+.active-rail .rail-pane:first-child .rail-pane-head::before {
   content: "";
   width: 7px;
   height: 7px;
@@ -7423,62 +7369,66 @@ a.thread-ref:hover {
 }
 .board-band .filter-chips {
   flex: 1;
-  min-width: 0;
+  min-width: min(280px, 100%);
 }
-.board-title {
-  font-family: var(--display);
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  line-height: 36px;
+.board-title,
+.wt-head h2,
+.scheduled-head h2,
+.analytics-title,
+.settings-title {
   margin: 0;
+  font: 650 24px / 36px var(--display);
+  letter-spacing: -0.025em;
+  color: var(--text);
 }
-.board-zone {
+.board-zone,
+.wt-scope,
+.an-range,
+.analytics-tabs {
   display: inline-flex;
+  padding: 3px;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 9px;
+  background: var(--surface2);
 }
-.board-zone > button {
+.board-zone > button,
+.wt-scope > button,
+.an-range > button,
+.analytics-tabs .analytics-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
   gap: 5px;
-  padding: 2px 10px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
+  border-radius: 6px;
+  background: transparent;
   color: var(--text-dim);
-  font: 500 12.5px var(--ui);
+  font: 500 12.5px / 1.4 var(--font);
   cursor: pointer;
+  border: 0;
+  white-space: nowrap;
 }
-.board-zone > button[aria-pressed="true"] {
-  background: hsl(var(--app-primary) / 0.22);
-  color: var(--text);
+.board-zone > button[aria-pressed="true"],
+.wt-scope > button[aria-selected="true"],
+.an-range > button[aria-pressed="true"],
+.analytics-tabs .analytics-tab.active {
+  background: var(--accent-dim);
+  color: var(--accent);
 }
 .board-zone-count {
   color: var(--dim);
   font-weight: 500;
 }
-.board-filter-label {
-  font: 600 10.5px var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-}
-/* Lanes never wrap: they scroll sideways inside one bordered frame. */
+/* Each lane scrolls independently. A narrow board scrolls horizontally. */
 .board-columns {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(250px, 1fr);
+  grid-auto-columns: minmax(min(212px, 85vw), 1fr);
   gap: 12px;
   overflow-x: auto;
-  padding: 14px;
-  border: 1px solid var(--line2);
-  border-radius: 12px;
-  background: hsl(var(--card) / 0.55);
+  padding-top: 4px;
 }
 .board-column {
   display: flex;
@@ -7494,50 +7444,33 @@ a.thread-ref:hover {
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 6px 2px;
-  font: 600 11px / 11px var(--ui);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+  padding: 8px 4px;
+  font: 600 13.5px / 18px var(--font);
+  color: var(--text);
 }
 .board-column-head .rail-pane-count {
   font: 500 11px var(--ui);
   color: var(--dim);
 }
 .board-column-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 .board-column--problem .board-column-swatch {
   background: var(--st-problem);
 }
-.board-column--problem .board-column-title {
-  color: var(--st-problem);
-}
 .board-column--attention .board-column-swatch {
   background: var(--st-attention);
-}
-.board-column--attention .board-column-title {
-  color: var(--st-attention);
 }
 .board-column--working .board-column-swatch {
   background: var(--st-working);
 }
-.board-column--working .board-column-title {
-  color: var(--st-working);
-}
 .board-column--queued .board-column-swatch {
   background: var(--st-queued);
 }
-.board-column--queued .board-column-title {
-  color: var(--st-queued);
-}
 .board-column--done .board-column-swatch {
   background: var(--st-done);
-}
-.board-column--done .board-column-title {
-  color: var(--st-done);
 }
 .board-frame {
   flex: 1;
@@ -7684,27 +7617,36 @@ a.thread-ref:hover {
   color: var(--text);
 }
 .settings-main {
-  margin: 10px 10px 10px 0;
-  background: hsl(var(--card) / 0.55);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  box-shadow: none;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
+}
+.settings-nav {
+  background: var(--surface);
+}
+.settings-scope-tab.active,
+.settings-section.active {
+  color: var(--accent);
+}
+.settings-section {
+  min-height: 34px;
 }
 .settings-page-header {
   font-family: var(--display);
   letter-spacing: -0.02em;
-  padding: 14px 18px 4px;
-  border-bottom: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+  flex-wrap: wrap;
 }
 .settings-breadcrumb {
   font: 12px var(--font);
   color: var(--text-dim);
 }
 .settings-title {
-  font: 650 16px var(--display);
+  min-width: fit-content;
 }
 .settings-body {
-  padding: 4px 18px 14px;
+  padding: 18px 20px 30px;
 }
 .settings-body > .settings-desc,
 .settings-body > div > .settings-desc:first-child {
@@ -7723,23 +7665,34 @@ a.thread-ref:hover {
   font-weight: 650;
   letter-spacing: -0.01em;
 }
-.analytics-tabs {
-  gap: 2px;
-  padding: 2px;
-  background: var(--surface2);
-  border-radius: 10px;
-}
-.analytics-tab {
-  font-size: 12.5px;
-  border: none;
-  border-radius: 8px;
-  padding: 4px 12px;
-}
-.analytics-tab.active {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--frame-shadow);
-  border: none;
+@media (max-width: 600px) {
+  .settings-nav {
+    max-height: 35dvh;
+    gap: 6px;
+  }
+  .settings-sections {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+  .settings-section {
+    white-space: nowrap;
+  }
+  .settings-dev-mode .settings-desc {
+    display: none;
+  }
+  .settings-page-header,
+  .settings-body {
+    padding: 10px 12px;
+  }
+  .settings-title {
+    font-size: 19px;
+  }
+  .board,
+  .watchtower,
+  .scheduled-view {
+    padding-inline: 12px;
+  }
 }
 .feedback-stages {
   gap: 4px;
@@ -7872,7 +7825,7 @@ a.thread-ref:hover {
     0 12px 32px var(--shadow-color-sm);
 }
 
-/* ---- Thread header: four areas (left: the thread and who runs it; right: where it lives, how it runs) ---- */
+/* ---- Thread header ---- */
 .thread-band--pills {
   display: flex;
   flex-direction: column;
@@ -7895,13 +7848,10 @@ a.thread-ref:hover {
 .band-pill .status-icon {
   display: inline-flex;
 }
-.band-glyph {
-  font-size: 11px;
-}
 .band-signet {
   color: hsl(var(--app-quaternary));
 }
-/* The thread's chorus beside the participant counts (`chorus-pill.js`). */
+/* Chorus status in the Run row. */
 .system-strip-dot.band-chorus-dot {
   width: 7px;
   height: 7px;
@@ -8479,7 +8429,6 @@ a.thread-ref:hover {
 
 /* Selected segments (page nav, workspace switcher, centre and right-panel tabs, thread views, rail
    toggle, Board button): a soft fill, the accent at ~40% with normal text, never solid lime. */
-.page-nav a[aria-current="page"],
 .band-tabs .center-view--active,
 .thread-segment.center-view--active,
 .rp-tab.is-active,
@@ -9357,43 +9306,135 @@ a.thread-ref:hover {
   filter: brightness(1.08);
 }
 
-/* Keep every view accessible when the page links wrap to the second row. */
-@media (max-width: 1150px) {
+/* Keep the two pane switches reachable even with extension views installed. */
+.pane-toggle {
+  position: sticky;
+  background: var(--bg);
+  min-height: 34px;
+  z-index: 1;
+}
+.pane-toggle:first-child {
+  margin-right: auto;
+  left: 0;
+}
+.pane-toggle:last-child {
+  margin-left: auto;
+  right: 0;
+}
+.pane-toggle[aria-expanded="true"] {
+  background: var(--surface2);
+}
+@media (min-width: 810px) and (max-width: 1099px) {
+  .header .header-right > .top-pill {
+    padding: 7px;
+    font-size: 0;
+    gap: 0;
+    border: none;
+    background: none;
+  }
+  .header .header-right > .top-pill:hover {
+    background: var(--surface2);
+  }
+  .header .header-center :is(.ws-seg button, .page-nav a, .pane-toggle) {
+    padding-inline: 6px;
+    gap: 5px;
+  }
+}
+@media (max-width: 1279px) {
   .header {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 6px;
     padding-inline: 10px;
   }
   .header .page-nav a,
-  .ws-seg > button {
+  .ws-seg > button,
+  .pane-toggle {
     padding: 7px;
   }
 }
-@media (max-width: 900px) {
-  .header-center .tab-icon {
+@media (min-width: 810px) and (max-width: 969px) {
+  .header .page-nav .tab-icon,
+  .ws-seg .tab-icon {
     display: none;
   }
+  .header-left {
+    gap: 6px;
+  }
 }
-@media (max-width: 680px) {
+@media (max-width: 809px) {
   .header {
-    padding: 8px;
+    padding: 6px 8px;
+    min-height: 48px;
+    gap: 4px;
+  }
+  .header-brand {
+    font-size: 19px;
+  }
+  .header-left {
+    gap: 4px;
   }
   .header-center {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
+    justify-content: space-evenly;
   }
-  .header-right {
-    grid-column: 3;
+  .header-center .pane-toggle {
+    margin-inline: 0;
   }
-  .header .page-nav a,
-  .ws-seg > button {
+  .header .search-button {
     padding: 4px;
-    font-size: 12px;
+    display: inline-flex;
+    border: 0;
+  }
+  .section-utilities {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    border-top: 1px solid var(--line);
+    padding: 8px 2px 3px;
+    flex-wrap: wrap;
+  }
+  .section-utilities .help-btn {
+    margin-left: auto;
+  }
+  .header .section-utilities .top-pill {
+    border: none;
+    padding: 0 8px;
+  }
+  .view-menu {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 3px;
+  }
+  .view-menu span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .section-links,
+  .section-links .ws-seg,
+  .header .section-links .page-nav {
+    display: grid;
+    gap: 2px;
+    align-items: stretch;
+  }
+  .section-links .ws-seg > button,
+  .header .section-links .page-nav a {
+    padding: 10px;
+    gap: 10px;
+  }
+  .section-links .ws-seg kbd {
+    display: inline;
+    margin-left: auto;
   }
 }
+@media (max-width: 430px), (min-width: 810px) and (max-width: 865px) {
+  .pane-toggle[aria-expanded="false"] span {
+    display: none;
+  }
+  .pane-toggle {
+    min-width: 34px;
+    justify-content: center;
+  }
+}
+/* End navigation. */
 /* ---- Right panel (concept-v4 .insp): a band on the card colour with underlined icon tabs (the
    selected one names itself); the content in one bordered frame that opens with the tab's title and
    its one-line summary, then its boxes; Running at the foot. ---- */
@@ -9603,17 +9644,11 @@ a.thread-ref:hover {
   border-color: hsl(var(--app-primary) / 0.6);
 }
 /* Participants leads with who is in it, then the floor and its posts (design review 11-02). */
-.conversation-panel-body {
-  display: flex;
-  flex-direction: column;
-}
 .conversation-panel-body > .conversation-members {
   order: -1;
 }
 
-/* Restored: the thread transcript and composer rules (#280) that the Settings parity merge (#283) dropped. */
-/* ---- Thread centre as a document (concept-v4 .turn): no bubbles. Each turn is full width with
-   "You" / "Your agent" on top, 14 px text, and the time and Inspect on a dim line under it. ---- */
+/* Thread transcript and composer. */
 .center-frame {
   background: transparent;
   border: 0;
@@ -9925,16 +9960,6 @@ a.thread-ref:hover {
   width: 100%;
   margin-inline: auto;
 }
-.chat-agent > .chat-pipeline .chat-trace-btn {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-dim);
-  font: 10.5px var(--mono);
-  text-decoration: underline dotted;
-  cursor: pointer;
-}
 .chat-msg {
   position: relative;
   line-height: 1.58;
@@ -9959,14 +9984,6 @@ a.thread-ref:hover {
   gap: 12px;
   color: var(--text-dim);
   margin-bottom: 3px;
-}
-.chat-msg-who .inspect-link {
-  font: 450 11.5px var(--font);
-  color: var(--text-dim);
-  text-decoration: none;
-}
-.chat-msg-who .inspect-link:hover {
-  color: var(--text);
 }
 .chat-agent .live-work-log > summary {
   font: 11px var(--mono);

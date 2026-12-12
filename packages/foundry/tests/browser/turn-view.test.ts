@@ -50,7 +50,7 @@ test('full trace opens the turn view: grouped steps, filters, arrow keys, Raw, E
     expect(await additions.locator('.injection-layer').count()).toBeGreaterThan(0);
     expect(await page.locator('.rp-reference').getAttribute('open')).toBeNull();
     const timeline = page.waitForResponse('**/api/threads/a/turns/t1/timeline');
-    await additions.getByRole('button', { name: 'Inspect turn' }).click();
+    await additions.getByRole('button', { name: 'Turn details' }).click();
     expect((await timeline).ok()).toBe(true);
     const view = page.locator('.panel-right .turn-view');
     await view.locator('.tv-group').first().waitFor();
@@ -69,8 +69,26 @@ test('full trace opens the turn view: grouped steps, filters, arrow keys, Raw, E
         Math.round(w),
       before,
     );
-    // Inspect on the speaker line opens the same panel.
+    // At compact widths, keyboard activation brings the turn to the foreground.
+    await page.setViewportSize({ width: 887, height: 900 });
+    await page.locator('.pane-toggle').first().waitFor();
+    await page
+      .locator('.chat-user')
+      .getByRole('button', { name: 'Turn details' })
+      .first()
+      .press('Enter');
+    await view.waitFor();
+    await page.getByRole('button', { name: 'Back to chat' }).click();
+    await page.locator('.panel-center textarea.chat-input').waitFor();
+    await page.getByRole('button', { name: 'Turn trace' }).first().click();
+    await page.getByRole('button', { name: 'Turn Context' }).waitFor();
+    expect(await view.count()).toBe(0);
+    await page.getByRole('button', { name: 'Back to chat' }).click();
     await page.locator('.chat-user .inspect-link').first().click();
+    await view.getByRole('button', { name: '✕ Close' }).click();
+    await page.locator('.panel-center textarea.chat-input').waitFor();
+    await page.locator('.chat-user .inspect-link').first().click();
+    await page.setViewportSize({ width: 1440, height: 900 });
     // The turn arrives over the flow stream after the view opens.
     await view.locator('.tv-group').first().waitFor();
     const groups = await view.locator('.tv-group h3').allTextContents();

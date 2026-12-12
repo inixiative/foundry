@@ -14,6 +14,8 @@
 
 import { kingdomIntegrationOf, ownerName } from './kingdom-holder.js';
 import { html, useEffect, useState } from './lib.js';
+// thread-agents.js imports this module too; AgentsLine is read at render, so the cycle is safe.
+import { Chevron } from './panel-sizes.js';
 // settings.js imports this module's settings card; the signal is read at render, so the cycle is safe.
 import { SettingRow } from './setting-row.js';
 import { settingsConfig } from './settings.js';
@@ -26,7 +28,6 @@ import {
   showToast,
   threadData,
 } from './store.js';
-// thread-agents.js imports this module too; AgentsLine is read at render, so the cycle is safe.
 import { AgentsLine, projectOf } from './thread-agents.js';
 import { layeredActions, sourceOf } from './thread-settings.js';
 
@@ -300,14 +301,14 @@ export function ParticipantsPanel() {
   const conch = view.floor.mode === 'conch';
   const base = `/api/threads/${encodeURIComponent(threadId)}/conversation`;
   return html`<section class="conversation-panel" aria-label="Conversation participants">
-    <div class="conversation-panel-head" onClick=${() => setOpen(!open)}>
-      <span class="inactive-caret">${open ? '▼' : '▶'}</span>
+    <button type="button" class="conversation-panel-head" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <${Chevron} toward=${open ? 'down' : 'right'} />
       <strong>Conversation</strong>
       <span class="context-bar-chip">${view.members.length} member${view.members.length === 1 ? '' : 's'}</span>
       ${unread ? html`<span class="conversation-unread">${unread} unread</span>` : null}
       ${view.paused ? html`<span class="context-bar-chip conversation-paused">paused (${view.paused.reason === 'depth' ? `${view.depth.count} agent turns` : 'by you'})</span>` : null}
       ${view.held.length ? html`<span class="context-bar-chip">${view.held.length} held</span>` : null}
-    </div>
+    </button>
     ${
       open
         ? html`<div class="conversation-panel-body">

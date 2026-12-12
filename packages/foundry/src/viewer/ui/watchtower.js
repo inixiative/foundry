@@ -214,7 +214,6 @@ export function Watchtower() {
       <span class="wt-counts" role="group" aria-label="Counts">
         <button type="button" class="wt-count" aria-pressed=${scope === 'mine'} onClick=${() => setScope(scope === 'mine' ? 'everyone' : 'mine')}><b>${involve}</b> involve you</button>
         <button type="button" class="wt-count is-red" aria-pressed=${blockedOnly} onClick=${() => setBlockedOnly(!blockedOnly)}><b>${blocked.length}</b> blocked (${blocked.filter((i) => i.mine).length} on you)</button>
-        <a class="wt-count is-soon" href=${ticketUrl('AGENT-001')} target="_blank" rel="noreferrer" title="Two pieces of work touching the same files, found by the Heralds">collisions · coming soon</a>
         <span class="wt-count is-dim"><b>${activeMachines}</b> of ${knownMachines.size} machine${knownMachines.size === 1 ? '' : 's'} active</span>
       </span>
       <span class="wt-head-spacer"></span>
@@ -225,15 +224,6 @@ export function Watchtower() {
     </header>
     <div class="wt-wrap">
     <div class="wt-main">
-    <div class="wt-machines" role="group" aria-label="Machines">
-      <span class="wt-filter-label">Machines</span>
-      ${[...knownMachines].map(
-        (
-          name,
-        ) => html`<button key=${name} type="button" class="wt-machine ${machines.includes(name) ? '' : 'is-off'}" aria-pressed=${!!chips.device?.has(name)}
-          title=${machines.includes(name) ? `Show only ${name}` : `${name}: nothing open on it here`} onClick=${() => pickMachine(name)}>${name === machine ? 'this machine' : name}</button>`,
-      )}
-    </div>
     <div class="wt-filters">
       <div class="wt-scope" role="tablist" aria-label="Whose work">
         ${SCOPES.map(
@@ -245,12 +235,24 @@ export function Watchtower() {
           onClick=${() => setScope(id)}>${title}</button>`,
         )}
       </div>
-      <span class="wt-filter-label">Filter</span>
       <${FilterChips} groups=${groups} selected=${chips} onChange=${setChips} />
     </div>
+    <details class="wt-note">
+      <summary>How stages are assigned</summary>
+      <p>Foundry uses each thread’s status, plan, branch and linked pull request. It groups work by the project’s first tag. No thread is marked Aligned yet.</p>
+        <a class="wt-count is-soon" href=${ticketUrl('AGENT-001')} target="_blank" rel="noreferrer" title="Two pieces of work touching the same files, found by the Heralds">collisions · coming soon</a>
     <${ComingSoon} what="Threads on your other machines, and Slack, Linear and teammates' work, as cards on this map, brought in by the Heralds." ticket="AGENT-001" />
-    <p class="wt-note">Mapped from this Foundry's threads, all running on ${machine}. A stage is read from the thread (status, plan, branch, linked PR); nothing marks a thread Aligned yet. Lanes use the project's first tag until projects record their Kingdom.</p>
-    <div class="wt-grid" style=${`grid-template-columns: 170px repeat(${STAGES.length}, minmax(150px, 1fr))`}>
+    </details>
+    <div class="wt-machines" role="group" aria-label="Machines">
+      <span class="wt-filter-label">Machines</span>
+      ${[...knownMachines].map(
+        (
+          name,
+        ) => html`<button key=${name} type="button" class="wt-machine ${machines.includes(name) ? '' : 'is-off'}" aria-pressed=${!!chips.device?.has(name)}
+          title=${machines.includes(name) ? `Show only ${name}` : `${name}: nothing open on it here`} onClick=${() => pickMachine(name)}>${name === machine ? 'this machine' : name}</button>`,
+      )}
+    </div>
+    <div class="wt-grid" style=${`--stages: ${STAGES.length}`}>
       <div class="wt-th"></div>${STAGES.map(([id, title]) => html`<div key=${id} class="wt-th ${id === 'blocked' ? 'is-blocked' : ''}">${title}</div>`)}
       ${lanes.map(
         (lane) =>

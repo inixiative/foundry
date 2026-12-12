@@ -1,7 +1,4 @@
 /* The thread header's agent and people pills (conversation.js ContextBar). */
-.band-pop[role="button"] {
-  cursor: pointer;
-}
 .band-pop-note {
   display: block;
   margin-top: 4px;

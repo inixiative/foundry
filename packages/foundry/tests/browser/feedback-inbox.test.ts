@@ -85,7 +85,7 @@ test('/feedback in the composer, the project strip, the thread marker and the pi
       'Give feedback on this/feedback',
       'Flag thisfor review',
       'Turn this into a looprepeat · learn',
-      'Open the turn viewfull trace',
+      'Turn details',
       'Revert to here',
       'Fork from here',
     ]);

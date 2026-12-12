@@ -113,12 +113,13 @@ test('Analytics leads with each login’s windows and charts tokens over the cho
     );
     // Check the request that was awaited, not the shared `asked` (a later daily refetch can overwrite it).
     expect((await hourly).url()).toContain('period=hourly');
-    // What isn't recorded yet says so.
+    // Proposed metrics live on the Wardens tab, apart from measured totals.
+    expect(await page.locator('.an-tiles .coming-soon').count()).toBe(0);
+    await page.locator('.analytics-tab', { hasText: 'Wardens' }).click();
     await page
       .locator('.an-tile', { hasText: 'Warden overhead' })
       .locator('.coming-soon')
       .waitFor();
-    await page.locator('.analytics-tab', { hasText: 'Wardens' }).click();
     await page.locator('.an-box', { hasText: 'Layer 1 and Layer 2' }).waitFor();
     expect(errors).toEqual([]);
   } finally {

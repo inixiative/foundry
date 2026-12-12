@@ -1,31 +1,24 @@
 /* Plan = the what and why (plan.js): outcomes, pain, strategy, reasons, technical plan. */
 .plan-intro {
-  margin: 0 0 10px;
-  color: hsl(var(--muted-foreground));
-  font-size: 13.5px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
 }
-.plan-section {
-  border: 1px solid hsl(var(--border));
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
+.plan-section + .plan-section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
 }
 .plan-section-head {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: baseline;
-  margin-bottom: 8px;
+  justify-content: space-between;
+  margin-bottom: 6px;
 }
-.plan-section-head h3 {
-  margin: 0;
-  font-size: 15px;
-}
-.plan-section-head small {
+.plan-section-head .rp-dim {
+  color: var(--accent);
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
 }
 .plan-items {
   list-style: none;

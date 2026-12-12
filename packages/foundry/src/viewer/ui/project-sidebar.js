@@ -15,7 +15,7 @@
 import { feedbackIn } from './feedback.js';
 import { html, useEffect, useRef, useState } from './lib.js';
 import { Modal } from './modal.js';
-import { SizeControls } from './panel-sizes.js';
+import { Chevron, SizeControls } from './panel-sizes.js';
 import {
   activeProjectId,
   activeThreadId,
@@ -323,8 +323,8 @@ export function ProjectSidebar({ folded = false } = {}) {
         <div class="proj-sidebar-header">
           <button type="button" class="nav-section-toggle" aria-expanded=${listOpen}
             title=${listOpen ? 'Collapse projects' : 'Expand projects'} onClick=${() => setListOpen(!listOpen)}>
-            <span class="sidebar-caret">${listOpen ? '\u25BC' : '\u25B6'}</span>
-            <span class="proj-sidebar-title">PROJECTS</span>
+            <${Chevron} toward=${listOpen ? 'down' : 'right'} />
+            <span class="proj-sidebar-title">Projects</span>
             <span class="proj-sidebar-count">${items.length}</span>
           </button>
           <button class="sidebar-add-btn" onClick=${() => setAdding(true)} title="Add project">+</button>

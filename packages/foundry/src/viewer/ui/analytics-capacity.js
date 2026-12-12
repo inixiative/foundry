@@ -12,7 +12,6 @@
  * chorus's cost against its value, corrections that came back) shows as "Coming soon".
  */
 
-import { ComingSoon } from './coming-soon.js';
 import { html, signal, useEffect, useState } from './lib.js';
 import { authFetch, vendorName } from './store.js';
 import { readPools } from './subscriptions.js';
@@ -132,7 +131,7 @@ function Meter({ label, window }) {
 /** The capacity band: one row per subscription login, its 5-hour and 7-day windows and when they reset. */
 export function CapacityBand({ logins }) {
   return html`<section class="an-box an-capacity" aria-label="Capacity">
-    <h3>Capacity <span>per login · the same record the Status view reads</span></h3>
+    <h3>Capacity <span>by login</span></h3>
     ${
       logins === undefined
         ? html`<div class="an-dim">Reading your logins…</div>`
@@ -155,7 +154,6 @@ export function CapacityBand({ logins }) {
             })
           : html`<div class="an-dim">No subscription login is set up.</div>`
     }
-    <${ComingSoon} inline=${true} what="When each login runs out at today's pace." />
   </section>`;
 }
 
@@ -222,6 +220,5 @@ export function TokensOverTime({ series, rangeLabel }) {
             </div>`
           : html`<div class="an-dim">No calls recorded in this range.</div>`
     }
-    <${ComingSoon} inline=${true} what="Stacked by who spent them: your agent, Layer 1, Layer 2, the Forge Master." />
   </section>`;
 }

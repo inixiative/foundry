@@ -294,9 +294,6 @@
   min-height: 0;
   gap: 8px;
 }
-.rp-frame .rp-moved-rail .active-rail {
-  grid-template-rows: auto auto;
-}
 .rp-frame .rp-moved-rail .proj-sidebar {
   min-height: 240px;
 }

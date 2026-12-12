@@ -96,6 +96,7 @@ test('grouped outcomes render under heads and a person tick persists', async () 
     await plan.locator('.plan-group-head', { hasText: 'Checkout' }).waitFor();
     await plan.locator('.plan-item', { hasText: 'Retries stop at three' }).waitFor();
 
+    await plan.locator('.plan-checklist .plan-section-head', { hasText: '0 of 3 done' }).waitFor();
     // Tick the first grouped outcome; the box becomes a reopen button and the plan persists it.
     await plan.getByRole('button', { name: 'Tick off "Retries stop at three"' }).click();
     await plan.getByRole('button', { name: 'Reopen "Retries stop at three"' }).waitFor();
@@ -108,6 +109,7 @@ test('grouped outcomes render under heads and a person tick persists', async () 
       if (savedStatus !== 'done') await Bun.sleep(100);
     }
     expect(savedStatus).toBe('done');
+    await plan.locator('.plan-checklist .plan-section-head', { hasText: '1 of 3 done' }).waitFor();
     expect(thread.meta.done).toBeUndefined();
     expect(errors).toEqual([]);
   } finally {

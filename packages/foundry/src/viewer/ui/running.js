@@ -11,6 +11,7 @@
  */
 
 import { html, useEffect, useState } from './lib.js';
+import { Chevron } from './panel-sizes.js';
 import { allThreads, authFetch, focusTab, railExpanded, selectThread, showToast } from './store.js';
 import { threadName } from './thread-labels.js';
 
@@ -86,7 +87,7 @@ export function Running({ threadId }) {
   const open = chosen ?? processes.length + subagents.length > 0;
   return html`<section class="running ${open ? '' : 'is-folded'}" aria-label="Running">
     <button type="button" class="running-head" aria-expanded=${open} onClick=${() => setChosen(!open)}>
-      <span class="running-caret">${open ? '▾' : '▸'}</span><b>Running</b><span>${count} live</span>
+      <${Chevron} toward=${open ? 'up' : 'down'} /><b>Running</b><span>${count} live</span>
     </button>
     ${
       open
