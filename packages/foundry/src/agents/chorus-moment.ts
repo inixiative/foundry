@@ -40,7 +40,8 @@ type AdviceOperation =
   | 'chorus.brief'
   | 'chorus.consumed'
   | 'chorus.milestone'
-  | 'chorus.handBack';
+  | 'chorus.handBack'
+  | 'chorus.checkIn';
 
 /** One Chorus operation per trigger point, so each is its own grant and meter (R-2026-11-18-20). */
 const ADVICE_OPERATION: Record<AdviceTrigger, AdviceOperation> = {
@@ -49,6 +50,7 @@ const ADVICE_OPERATION: Record<AdviceTrigger, AdviceOperation> = {
   consumed: 'chorus.consumed',
   milestone: 'chorus.milestone',
   'hand-back': 'chorus.handBack',
+  'check-in': 'chorus.checkIn',
 };
 
 /** The provider a remote Chorus call is journalled under. */
@@ -75,6 +77,12 @@ const deadline = (ms: number | undefined) =>
   );
 const isDomainId = (domain: string) => chorusDomainIdSchema.safeParse(domain).success;
 const unaskable = (domain: string) => `"${domain}" is not a domain id Chorus accepts`;
+
+export interface CheckInEvidence {
+  readonly earlier: EarlierMessages;
+  readonly activity: TurnActivity;
+  readonly sourceThreadId: string;
+}
 
 /** One Warden asked at the moment: its domain, its own thread knowledge, and what it missed (user messages). */
 export interface ChorusMember {
@@ -207,6 +215,7 @@ function advice(
   remote: ChorusRemote,
   moment: {
     readonly trigger: AdviceTrigger;
+    readonly checkIn?: CheckInEvidence;
     readonly message: string;
     readonly threadState: string;
     readonly members: readonly ChorusMember[];
@@ -229,8 +238,16 @@ function advice(
     groupOf.set(member.domain, group);
   }
   const send = (group: Group, timeoutMs: number | undefined) => {
+    const check = moment.checkIn;
     const input = {
       moment: momentText(moment.message),
+      ...(check
+        ? {
+            sourceThreadId: check.sourceThreadId,
+            earlier: earlierInput(check.earlier),
+            observations: check.activity.observations.map(observationOf),
+          }
+        : {}),
       ...sharedInput(group.members, moment.threadState),
       deadlineMs: deadline(timeoutMs),
       ...(group.earlier ? { earlier: chorusEarlierMessagesSchema.parse(group.earlier) } : {}),

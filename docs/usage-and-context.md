@@ -566,6 +566,15 @@ project's concept regions, the shards the template's region builder writes
 repository's own Foundry config turns them on); regions present but not
 enabled are reported as off, and the project has no Wardens.
 
+During a running turn, ask `foundry_check_in` with a short question about a
+new concern. For automatic checks, `chorus.delivery` defaults to `"steer"`.
+Use `"next-turn"` to queue the pointers or `"wait"` to wait at a supported
+tool gate. `chorus.checkIn.intervalMs` defaults to 120000 and zero turns off
+automatic checks. Put a short glossary or a vocabulary file reference in
+`chorus.vocabulary` for the agent to use before planning.
+See [Check in during a turn](FLOW.md#check-in-during-a-turn) for the delivery
+rules, including workers without steering.
+
 **The hand-named roster is retired (2026-10-17).** Aron: "We're just doing
 the region wardens… The hand-named roster should go away. We should just
 retire it." Why: region Wardens anticipated 23% of the corrections to the

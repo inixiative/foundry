@@ -543,6 +543,15 @@ export interface ChorusLayerSettings {
  * found, the project has no chorus and the view says why; `regions`/`layers` may stay written, unread.
  */
 export interface ChorusSettings {
+  /** How to deliver automatic check-ins. Steer the running turn (default), wait at the next supported tool call, or queue for the next turn. */
+  delivery?: 'steer' | 'next-turn' | 'wait';
+  /** Check new activity while a turn runs. */
+  checkIn?: {
+    /** Milliseconds between checks, default 120000. Zero keeps only agent-initiated checks. */
+    intervalMs?: number;
+  };
+  /** A short project vocabulary (terms and one-line meanings) for the executor. */
+  vocabulary?: string;
   /** Run this project's Wardens. Off by default. */
   enabled?: boolean;
   /** The one topics folder the Wardens read (absolute or relative to the Chorus working copy; default `.foundry/regions`). */
@@ -1088,7 +1097,18 @@ function validateConsumedSettings(where: string, consumed: unknown): void {
     throw Error(`${where}.maxChars must be a whole number of at least 200`);
 }
 
-const CHORUS_KEYS = ['enabled', 'regions', 'layers', 'consumed', 'reception', 'wardens', 'heralds'];
+const CHORUS_KEYS = [
+  'delivery',
+  'checkIn',
+  'vocabulary',
+  'enabled',
+  'regions',
+  'layers',
+  'consumed',
+  'reception',
+  'wardens',
+  'heralds',
+];
 const ROLE_KEYS = { wardens: ['stages', 'debugReason'], heralds: ['stages'] } as const;
 
 export function validateChorusSettings(where: string, chorus: unknown): void {
@@ -1124,6 +1144,29 @@ export function validateChorusSettings(where: string, chorus: unknown): void {
     throw Error(`${where}.enabled must be true or false`);
   if (c.reception !== undefined && typeof c.reception !== 'boolean')
     throw Error(`${where}.reception must be true or false`);
+  if (
+    c.delivery !== undefined &&
+    (typeof c.delivery !== 'string' || !['steer', 'wait', 'next-turn'].includes(c.delivery))
+  )
+    throw Error(`${where}.delivery must be steer, wait or next-turn`);
+  if (
+    c.vocabulary !== undefined &&
+    (typeof c.vocabulary !== 'string' || c.vocabulary.length > 4000)
+  )
+    throw Error(`${where}.vocabulary must be a short glossary of at most 4000 characters`);
+  if (c.checkIn !== undefined) {
+    const check = c.checkIn;
+    if (
+      !check ||
+      typeof check !== 'object' ||
+      Array.isArray(check) ||
+      Object.keys(check).some((k) => k !== 'intervalMs')
+    )
+      throw Error(`${where}.checkIn takes only intervalMs`);
+    const ms = (check as ChorusSettings['checkIn'])?.intervalMs;
+    if (ms !== undefined && (!Number.isInteger(ms) || ms < 0 || ms > 2147483647))
+      throw Error(`${where}.checkIn.intervalMs must be a nonnegative timer interval`);
+  }
   validateConsumedSettings(`${where}.consumed`, c.consumed);
   if (c.regions !== undefined && (typeof c.regions !== 'string' || !c.regions))
     throw Error(

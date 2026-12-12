@@ -8,7 +8,8 @@ description: Use in a Foundry thread when you hit a gap about this codebase, its
 ## When you need to know how something is done here
 
 1. Read the Warden chimes on the person's message first: each points at an existing system ("Look over here: …"). Follow the pointer into the code.
-2. Gaps the chimes don't cover: `foundry_query` `{topic}` searches this thread's Foundry context layers; `foundry_conventions` `{domain}` gives one region's instructions and knowledge (the region a chime named); `foundry_memory` searches the project's retained records.
+2. Before planning, use the project's short vocabulary. For a new concern or possible drift beyond your assignment, ask `foundry_check_in` with `{moment}` describing your intent and uncertainty. Follow the documentation it points to. Reuse pointers already delivered for the same concern. When delegating, pass the scope and relevant pointers to each subagent.
+   Other context sources: `foundry_query` `{topic}` searches this thread's Foundry context layers; `foundry_conventions` `{domain}` gives one region's instructions and knowledge (the region a chime named); `foundry_memory` searches the project's retained records.
 3. Then the code itself.
 
 Before building anything new, look for the thing already doing it, and name it in the plan's technical rows (see the `plan` skill).

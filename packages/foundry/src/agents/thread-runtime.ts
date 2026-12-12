@@ -69,6 +69,7 @@ import {
   degradedWardens,
 } from './chorus-degraded';
 import {
+  CHORUS_CHECK_IN_NOTE,
   CHORUS_RECEPTION,
   CHORUS_RECEPTION_LAYER,
   CHORUS_RECEPTION_VERSION,
@@ -83,6 +84,7 @@ import {
 import { resolveThreadWardens } from './configured-wardens';
 import {
   type BriefReport,
+  betweenTurnNotes,
   briefNotes,
   consumedNotes,
   type DebugReasonAsk,
@@ -116,6 +118,7 @@ import {
   roleSources,
 } from './role-layers';
 import { SCOPE_BRIEF_LAYER, scopeBrief } from './scope-roles';
+import { TurnCheckIns } from './turn-check-ins';
 import {
   activityTools,
   isThreadKnowledgeLayerId,
@@ -234,6 +237,7 @@ interface GuardMomentOwner {
 }
 
 interface LiveDispatch {
+  checks?: TurnCheckIns;
   annotations: Record<string, unknown>;
   guards: unknown[];
   messageId: string | null;
@@ -529,6 +533,8 @@ export interface ThreadRuntime {
    * thread runs no chorus, or the advice missed its deadline (it then rides the next turn).
    */
   adviseMilestone(call: HandoffCall): Promise<string | undefined>;
+  /** Only the active executor's own admission can pull or bind a steering handle. */
+  checkIns(turnId: string, dispatchId?: string): TurnCheckIns | undefined;
   dispose(): void;
 }
 
@@ -1055,10 +1061,13 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     this._scopeConfig = deps.config;
     this._guardMode = deps.config.guard ?? 'per-turn';
     this._atCallDeadlineMs = deps.chorusAtCallDeadlineMs ?? CHORUS_AT_CALL_DEADLINE_MS;
-    const chorusProject = thread.meta.projectId
-      ? deps.config.projects?.[thread.meta.projectId as string]
-      : undefined;
-    const projectChorusSettings = chorusProject ? projectChorus(chorusProject).chorus : undefined;
+    const currentChorus = () => {
+      const project = thread.meta.projectId
+        ? this._scopeConfig.projects?.[thread.meta.projectId]
+        : undefined;
+      return project ? projectChorus(project).chorus : undefined;
+    };
+    const projectChorusSettings = currentChorus();
     this._consumed = consumedMatcher(projectChorusSettings?.consumed);
     const { stack, signals } = thread;
     const cwd = () => thread.meta.cwd;
@@ -1280,13 +1289,19 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     // when to call its tools (Aron, 2026-11-02: "Foundry should be on new sessions"). An unwrapped
     // thread (a fresh install) holds it too; it stays unwrapped otherwise: no decision calls, no other context.
     // A thread on a worker that cannot hold the tools (Muse Code) is never told about them.
-    const readFoundryTools = () =>
-      foundryToolsNote(
-        blueprintDiagramsInPlansAndLoops(
-          this._scopeConfig,
-          thread.meta.projectId as string | undefined,
-        ),
+    const readFoundryTools = () => {
+      const vocabulary = this.wardens.size ? currentChorus()?.vocabulary : undefined;
+      return (
+        foundryToolsNote(
+          blueprintDiagramsInPlansAndLoops(
+            this._scopeConfig,
+            thread.meta.projectId as string | undefined,
+          ),
+        ) +
+        (this.wardens.size ? CHORUS_CHECK_IN_NOTE : '') +
+        (vocabulary?.trim() ? `\n\n## Project vocabulary\n${vocabulary.trim()}` : '')
       );
+    };
     let toolsLayer: ContextLayer | undefined;
     if (workerHostsFoundryTools(thread.meta.worker)) {
       stack.removeLayer(FOUNDRY_TOOLS_LAYER);
@@ -1681,7 +1696,37 @@ class ThreadRuntimeImpl implements ThreadRuntime {
           this.librarian.state.injectedLayers.map((record) => [record.id, record.hash]),
         );
         const ledgerEpoch = this.librarian.ledgerEpoch;
+        const active = liveId ? this._liveDispatches.get(liveId) : undefined;
+        if (liveId && active && wardens.size) {
+          active.checks = new TurnCheckIns({
+            thread,
+            turnId: active.messageId,
+            dispatchId: liveId,
+            ask: ctx.payload,
+            settings: currentChorus(),
+            librarian: this.librarian,
+            initial: prepared?.decoration.blocks ?? [],
+            pending: () => flow.pendingNotes,
+            defer: (notes) => flow.queueNotes(notes),
+            warn,
+            request: async (moment, evidence, caller) => {
+              const id = newId('check-in');
+              return this._askBetweenTurns({
+                trigger: 'check-in',
+                turnId: active.messageId,
+                wraps: id,
+                label: id,
+                ask: (f) => f.checkIn(moment, evidence),
+                text: moment,
+                record: { checkIn: { caller, calls: evidence.activity.observations.length } },
+                notes: (report) => betweenTurnNotes(id, 'on work in progress', report),
+                deliver: () => 'return',
+              });
+            },
+          });
+        }
         const result = await next();
+        active?.checks?.close();
         // The turn's tool activity has ended: the guard, once, over everything the turn did, in order.
         // Not awaited: Wardens comment, they never hold the hand-back (the pending entry is on the
         // dispatch's guards before the turn's meta is read below; the outcome reconciles it later).
@@ -1729,7 +1774,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
           const compacted = this.librarian.ledgerEpoch !== ledgerEpoch;
           // A relaunch that resumed the ledger's own conversation keeps it (a Codex base is empty).
           if (session.session === 'started' && !session.ledgerKept)
-            this.librarian.clearInjectionLedger();
+            this.librarian.clearInjectionLedger(liveId);
           // One record per part: what was sent this turn supersedes the same part in the base.
           const parts = new Map(
             [
@@ -1737,6 +1782,8 @@ class ThreadRuntimeImpl implements ThreadRuntime {
               ...(compacted ? [] : session.sent),
             ].map((part) => [part.id, part] as const),
           );
+          if (!compacted && artifact?.decoration)
+            this.librarian.rememberChimes(artifact.decoration.blocks, liveId);
           return flow.commitDelivery({ layers: [...parts.values()] });
         };
         if (prepared && plan && artifact?.providerMessages && artifact.layers) {
@@ -1823,7 +1870,10 @@ class ThreadRuntimeImpl implements ThreadRuntime {
           },
         };
       } finally {
-        if (liveId) this._liveDispatches.delete(liveId);
+        if (liveId) {
+          this._liveDispatches.get(liveId)?.checks?.close();
+          this._liveDispatches.delete(liveId);
+        }
       }
     });
 
@@ -1843,6 +1893,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         const live = dispatchId ? this._liveDispatches.get(dispatchId) : undefined;
         const agentId = typeof content.agentId === 'string' ? content.agentId : undefined;
         const node = content.subagent?.node;
+        if (!node && !content.nativeTurn) live?.checks?.observe(observation);
         if (this._guardMode === 'per-call') {
           // Correlation is the live dispatch's own turn id or nothing; never the latest turn or the tool
           // name. A subagent's call belongs to the subagent's own turn.
@@ -2445,6 +2496,14 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     });
   }
 
+  checkIns(turnId: string, dispatchId?: string): TurnCheckIns | undefined {
+    if (this._disposed) return;
+    const active = dispatchId
+      ? this._liveDispatches.get(dispatchId)
+      : [...this._liveDispatches.values()].find((d) => d.messageId === turnId);
+    if (active?.messageId === turnId) return active.checks;
+  }
+
   async briefHandoff(call: HandoffCall): Promise<string | undefined> {
     if (this._disposed || !this.wardens.size || call.signal?.aborted) return undefined;
     const made = handoffMoment(call);
@@ -2498,7 +2557,11 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       return undefined;
     }
     if (!notes?.length) return undefined;
-    return briefedText(moment.prompt, notes, this._reception ? CHORUS_RECEPTION : undefined);
+    const reception = this._reception
+      ? CHORUS_RECEPTION +
+        '\n\nStay within the handoff. After substantial work, if a new concern may take you outside it, send the parent a focused question with the terms and scope you are unsure about.'
+      : undefined;
+    return briefedText(moment.prompt, notes, reception);
   }
 
   async adviseMilestone(call: HandoffCall): Promise<string | undefined> {
@@ -2728,8 +2791,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
   /**
    * A moment between turns (a handoff, a work item): every Warden's decision is journalled as an
    * `advice` row wrapping the moment (silence included, so the silence rate is measurable), and what
-   * they said is queued as "chimed in on …" notes for the next turn: no push path reaches the running
-   * turn.
+   * they said is queued for the next turn or returned to the active caller for delivery.
    */
   private async _askBetweenTurns(moment: {
     trigger: AdviceTrigger;
@@ -2860,12 +2922,17 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       'advice',
       flow.takeDebugReasons(report),
     );
+    if (
+      moment.trigger === 'check-in' &&
+      !report.contributions.some((c) => c.outcome.status === 'answered')
+    )
+      return undefined;
     const notes = moment.notes(report);
     const delivery = moment.deliver?.() ?? 'next-turn';
     if (notes.length) {
       if (delivery === 'next-turn') flow.queueNotes(notes);
       this._log(
-        `  [flow:${this.thread.id}] ${moment.label}: ${notes.map((n) => n.source).join(', ')} chimed in (${report.elapsed}ms${delivery === 'return' ? ', into the handoff' : ''})`,
+        `  [flow:${this.thread.id}] ${moment.label}: ${notes.map((n) => n.source).join(', ')} chimed in (${report.elapsed}ms${delivery === 'return' ? ', returned to caller' : ''})`,
       );
     }
     return notes;
@@ -4130,6 +4197,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    for (const active of this._liveDispatches.values()) active.checks?.close();
     for (const [domain, warden] of this.wardens) {
       this._closeReview(domain, 'runtime disposed; queued work was not admitted');
       if (this._reviewStates.get(domain)?.capacity === 'settled')

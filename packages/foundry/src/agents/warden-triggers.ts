@@ -33,6 +33,7 @@
 //   - `hand-back` (advice phase): when a turn ends, every Warden is asked over the message the agent
 //     handed back (what it reports as done). The turn has already landed, so what is said rides the
 //     next turn; there is no automatic extra pass;
+//   - `check-in`: agent-initiated or periodic during a running turn, on new activity;
 //   - after the work, every Warden's post-work review.
 // Next, with its own input, protocol text and NO_COMMENT default:
 //   - `agent-question`: answer on the user's behalf when confident and backed by a recorded ruling.
@@ -49,7 +50,8 @@ export type TriggerPoint =
   | 'agent-action'
   | 'subagent-spawn'
   | 'milestone'
-  | 'hand-back';
+  | 'hand-back'
+  | 'check-in';
 
 /** The trigger points answered through the advice protocol (snippets, not findings). */
 export type AdviceTrigger = Exclude<TriggerPoint, 'agent-action'>;

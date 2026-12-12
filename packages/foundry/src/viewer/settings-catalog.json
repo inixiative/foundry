@@ -710,6 +710,26 @@
     "description": "This project's Wardens: each knows one topic of the project and reminds its threads what already exists and where it's written down. Merged over the `chorus` of the repository's Chorus working copy (`~/.chorus/projects/<owner>/<repo>/.foundry/project.json`, kept by the Chorus host from the region store), these settings winning. Wardens run only when `enabled` is true; absent, the project has no Wardens and topics present are reported as off. In a resolved project view this is normalized (`enabled` effective, `layers` absolute); see docs/usage-and-context.md, \"Chorus\"."
   },
   {
+    "path": "chorus.delivery",
+    "scope": "project",
+    "description": "How to deliver automatic check-ins. Steer the running turn (default), wait at the next supported tool call, or queue for the next turn."
+  },
+  {
+    "path": "chorus.checkIn",
+    "scope": "project",
+    "description": "Check new activity while a turn runs."
+  },
+  {
+    "path": "chorus.checkIn.intervalMs",
+    "scope": "project",
+    "description": "Milliseconds between checks, default 120000. Zero keeps only agent-initiated checks."
+  },
+  {
+    "path": "chorus.vocabulary",
+    "scope": "project",
+    "description": "A short project vocabulary (terms and one-line meanings) for the executor."
+  },
+  {
     "path": "chorus.enabled",
     "scope": "project",
     "description": "Run this project's Wardens. Off by default."

@@ -924,6 +924,8 @@ export class TurnService {
     state.phase = 'settled';
     this.live.delete(turnId);
     this.deps.feedback?.release(turnId);
+    if (outcome.outcome === 'steered')
+      this.deps.threadFactory?.runtime?.get(threadId)?.checkIns(into)?.addAsk(text);
     state.settleSteered(into, outcome.outcome);
     this.deps.streams.turns.get(into)?.steerReceived(text);
     return { ok: true, result: { steered: true, into, native: outcome.outcome } };
@@ -1097,6 +1099,24 @@ export class TurnService {
       },
       steerable: (steer: NativeSteer) => {
         state.steer = steer;
+        threadFactory?.runtime
+          ?.get(thread.id)
+          ?.checkIns(turnId)
+          ?.bind(
+            steer.push
+              ? {
+                  push: async (text) => {
+                    if (
+                      state.nativeSettled ||
+                      state.cancelRequested ||
+                      this.runningTurn(thread.id) !== turnId
+                    )
+                      return { outcome: 'ignored', reason: 'turn ended' };
+                    return steer.push(text);
+                  },
+                }
+              : steer,
+          );
         streams.turns
           .get(turnId)
           ?.steerable(

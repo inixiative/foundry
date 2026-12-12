@@ -172,6 +172,7 @@ export function createFoundryMcpServer(config: FoundryMcpConfig): McpServer {
 /**
  * Create a Foundry MCP bridge with the context and device tool surface:
  * - foundry_device       — bound local device and checkout, without unrelated projects
+ * - foundry_check_in     — point to docs for the current work in an admitted turn
  * - foundry_query        — search this thread's current warm layers by topic
  * - foundry_conventions  — instructions / configured domain knowledge / thread knowledge for a domain
  * - foundry_memory       — scoped retained-record search and get by id
@@ -296,7 +297,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
   const guarded =
     <A>(
       operation: string,
-      run: (args: A) => Promise<Outcome> | Outcome,
+      run: (args: A, capture?: ToolOperationCapture) => Promise<Outcome> | Outcome,
       needsAdmission?: (args: A) => boolean,
     ) =>
     async (args: A, extra: Extra) => {
@@ -315,11 +316,13 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
       )
         return complete(
           'refused',
-          'Integration reads require an active native admission for attribution. No request was dispatched.',
+          operation === 'foundry_check_in'
+            ? 'A Warden check-in requires an active native turn.'
+            : 'Integration reads require an active native admission for attribution. No request was dispatched.',
         );
       let outcome: Outcome | undefined;
       try {
-        outcome = await run(args);
+        outcome = await run(args, capture);
       } catch {
         // Undisclosed: a missing outcome reports an owned backend error below.
       }
@@ -417,6 +420,37 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
       },
     ),
   );
+
+  // Bind the question to the native admission frozen by guarded(). The agent supplies
+  // no project, thread, observation history or list of Wardens.
+  if (config.captureOperation && config.runtime?.get(thread.id)?.wardens.size) {
+    server.tool(
+      'foundry_check_in',
+      'Find documentation for work your Wardens have not covered. Describe your intent, the relevant project terms and the scope you are unsure of.',
+      { moment: z.string().trim().min(1).max(4000) },
+      guarded<{ moment: string }>(
+        'foundry_check_in',
+        async ({ moment }, capture) => {
+          const owner = capture?.association.owner;
+          const checks =
+            owner?.messageId &&
+            owner.dispatchId &&
+            owner.threadId === thread.id &&
+            owner.projectId === authority.projectId &&
+            owner.generation === authority.generation
+              ? config.runtime?.get(thread.id)?.checkIns(owner.messageId, owner.dispatchId)
+              : undefined;
+          if (!checks)
+            return { status: 'unavailable', text: 'No active Warden chorus for this turn.' };
+          const text = await checks.pull(moment);
+          return text
+            ? { status: 'ok', text }
+            : { status: 'unavailable', text: 'The chorus could not answer this check-in.' };
+        },
+        () => true,
+      ),
+    );
+  }
 
   // -----------------------------------------------------------------------
   // foundry_conventions — instructions / configured knowledge / thread knowledge

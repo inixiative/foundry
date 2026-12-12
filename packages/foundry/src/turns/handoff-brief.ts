@@ -101,13 +101,14 @@ export const CHORUS_AT_CALL_DEADLINE_MS = 45_000;
 export function withChorusAtCall(
   gate: ToolGate,
   chorus: {
+    waitForCheckIn?: (call: HandoffCall) => Promise<string | undefined> | undefined;
     brief: (call: HandoffCall) => Promise<string | undefined> | undefined;
     milestone: (call: HandoffCall) => Promise<string | undefined> | undefined;
   },
   options: { turnId: () => string | null; warn?: (line: string) => void },
 ): ToolGate {
   return async (request: ToolRequest): Promise<ToolDecision> => {
-    const decision = await gate(request);
+    let decision = await gate(request);
     if (decision.behavior !== 'allow' || request.stage !== 'pre-use') return decision;
     const input = decision.updatedInput ?? request.toolInput;
     const call: HandoffCall = {
@@ -118,6 +119,18 @@ export function withChorusAtCall(
       ...(request.agentId ? { agentId: request.agentId } : {}),
       ...(request.signal ? { signal: request.signal } : {}),
     };
+    if (!call.agentId && chorus.waitForCheckIn) {
+      try {
+        const note = await chorus.waitForCheckIn(call);
+        if (note)
+          decision = {
+            ...decision,
+            context: [decision.context, note].filter(Boolean).join('\n\n'),
+          };
+      } catch (error) {
+        options.warn?.(`Check-in failed, continuing: ${(error as Error).message}`);
+      }
+    }
     const field = HANDOFF_TOOLS[request.toolName];
     if (field) {
       try {

@@ -21,11 +21,29 @@ import {
   ContextLayer,
   type ContextStack,
   callOutcomeLabel,
+  computeHash,
   GUARD_CHECK_RESULTS,
+  type PromptBlock,
   parseCallOutcome,
   type Signal,
   type SignalBus,
 } from '@inixiative/foundry-core';
+import { parseWardenPointer } from '../classify/pointer';
+
+// A reworded explanation of the same target is already covered. Keep a whole sibling set
+// together. Unstructured remarks only match verbatim, including their source.
+function chimeKey(block: PromptBlock): string {
+  const remarks = block.text
+    .replace(/^The [^\n]+ Warden chimed in[^\n]*:\n/, '')
+    .split('\n')
+    .map((line) => line.replace(/^- /, ''));
+  const p = parseWardenPointer(remarks);
+  const target =
+    p.relevant && !p.unparsed
+      ? [p.shape, p.pointer, p.where, p.candidates?.map(({ name, where }) => [name, where])]
+      : remarks;
+  return computeHash(JSON.stringify([block.source, target]));
+}
 
 // ---------------------------------------------------------------------------
 // Thread State shape — the materialized view (~200-500 tokens)
@@ -335,6 +353,32 @@ export class Librarian {
     this._state.inContext = this._state.injectedLayers.map((r) => r.id);
   }
 
+  // Transient per executor context. Pointer identities never enter the agent's context layer.
+  private readonly _deliveredPointers = new Map<string, string | undefined>();
+
+  rememberChimes(blocks: readonly PromptBlock[], dispatchId?: string): void {
+    for (const block of blocks) {
+      if (block.segment !== 'domain-knowledge' || block.placement !== 'after-message') continue;
+      const key = chimeKey(block);
+      this._deliveredPointers.delete(key);
+      this._deliveredPointers.set(key, dispatchId);
+      if (this._deliveredPointers.size > 200) {
+        const oldest = this._deliveredPointers.keys().next().value;
+        if (oldest !== undefined) this._deliveredPointers.delete(oldest);
+      }
+    }
+  }
+
+  newChimes(blocks: readonly PromptBlock[], pending: readonly PromptBlock[]): PromptBlock[] {
+    const seen = new Set([...this._deliveredPointers.keys(), ...pending.map(chimeKey)]);
+    return blocks.filter((block) => {
+      const key = chimeKey(block);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   private _ledgerEpoch = 0;
 
   /** Advances each time the ledger is cleared, so a turn can tell its session was compacted while it ran. */
@@ -351,8 +395,12 @@ export class Librarian {
    * Returns the list of layer IDs that were cleared (for caller-side
    * invalidation reporting).
    */
-  clearInjectionLedger(): string[] {
+  clearInjectionLedger(startedDispatch?: string): string[] {
     this._ledgerEpoch++;
+    // The provider reports a fresh session at settlement. Keep only receipts already
+    // earned by that first dispatch. A compaction preserves none.
+    for (const [key, dispatch] of this._deliveredPointers)
+      if (!startedDispatch || dispatch !== startedDispatch) this._deliveredPointers.delete(key);
     const cleared = this._state.injectedLayers.map((r) => r.id);
     this._state.injectedLayers = [];
     this._state.inContext = [];

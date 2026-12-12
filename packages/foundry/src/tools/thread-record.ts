@@ -635,6 +635,7 @@ export const FOUNDRY_OWN_TOOLS: ReadonlySet<string> = new Set([
   'foundry_threads',
   'foundry_query',
   'foundry_conventions',
+  'foundry_check_in',
   'foundry_memory',
   'foundry_device',
   // A Feedback thread's inbox: reads, and archive or reopen (journalled, reversible).

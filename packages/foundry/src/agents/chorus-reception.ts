@@ -25,6 +25,10 @@ A Warden's chime ("The <domain> Warden chimed in: …") is a pointer from a narr
 - **A wrong or irrelevant chime:** set it aside with one line ("considered X: not applicable because …"). Never let a chime derail the task.
 - **Silence** is not evidence that nothing exists. When unsure, search.`;
 
+export const CHORUS_CHECK_IN_NOTE = `
+
+Before planning, read the project vocabulary below or follow the vocabulary link in the project instructions if supplied. Use its terms to describe your intent. For work the Wardens haven't already pointed you to, ask **foundry_check_in** with a focused question about what you're trying to do and the boundary you're unsure about. Follow the specific documentation pointers it returns. Reuse guidance you already received while it still applies. When delegating, pass on relevant pointers and scope. After substantial work, especially on a subtask, check in again if a new concern surfaces or you may be drifting beyond that scope.`;
+
 export const CHORUS_RECEPTION_VERSION = `reception-${computeHash(CHORUS_RECEPTION).slice(0, 12)}`;
 
 /** The id of the standing layer that carries the reception charter on a region-chorus thread. */

@@ -961,6 +961,10 @@ export function projectChorus(project: Pick<ProjectSettingsConfig, 'path' | 'cho
   // The consumed trigger merges key by key too: the machine's `enabled`, `tools`, `paths` or `maxChars` over the repository's.
   const consumed =
     mine.consumed || theirs.consumed ? { ...theirs.consumed, ...mine.consumed } : undefined;
+  const delivery = mine.delivery ?? theirs.delivery;
+  const checkIn =
+    mine.checkIn || theirs.checkIn ? { ...theirs.checkIn, ...mine.checkIn } : undefined;
+  const vocabulary = mine.vocabulary ?? theirs.vocabulary;
   const reception = mine.reception ?? theirs.reception;
   const from = settingLayer;
   // A role's stages are one unit: the machine's list replaces the repository's whole.
@@ -972,6 +976,9 @@ export function projectChorus(project: Pick<ProjectSettingsConfig, 'path' | 'cho
       ...(enabled !== undefined ? { enabled } : {}),
       ...directories,
       ...(consumed ? { consumed } : {}),
+      ...(delivery ? { delivery } : {}),
+      ...(checkIn ? { checkIn } : {}),
+      ...(vocabulary !== undefined ? { vocabulary } : {}),
       ...(reception !== undefined ? { reception } : {}),
       ...(wardens || debugReason !== undefined
         ? {
@@ -1201,7 +1208,14 @@ function buildProjectView(
   // The view's project entry carries the effective chorus, normalized. The setting is valid and, on a
   // raw config, resolves to the same chorus (an off chorus names no layers; the layers read stay on
   // `view.chorus`). A view config itself is not re-resolvable: it carries the generated agents.
-  const consumed = setting.chorus.consumed ? { consumed: setting.chorus.consumed } : {};
+  // These also apply to Wardens registered in code, even without a generated roster.
+  const { consumed, delivery, checkIn, vocabulary } = setting.chorus;
+  const triggers = {
+    ...(consumed ? { consumed } : {}),
+    ...(delivery ? { delivery } : {}),
+    ...(checkIn ? { checkIn } : {}),
+    ...(vocabulary !== undefined ? { vocabulary } : {}),
+  };
   // The reception charter goes with a running chorus, unless turned off.
   const receptionOn = chorus.on && setting.chorus.reception !== false;
   const remote = chorus.on ? devHost(config, projectId)?.url : undefined;
@@ -1214,12 +1228,12 @@ function buildProjectView(
     ? {
         enabled: true,
         layers: configuredLayers.map((l) => ({ label: l.label, regions: l.regionsDir })),
-        ...consumed,
+        ...triggers,
         ...(setting.chorus.reception !== undefined ? { reception: setting.chorus.reception } : {}),
         ...(setting.chorus.wardens ? { wardens: setting.chorus.wardens } : {}),
         ...(setting.chorus.heralds ? { heralds: setting.chorus.heralds } : {}),
       }
-    : { enabled: false, ...consumed };
+    : { enabled: false, ...triggers };
   const agents = new Map<string, ResolvedAgentDefinition>(
     Object.entries(config.agents).map(([id, agent]) => [id, globalAgent(id, agent)]),
   );

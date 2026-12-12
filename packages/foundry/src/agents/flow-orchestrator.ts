@@ -57,6 +57,7 @@ import {
   type Signal,
   type SignalBus,
 } from '@inixiative/foundry-core';
+import { chorusOperationTimeoutMs } from '@inixiative/signet';
 import {
   type ClassifiedSummary,
   classifiedSummary,
@@ -65,7 +66,7 @@ import {
 } from '../classify';
 import type { ChorusRemote } from '../providers/chorus-client';
 import { DECISION_DEADLINE_MS, QUOTA_PAUSED_REFUSAL } from '../providers/decision-budget';
-import { chorusMoment } from './chorus-moment';
+import { type CheckInEvidence, chorusMoment } from './chorus-moment';
 import type { Librarian } from './librarian';
 import {
   type AdviceRequestEvidence,
@@ -79,6 +80,7 @@ import {
   type GuardFinding,
   type GuardResult,
   type PhaseRequestEvidence,
+  renderTurnActivity,
   type TurnActivity,
   type Warden,
 } from './warden';
@@ -721,8 +723,9 @@ export class FlowOrchestrator {
   }
 
   /** The shared deadline of one fan-out to the chorus, from `start`. */
-  private _clock(start: number): PlanClock {
-    const planTimeoutMs = this._planTimeoutMs;
+  private _clock(start: number, cap?: number): PlanClock {
+    const planTimeoutMs =
+      cap === undefined ? this._planTimeoutMs : Math.min(cap, this._planTimeoutMs ?? cap);
     const deadlineAt = planTimeoutMs !== undefined ? start + planTimeoutMs : undefined;
     return {
       deadlineAt,
@@ -791,15 +794,20 @@ export class FlowOrchestrator {
     return report;
   }
 
-  /** One fan-out to the chorus at a moment between turns, through the advice protocol. */
+  checkIn(moment: string, evidence: CheckInEvidence): Promise<BriefReport> {
+    return this._between('check-in', moment, undefined, evidence);
+  }
+
+  /** Share the same fan-out for all advice, including an in-flight check-in. */
   private async _between(
     trigger: AdviceTrigger,
     message: string,
     only?: ReadonlySet<string>,
+    checkIn?: CheckInEvidence,
   ): Promise<BriefReport> {
     const start = Date.now();
     const threadState = this._librarian.layer.content;
-    const input: PlanInput = {
+    let input: PlanInput = {
       message,
       hash: computeHash(message),
       threadState,
@@ -807,9 +815,17 @@ export class FlowOrchestrator {
       capturedAt: start,
     };
     const participants = this._participants().filter((p) => !only || only.has(p.warden.domain));
-    const clock = this._clock(start);
+    const clock = this._clock(start, checkIn && chorusOperationTimeoutMs['chorus.checkIn']);
     const outstanding: OutstandingCall[] = [];
-    const ask = this._remoteAdvice(trigger, input, participants);
+    const ask = this._remoteAdvice(trigger, input, participants, undefined, checkIn);
+    if (checkIn && !ask) {
+      const body = [
+        ...checkIn.earlier.messages,
+        renderTurnActivity(checkIn.activity),
+        `## Current work (check-in)\n${message}`,
+      ].join('\n\n');
+      input = { ...input, message: body, hash: computeHash(body) };
+    }
     const { contributions, asks } = contributionsWithoutAsks(
       await runBounded(participants, this._maxAdviseParallel, (p) =>
         this._assess(p, input, clock, outstanding, trigger, undefined, false, ask),
@@ -829,7 +845,7 @@ export class FlowOrchestrator {
 
   /**
    * Notes for the next turn: appended to the end of the next user message as after-message blocks
-   * (the "chimed in" delivery), since nothing reaches a running turn.
+   * (the "chimed in" delivery) when the caller chose to defer them.
    */
   queueNotes(blocks: readonly PromptBlock[]): void {
     this._pendingNotes.push(...blocks);
@@ -846,11 +862,13 @@ export class FlowOrchestrator {
     input: PlanInput,
     participants: readonly Participant[],
     missed?: ReadonlyMap<string, EarlierMessages | undefined>,
+    checkIn?: CheckInEvidence,
   ): AskAdvice | undefined {
     const remote = this._chorus?.();
     if (!remote) return undefined;
     return chorusMoment.advice(remote, {
       trigger,
+      checkIn,
       message: input.message,
       threadState: input.threadState,
       members: participants.map((p) => {
@@ -1215,7 +1233,12 @@ export class FlowOrchestrator {
       pending,
       revisions,
       // Notes that arrived since the last turn (handoff briefs) ride with this one.
-      decoration: composeDecoration(plan, deliveredByDomain, this._pendingNotes.splice(0)),
+      decoration: composeDecoration(
+        plan,
+        deliveredByDomain,
+        this._pendingNotes.splice(0),
+        this._librarian,
+      ),
       warmShortfalls,
     };
   }
@@ -1580,7 +1603,8 @@ async function runBounded<T, R>(
 function composeDecoration(
   plan: InjectionPlan,
   deliveredByDomain: Map<string, string>,
-  notes: readonly PromptBlock[] = [],
+  notes: readonly PromptBlock[],
+  librarian: Librarian,
 ): MessageDecoration {
   const blocks: PromptBlock[] = [];
 
@@ -1620,7 +1644,10 @@ function composeDecoration(
     });
   }
   // Notes from between turns (a Warden's brief at a handoff) land after the fresh advice.
-  blocks.push(...notes);
+  // A deferred check-in may already have landed via an explicit pull or the new message.
+  const deferred = notes.filter((n) => n.id?.startsWith('check-in_'));
+  blocks.push(...notes.filter((n) => !n.id?.startsWith('check-in_')));
+  if (deferred.length) blocks.push(...librarian.newChimes(deferred, blocks));
 
   return deepFreeze({
     input: {
@@ -1726,7 +1753,11 @@ export function handBackText(moment: HandBackMoment): string {
  * The notes a moment between turns becomes on the next turn: the "chimed in" delivery, one per Warden
  * that spoke, under a heading that names the moment (`on the handoff to …`, `on the work item …`).
  */
-function betweenTurnNotes(idPrefix: string, heading: string, report: BriefReport): PromptBlock[] {
+export function betweenTurnNotes(
+  idPrefix: string,
+  heading: string,
+  report: BriefReport,
+): PromptBlock[] {
   return report.contributions
     .filter((c) => adviceSpoke(c.outcome) && c.snippets.length)
     .map((c) => ({

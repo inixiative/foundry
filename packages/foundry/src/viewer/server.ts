@@ -1324,6 +1324,13 @@ export function createViewer(config: ViewerConfig) {
     const briefed = withChorusAtCall(
       gate,
       {
+        waitForCheckIn: (call) =>
+          call.turnId
+            ? config.threadFactory?.runtime
+                ?.get(threadId)
+                ?.checkIns(call.turnId)
+                ?.atCall(call.toolName, call.signal)
+            : undefined,
         brief: (call) => config.threadFactory?.runtime?.get(threadId)?.briefHandoff(call),
         milestone: (call) => config.threadFactory?.runtime?.get(threadId)?.adviseMilestone(call),
       },

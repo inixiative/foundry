@@ -136,6 +136,7 @@ Turning `any` off (`pointer: { any: false }` on a stage) removes the choose-one 
 |---|---|---|---|
 | `user-message` | advice | every Warden, on every user message | what does the user usually add here, in your domain, so they need not say it perfectly every time? |
 | `consumed` | advice | every Warden, when the main thread takes in a work item (`chorus.consumed`, off by default) | what in your domain will this work touch, whatever it says to build? |
+| `check-in` | advice | every Warden, on an agent question or new activity during the running turn | which existing systems or documents apply to the work in progress? |
 | `agent-action` | guard | once per turn, when the turn's tool activity ends: every Warden whose `guardTriggers` name a call of the turn, over the whole turn's writes, edits and commands in order | does what the agent did this turn go against your domain? |
 | `subagent-spawn` | brief (advice protocol) | every Warden, when the agent hands a task to a subagent | what must the subagent know, from your domain, that the task text leaves out? |
 | `milestone` | advice | every Warden, at a milestone call (open or merge a pull request, publish, mark the thread done, change a standing rule file) | what in your domain must be true before this lands? |
@@ -306,6 +307,7 @@ flowchart LR
 
     CTX -- "① PRE-MESSAGE\nsystem prompt +\nper-turn delta" --> EXEC
     EXEC -- "② MID-SESSION\nMCP tool calls\n(on-demand pull)" --> CTX
+    CTX -- "② MID-SESSION\ncheck-in steer" --> EXEC
     EXEC -- "③ POST-ACTION\nnative event stream\n(tool observations)" --> CHK
     CHK -- "④ FEEDBACK\nsignal bus → next turn\n(no push built)" --> EXEC
     CHK --> REC
@@ -320,7 +322,7 @@ flowchart LR
 | Channel | Flow roles | Direction | Mechanism | When | Latency |
 |---------|-----------|-----------|-----------|------|---------|
 | ① Pre-message | Domain advising | Foundry → Session | System prompt at session start (`--append-system-prompt-file`) plus changed layers and Warden notes with the user message (`providers/session-delivery.ts`) | Before session starts or on new message | Measure with `scripts/measure-decisions.ts`; the 2026-10-12 measurement was about 1.7 s median, warm |
-| ② Mid-session | On-demand context (execution pulls) | Session → Foundry | MCP tools | Agent discovers a gap mid-work | ~200ms per query |
+| ② Mid-session | Check-ins and on-demand context | Session ↔ Foundry | Native steer and MCP tools | New activity or an explicit question | Asynchronous by default for automatic checks |
 | ③ Post-action | Correctness checking | Session → Foundry | Tool calls observed on the native event stream; the tool gate answers permission requests before a call runs | After matching tool calls | Async capture |
 | ④ Feedback | Correctness checking → execution | Foundry → Session | Signals reconciled by the Librarian; reach the session on a later turn at best. **No MCP push is built.** | When guards flag something | Next turn |
 
@@ -465,11 +467,14 @@ flowchart LR
 
 ### MCP Tool Surface
 
-Seven tools, each scoped to the calling thread's project:
+The tools use the calling thread's project. The native bridge exposes the check-in tool only for runtimes that track admission.
 
 ```
 foundry_device()
   → this session's enrolled device and bound checkout; nothing else is disclosed
+
+foundry_check_in(moment)
+  → ask for documentation pointers about a new concern in this turn
 
 foundry_query(topic, detail?)
   → search the thread's current context layers for a topic
@@ -493,13 +498,35 @@ foundry_signal(kind, content)
     writes are journaled with call provenance
 ```
 
-### Why MCP solves mid-session injection
+### Check in during a turn
 
-The old problem: Foundry can't pause a running Artificer to inject context.
+A project can supply a short `chorus.vocabulary` in the agent briefing. Use the project's terms before planning. Follow pointers already received. Ask a focused question when new work crosses a boundary or the assignment is drifting. For example, “The inquiry list includes flat owning parties. Where is the permission rule for these records defined?”
 
-The MCP solution: Foundry doesn't need to. The Artificer asks for what it needs, when it needs it. The agent is already good at recognizing knowledge gaps ("I need to check the auth conventions") — MCP gives it a way to resolve those gaps without grepping through files and hoping.
+```mermaid
+flowchart LR
+    A["Agent asks foundry_check_in"] --> C["chorus.checkIn"]
+    B["New activity since the last check"] --> C
+    C --> W["One round with the project Wardens"]
+    W -->|Agent asked| D["Return pointers in the tool result"]
+    W -->|Automatic| L["Skip received and pending pointers"]
+    L --> S["Steer, wait at the tool gate, or defer"]
+```
 
-The MCP tools show up in the Artificer's session as available tools alongside file read/write, bash, etc. The agent uses them naturally as part of its reasoning.
+Foundry binds the question to the admitted turn. It includes the earlier ask and confirmed changes to it, current plan items and a bounded window of tool names, affected paths and selected inputs. The check-in excludes raw tool output, secret tools and the check-in call itself. Each Warden sees the same moment with its own knowledge. The normal end-of-turn guard keeps its own evidence.
+
+Set these keys under the project's `chorus` settings. A local setting overrides the corresponding setting in the Chorus working copy.
+
+| Setting | Effect |
+|---|---|
+| `delivery: "steer"` | Default. Keep working and send new pointers into the running turn. If steering is unavailable or refused, queue them for the next turn. |
+| `delivery: "next-turn"` | Queue pointers for the next ordinary turn. A check-in never creates a turn. |
+| `delivery: "wait"` | Wait at the next allowed pre-use tool call once a check is due. Workers without this gate use steering with the same fallback. |
+| `checkIn.intervalMs` | Default 120000. Check only when the turn has new activity. Zero keeps just the pull tool. |
+| `vocabulary` | Up to 4000 characters of project terms and short meanings or a reference to the project's vocabulary file. |
+
+The Librarian remembers the last 200 distinct pointer identities in the live executor context. The identity includes the Warden, target and location, preserving ranked and sibling sets. Changed wording alone does not resend the same pointer. A queued note has no receipt. An uncertain native write is held out of repeat pushes for the turn. Explicit pulls can ask again. Compaction drops receipts and a fresh session keeps only its own. A receipt establishes delivery, never whether the agent understood or followed the pointer.
+
+A delegated task uses the existing handoff brief. Pass the relevant pointers and scope to the child. A native subagent visible only through its parent's activity has no separate steer handle. New scope questions go back through the parent.
 
 ---
 
@@ -556,7 +583,7 @@ There's no separate "guard" agent type. The same Wardens that advise pre-message
 
 | | Advise mode (pre-message) | Guard mode (post-action) |
 |---|---|---|
-| **Runs when** | At each trigger point: every user message, a subagent handoff, a consumed work item, a milestone, a hand-back | Once when the turn's tool activity ends, if it made a call the Warden's `guardTriggers` name |
+| **Runs when** | At each trigger point: every user message, a subagent handoff, a consumed work item, a mid-turn check-in, a milestone, a hand-back | Once when the turn's tool activity ends, if it made a call the Warden's `guardTriggers` name |
 | **Input** | User message + warm cache | Tool call observation + warm cache |
 | **Output** | Context to inject | Finding (or all-clear) |
 | **Urgency** | Bounded by a deadline: a Warden that times out is skipped and the turn proceeds | Non-blocking (async) |
@@ -743,7 +770,7 @@ Every branching point in the system, who decides, and how. Every Warden is a pro
 - **Native sessions** — the Artificer is a persistent native Claude Code or Codex session run through `@inixiative/agent-session` (`providers/session-adapter.ts`). Standing context goes in the system prompt, changes as per-turn deltas ([Delivery](#delivery-what-a-native-session-receives-each-turn)).
 - **Turn service** — per-thread queue, `queued` turn status, stop (`turns/turn-service.ts`).
 - **Tool gate** — structural `toolRules` decide each tool request through core's `permissionLevel` (`turns/tool-gate.ts`); asks go to the ActionQueue; Claude permission prompts and Codex approvals both route to it.
-- **MCP server** — the seven retrieval tools (`foundry_device`, `foundry_query`, `foundry_conventions`, `foundry_memory`, `foundry_access`, `foundry_threads`, `foundry_signal`, the last refused on the native grant), the thread's own record (`set_plan` — outcomes may name a `group`, and the person may tick them in the Plan tab with no milestone — `get_plan`, `clear_plan`, `set_loop`, `loop_round`, `stop_loop`, `rename_thread`, `set_status`, `set_artifact`), its schedules (`set_schedule`, `remove_schedule`, `list_schedules`, [scheduler.md](scheduler.md)), `fork_thread`, the secret scratch pad and the keychain (`secret_scratch`, `secret_pipe`; `keep` moves a pad secret into the machine's keychain, used by name), plus the conversation tools when they are registered (`send_to_member` and `pass_conch` on a Kingdom-paired Foundry, `kingdom_post` with a Kingdom access source; [CONVERSATIONS.md](reference/CONVERSATIONS.md)). `packages/foundry/src/mcp/server.ts`
+- **MCP server** — the context tools (`foundry_device`, `foundry_check_in`, `foundry_query`, `foundry_conventions`, `foundry_memory`, `foundry_access`, `foundry_threads`, `foundry_signal`, the last refused on the native grant), the thread's own record (`set_plan` — outcomes may name a `group`, and the person may tick them in the Plan tab with no milestone — `get_plan`, `clear_plan`, `set_loop`, `loop_round`, `stop_loop`, `rename_thread`, `set_status`, `set_artifact`), its schedules (`set_schedule`, `remove_schedule`, `list_schedules`, [scheduler.md](scheduler.md)), `fork_thread`, the secret scratch pad and the keychain (`secret_scratch`, `secret_pipe`; `keep` moves a pad secret into the machine's keychain, used by name), plus the conversation tools when they are registered (`send_to_member` and `pass_conch` on a Kingdom-paired Foundry, `kingdom_post` with a Kingdom access source; [CONVERSATIONS.md](reference/CONVERSATIONS.md)). `packages/foundry/src/mcp/server.ts`
 - **ACP agent** — `packages/acp` (foundry-acp) lets ACP hosts drive Foundry threads ([FOUNDRY-ACP.md](reference/FOUNDRY-ACP.md)).
 - **Librarian** — sole writer to the thread-state layer. `packages/foundry/src/agents/librarian.ts`
 - **Thread-state layer** — compact materialized view, updated by the Librarian.
