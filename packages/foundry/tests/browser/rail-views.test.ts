@@ -116,12 +116,14 @@ test('the rail opens on Attention, lists only threads that need you, and âŒ¥, âŒ
 
     await page.goto(`http://127.0.0.1:${server.port}/#thread=main`);
     const active = page.locator('.rail-toggle-btn.is-active');
-    expect(await active.innerText()).toBe('Attention');
+    expect(await active.getAttribute('data-rail-id')).toBe('attention');
     const rows = page.locator('.active-rail .tree-node');
     await rows.filter({ hasText: 'Checkout errors since 2:02' }).waitFor();
     expect(await rows.filter({ hasText: 'Rewrite the setup guide' }).count()).toBe(0);
     expect(await rows.filter({ hasText: 'Tidy the changelog' }).count()).toBe(0);
     expect(new URL(page.url()).hash).not.toContain('rail=');
+    expect(await page.locator('.rail-new-thread').count()).toBe(1);
+    expect(await page.locator('.open-pill').count()).toBe(0);
 
     // The shortcut works while typing: focus stays in the message box.
     await page.locator('.chat-input').focus();
@@ -130,6 +132,7 @@ test('the rail opens on Attention, lists only threads that need you, and âŒ¥, âŒ
     await rows.filter({ hasText: 'Rewrite the setup guide' }).waitFor();
     await rows.filter({ hasText: 'Tidy the changelog' }).waitFor();
     await page.waitForFunction(() => location.hash.includes('rail=open'));
+    expect(await page.locator('.rail-attention .rail-attn-needs').innerText()).toBe('1');
     await page.keyboard.press('Alt+Period');
     await active.filter({ hasText: 'Projects' }).waitFor();
     // Projects and the selected scope's threads sit side by side, not stacked (Aron, 11-14).
@@ -144,14 +147,22 @@ test('the rail opens on Attention, lists only threads that need you, and âŒ¥, âŒ
     ];
     expect(threads.top).toBe(list.top);
     expect(threads.left).toBeGreaterThanOrEqual(list.right - 1);
-    // The tabs sit in two rows: Attention Â· Open Â· Projects, then Status. Scheduled is a workspace view.
+    // The heading is the only visible choice until the menu opens.
+    const choices = page.locator('.rail-toggle-btn:not(.is-active)');
+    expect(await choices.count()).toBe(0);
+    await active.click();
+    await choices.first().waitFor();
+    expect(await active.getAttribute('aria-expanded')).toBe('true');
     expect(
-      await page
-        .locator('.rail-toggle-row')
-        .evaluateAll((rows: Element[]) =>
-          rows.map((r) => (r as HTMLElement).innerText.split(/\s+/)),
-        ),
-    ).toEqual([['Attention', 'Open', 'Projects'], ['Status']]);
+      await choices.evaluateAll((buttons: Element[]) =>
+        buttons.map((button) => button.getAttribute('data-rail-id')),
+      ),
+    ).toEqual(['attention', 'open', 'projects', 'status']);
+    await page.keyboard.press('Escape');
+    await choices.first().waitFor({ state: 'detached' });
+    expect(await active.getAttribute('aria-expanded')).toBe('false');
+    expect(await active.getAttribute('data-rail-id')).toBe('projects');
+    await page.locator('.chat-input').focus();
     // Status is this machine's resources, a view of its own: no thread rows, nothing else under it.
     await page.keyboard.press('Alt+Period');
     await active.filter({ hasText: 'Status' }).waitFor();

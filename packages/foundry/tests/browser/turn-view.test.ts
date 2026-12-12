@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { m0Scenario } from '../helpers/m0-warden-loop';
 import { releaseAll } from '../helpers/release-all';
 
-// "full trace" opens one turn as a timeline in the centre: Foundry's steps before the agent (with
+// Inspect opens one turn as a timeline beside the thread: Foundry's steps before the agent (with
 // each domain's answer), the agent's work, Foundry after. Filters narrow it, ↑↓ step, Raw shows a
 // step's record, Esc goes back to the thread. Real factory/runtime over the M0 domain loop.
 const { chromium } = createRequire(import.meta.url)(
@@ -41,9 +41,24 @@ test('full trace opens the turn view: grouped steps, filters, arrow keys, Raw, E
     const panelWidth = () =>
       page.locator('.panel-right').evaluate((el: Element) => el.getBoundingClientRect().width);
     const before = await panelWidth();
+    // Context shows only additions recorded against replies. Inspect opens that same turn.
+    const additions = page.locator('.rp-frame .injected-context details[open]');
+    await additions.waitFor();
+    expect(await additions.locator('summary').getAttribute('title')).toBe('t1');
+    expect(await additions.innerText()).toContain('architecture');
+    expect(await additions.innerText()).toContain('testing');
+    expect(await additions.locator('.injection-layer').count()).toBeGreaterThan(0);
+    expect(await page.locator('.rp-reference').getAttribute('open')).toBeNull();
+    const timeline = page.waitForResponse('**/api/threads/a/turns/t1/timeline');
+    await additions.getByRole('button', { name: 'Inspect turn' }).click();
+    expect((await timeline).ok()).toBe(true);
+    const view = page.locator('.panel-right .turn-view');
+    await view.locator('.tv-group').first().waitFor();
+    await view.getByRole('button', { name: '✕ Close' }).click();
+    await additions.waitFor();
+
     // Every message has Inspect; it opens the turn view in the right panel, the thread stays.
     await page.locator('.inspect-link').first().click();
-    const view = page.locator('.panel-right .turn-view');
     await view.waitFor();
     expect(await page.locator('.panel-center textarea.chat-input').count()).toBe(1);
     await page.waitForFunction(() => location.hash.includes('rsize=wide'));

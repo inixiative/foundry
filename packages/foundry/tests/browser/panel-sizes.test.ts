@@ -13,16 +13,17 @@ import {
 } from '@inixiative/foundry-core';
 import { ProjectRegistry } from '../../src/agents/project';
 import { startViewer } from '../../src/viewer/server';
+import { until } from '../helpers/live-watch-fixture';
 import { type ReleaseStep, releaseAll } from '../helpers/release-all';
 
 // Panel sizes step: [ { for the left (hidden · strip · normal · wide), ] } for the right (hidden ·
 // icons · normal · wide). A hidden side keeps a 0-width column with a restore tab; a strip
-// shows only "larger"; a control disappears at its side's limit.
+// keeps restore and any compact panel shortcuts. A separate collapse control folds an open side.
 const { chromium } = createRequire(import.meta.url)(
   process.env.FOUNDRY_QA_PLAYWRIGHT ?? 'playwright',
 );
 
-test('panel sizes step with [ { ] }; hidden keeps its column at 0 with a restore tab; controls hide at the limit', async () => {
+test('mirrored chevrons resize both panels, collapse keeps the strip, and keyboard steps reach hidden and restore', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-sizes-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -48,8 +49,15 @@ test('panel sizes step with [ { ] }; hidden keeps its column at 0 with a restore
     page.setDefaultTimeout(15_000);
     const errors: string[] = [];
     page.on('pageerror', (e: Error) => errors.push(e.message));
-    const columns = () =>
-      page.locator('.panels').evaluate((el: Element) => getComputedStyle(el).gridTemplateColumns);
+    const columns = (): Promise<string[]> =>
+      page
+        .locator('.panels')
+        .evaluate((el: Element) => getComputedStyle(el).gridTemplateColumns.split(' '));
+    const waitForWidth = (side: 'left' | 'right', px: number) =>
+      until(
+        async () => (await columns()).at(side === 'left' ? 0 : -1) === `${px}px`,
+        `${side} panel reaches ${px}px`,
+      );
 
     await page.goto(`${origin}/#thread=main&detail=1`);
     await page.locator('textarea.chat-input').waitFor();
@@ -57,101 +65,92 @@ test('panel sizes step with [ { ] }; hidden keeps its column at 0 with a restore
     await page.locator('.running.is-folded').waitFor();
     await page.locator('body').click({ position: { x: 800, y: 5 } });
 
-    // Each control points where it moves the panel's inner edge: larger toward the centre (left list
-    // right, right panel left), smaller toward the screen edge; and sits on the side it points to.
-    const toward = (name: string) =>
-      page.getByRole('button', { name }).locator('svg').getAttribute('data-toward');
-    expect(await toward('Make the left list larger')).toBe('right');
-    expect(await toward('Make the left list smaller')).toBe('left');
-    expect(await toward('Make the right panel larger')).toBe('left');
-    expect(await toward('Make the right panel smaller')).toBe('right');
-    const order = (side: string) =>
-      page
-        .locator(`.size-controls--${side} .size-btn`)
-        .evaluateAll((els: Element[]) =>
-          els.map((el) => (el.classList.contains('size-btn--larger') ? 'larger' : 'smaller')),
-        );
-    expect(await order('left')).toEqual(['smaller', 'larger']);
-    expect(await order('right')).toEqual(['smaller', 'larger']);
-    // Both panels stack the pair the same way, narrow above widen, in one button's width, from the
-    // same height.
-    const tops: number[] = [];
-    for (const head of ['.rail-head-row', '.rp-head-row']) {
-      const boxes = await page
-        .locator(`${head} .size-btn`)
-        .evaluateAll((els: Element[]) => els.map((el) => el.getBoundingClientRect().toJSON()));
-      expect(boxes).toHaveLength(2);
-      expect(boxes[1].top).toBeGreaterThanOrEqual(boxes[0].bottom);
-      expect(boxes[1].left).toBe(boxes[0].left);
-      tops.push(boxes[0].top);
+    // One plain chevron per panel. It points in the direction its inner edge moves.
+    const control = (name: string) => page.getByRole('button', { name, exact: true });
+    const toward = (name: string) => control(name).locator('svg').getAttribute('data-toward');
+    for (const side of ['left', 'right']) {
+      const controls = page.locator(`.size-controls--${side}`);
+      expect(await controls.locator('.size-btn').count()).toBe(1);
+      expect(await controls.locator('.size-btn svg > *').count()).toBe(1);
+      expect(await controls.locator('.size-collapse').count()).toBe(1);
     }
-    expect(tops[0]).toBe(tops[1]);
-    // And resizes that way.
-    const right = async () => Number.parseFloat((await columns()).split(' ').at(-1)!);
-    const before = await right();
-    await page.getByRole('button', { name: 'Make the right panel larger' }).first().click();
-    await page.waitForFunction(
-      (w: number) =>
-        Number.parseFloat(
-          getComputedStyle(document.querySelector('.panels')!)
-            .gridTemplateColumns.split(' ')
-            .at(-1)!,
-        ) > w,
-      before,
-    );
-    await page.getByRole('button', { name: 'Make the right panel smaller' }).first().click();
-    await page.waitForFunction(
-      (w: number) =>
-        Number.parseFloat(
-          getComputedStyle(document.querySelector('.panels')!)
-            .gridTemplateColumns.split(' ')
-            .at(-1)!,
-        ) === w,
-      before,
-    );
+    await waitForWidth('left', 288);
+    await waitForWidth('right', 400);
+    expect(await toward('Widen the left list')).toBe('right');
+    expect(await toward('Widen the right panel')).toBe('left');
+    await control('Widen the left list').click();
+    await page.waitForFunction(() => location.hash.includes('lsize=wide'));
+    await waitForWidth('left', 448);
+    expect(await toward('Narrow the left list')).toBe('left');
+    await control('Narrow the left list').click();
+    await page.waitForFunction(() => !location.hash.includes('lsize=wide'));
+
+    await waitForWidth('left', 288);
+    await control('Widen the right panel').click();
+    await waitForWidth('right', 528);
+    expect(await toward('Narrow the right panel')).toBe('right');
+    await control('Narrow the right panel').click();
+    await waitForWidth('right', 400);
 
     // Left: normal → strip → hidden; the column stays, at 0, and the centre doesn't move left of it.
     await page.keyboard.press('Alt+BracketLeft');
-    await page.waitForFunction(() =>
-      getComputedStyle(document.querySelector('.panels')!).gridTemplateColumns.startsWith('32px'),
-    );
-    // A strip shows only "larger".
-    expect(await page.getByRole('button', { name: 'Make the left list smaller' }).count()).toBe(0);
-    expect(await page.getByRole('button', { name: 'Make the left list larger' }).count()).toBe(1);
+    await waitForWidth('left', 32);
+    expect(await control('Collapse the left list').count()).toBe(0);
+    expect(await toward('Show the left list')).toBe('right');
     await page.keyboard.press('Alt+BracketLeft');
-    await page.waitForFunction(() =>
-      getComputedStyle(document.querySelector('.panels')!).gridTemplateColumns.startsWith('0px'),
-    );
-    expect((await columns()).split(' ')).toHaveLength(3);
+    await waitForWidth('left', 0);
+    expect(await columns()).toHaveLength(3);
     const tab = page.getByRole('button', { name: 'Show the left list' });
     await tab.click();
-    await page.waitForFunction(() =>
-      getComputedStyle(document.querySelector('.panels')!).gridTemplateColumns.startsWith('32px'),
-    );
+    await waitForWidth('left', 32);
 
     // Up to wide: no "larger" left at the limit. Each open step is a share of the window: at 1600
     // the wide left list is 28% (448 px).
     await page.keyboard.press('Alt+Shift+BracketLeft');
     await page.keyboard.press('Alt+Shift+BracketLeft');
-    await page.waitForFunction(() =>
-      getComputedStyle(document.querySelector('.panels')!).gridTemplateColumns.startsWith('448px'),
-    );
-    expect(await page.getByRole('button', { name: 'Make the left list larger' }).count()).toBe(0);
+    await waitForWidth('left', 448);
+    expect(await control('Widen the left list').count()).toBe(0);
+    await control('Collapse the left list').click();
+    await waitForWidth('left', 32);
+    await control('Show the left list').click();
+    await control('Widen the left list').waitFor();
 
     // Right: hidden gets its own restore tab on the right edge.
+    await control('Collapse the right panel').click();
+    expect(await toward('Show the right panel')).toBe('left');
     await page.keyboard.press('Alt+BracketRight');
-    await page.keyboard.press('Alt+BracketRight');
-    await page.waitForFunction(() =>
-      getComputedStyle(document.querySelector('.panels')!).gridTemplateColumns.endsWith(' 0px'),
-    );
+    await waitForWidth('right', 0);
     await page.getByRole('button', { name: 'Show the right panel' }).click();
-    await page.waitForFunction(() =>
-      getComputedStyle(document.querySelector('.panels')!).gridTemplateColumns.endsWith(' 44px'),
-    );
-    // The icons strip shows each tab's icon (its label stays for screen readers).
+    await waitForWidth('right', 44);
+    // The icon strip keeps the frequent panels in sight. All panels still lists every tab.
     const stripTabs = page.locator('.rp-strip-tab');
-    expect(await stripTabs.count()).toBe(10);
-    expect(await stripTabs.locator('svg.tab-icon').count()).toBe(10);
+    expect(await stripTabs.count()).toBe(3);
+    expect(await stripTabs.locator('svg.tab-icon').count()).toBe(3);
+    await page.locator('.rp-all').click();
+    const work = page.locator('.rp-option[data-rtab-id="work"]');
+    await work.waitFor();
+    expect(await page.locator('.rp-option').count()).toBe(10);
+    await work.click();
+    await page.locator('.right-panel .work').waitFor();
+    await work.waitFor({ state: 'hidden' });
+
+    // The unpinned active tab is reachable. Pinning keeps it after leaving and reloading.
+    const workTab = page.locator('.rp-tab[data-rtab-id="work"]');
+    expect(await workTab.getAttribute('aria-pressed')).toBe('true');
+    await page.locator('.rp-tab[data-rtab-id="context"]').click();
+    await workTab.waitFor({ state: 'detached' });
+    await page.locator('.rp-all').click();
+    await control('Pin Work').click();
+    await control('Unpin Work').waitFor();
+    await page.keyboard.press('Escape');
+    await workTab.waitFor();
+    await page.reload();
+    await page.locator('.right-panel .rp-reference').waitFor();
+    expect(await workTab.getAttribute('aria-pressed')).toBe('false');
+    await page.locator('.rp-all').click();
+    await control('Unpin Work').click();
+    await page.keyboard.press('Escape');
+    await workTab.waitFor({ state: 'detached' });
     expect(errors).toEqual([]);
   } finally {
     await releaseAll(cleanup);

@@ -112,9 +112,15 @@ test('the composer shows only the open thread’s prompts; approving resolves th
       .locator('.tree-node', { hasText: 'Retry limit for refunds' })
       .locator('.prompt-badge');
     expect(await badge.innerText()).toBe('2');
-    await page.getByRole('tab', { name: 'Plan' }).click();
+    const plan = page.locator('.rp-tab[data-rtab-id="plan"]');
+    expect(await plan.locator('.rp-tab-count').innerText()).toBe('2');
+    await page.getByRole('button', { name: 'Collapse the right panel' }).click();
+    const stripCount = page.locator('.rp-strip-tab[data-rtab-id="plan"] .rp-tab-count');
+    await stripCount.waitFor();
+    expect(await stripCount.innerText()).toBe('2');
+    await page.locator('.rp-strip-tab[data-rtab-id="plan"]').click();
     expect(await page.locator('.plan-needs li').count()).toBe(2);
-    await page.getByRole('tab', { name: 'Thread' }).click();
+    await page.locator('.panel-center textarea.chat-input').waitFor();
     await cards.first().waitFor();
 
     await cards.first().getByRole('button', { name: 'Approve' }).click();
@@ -127,6 +133,7 @@ test('the composer shows only the open thread’s prompts; approving resolves th
     expect((await second).action).toBe('approve');
     await until(async () => (await cards.count()) === 0, 'the open thread has no prompt left');
     expect(queue.pendingCount('shop-1')).toBe(1);
+    await plan.locator('.rp-tab-count').waitFor({ state: 'detached' });
 
     // The other thread's prompt is still there when that thread is opened.
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);

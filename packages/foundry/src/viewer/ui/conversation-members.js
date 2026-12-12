@@ -19,6 +19,7 @@ import { SettingRow } from './setting-row.js';
 import { settingsConfig } from './settings.js';
 import {
   activeThreadId,
+  isTabActive,
   kingdomStatus,
   prompts,
   resolvePrompt,
@@ -38,6 +39,14 @@ const ACT_LABELS = {
 
 /** Whether a member holds a conversation permission (signet `conversationPermissionSchema`). */
 export const holds = (member, permission) => !!member.permissions?.includes(permission);
+
+/** The shared log starts when sharing begins. Host-agent replies stay private. */
+export function memberReads(member) {
+  if (!member.permissions?.length) return 'Read access unknown';
+  if (!holds(member, 'member.log')) return 'Own posts, direct sends and asides';
+  if (member.ownerClient || member.member.kind === 'local') return 'Thread messages';
+  return 'Shared messages since sharing began';
+}
 
 /** The act level its permissions give (signet `conversationActLevel`). */
 export const actLevel = (member) =>
@@ -148,7 +157,7 @@ function MemberRow({ member, threadId, conch }) {
     ${member.standing ? html`<span class="context-bar-chip" data-term="standing" title=${STANDING_TITLE}>standing grant</span>` : null}
     ${
       member.listed
-        ? html`<span class="context-bar-chip" title="What it reads">${holds(member, 'member.log') ? 'reads the thread' : 'reads its own'}</span>
+        ? html`<span class="context-bar-chip" title="What it reads">${memberReads(member)}</span>
           <span class="context-bar-chip" title="How its posts arrive">${holds(member, 'member.wake') ? 'posts wake the agent' : 'posts as notes'}</span>`
         : null
     }
@@ -249,15 +258,20 @@ function readView(threadId, lineKey) {
  */
 export function useConversationView(threadId, line) {
   const [read, setRead] = useState(null);
-  const lineKey = JSON.stringify(line);
+  // Switching participants can leave the member count unchanged. Recheck on inspection and return.
+  const lineKey = JSON.stringify([line, isTabActive('participants')]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when the thread's line changes.
   useEffect(() => {
     if (!threadId || !line) return;
     let live = true;
-    readView(threadId, lineKey).then((view) => {
-      if (live) setRead({ threadId, view });
-    });
+    const refresh = () =>
+      readView(threadId, lineKey).then((view) => {
+        if (live) setRead({ threadId, view });
+      });
+    refresh();
+    window.addEventListener('focus', refresh);
     return () => {
+      window.removeEventListener('focus', refresh);
       live = false;
     };
   }, [threadId, lineKey]);

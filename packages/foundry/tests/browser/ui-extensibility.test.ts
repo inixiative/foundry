@@ -221,6 +221,7 @@ test('custom themes, safe-ui mode, composable extension slots/tabs/views, and cr
 
     // 2. Context tab: Coming Soon is hidden via rightPanel.showComingSoon=false,
     // before/after sections are positioned cleanly, and broken-render section renders isolated fallback.
+    await page.locator('.rp-reference > summary').click();
     await page.locator('.demo-ctx-after-github').waitFor();
     await page.locator('.demo-ctx-before-runs').waitFor();
     expect(await page.locator('.right-panel .coming-soon').count()).toBe(0);
@@ -237,7 +238,9 @@ test('custom themes, safe-ui mode, composable extension slots/tabs/views, and cr
     expect(await ctxFallback.innerText()).toContain('section render exploded intentionally');
 
     // 3. Extension Right Panel tab: clickable, bookmarkable via #rtab=demo:metrics across reload.
-    await page.locator('.rp-tab[data-rtab-id="demo:metrics"]').click();
+    await page.locator('.rp-all').click();
+    await page.locator('.rp-option[data-rtab-id="demo:metrics"]').click();
+    await page.locator('.rp-tab.is-active[data-rtab-id="demo:metrics"]').waitFor();
     await page.locator('.demo-rtab-body', { hasText: 'Metrics for shop-1' }).waitFor();
     await page.waitForFunction(() => location.hash.includes('rtab=demo%3Ametrics'));
     await page.reload();
@@ -245,7 +248,8 @@ test('custom themes, safe-ui mode, composable extension slots/tabs/views, and cr
 
     // 4. Broken Right Panel tab: icon() and badge() threw safely without crashing tab bar (fallback SVG icon renders),
     // render() shows isolated fallback, and Retry recovers once the failure condition clears.
-    const crashyTabBtn = page.locator('.rp-tab[data-rtab-id="broken-render:crashy"]');
+    await page.locator('.rp-all').click();
+    const crashyTabBtn = page.locator('.rp-option[data-rtab-id="broken-render:crashy"]');
     await crashyTabBtn.locator('svg.tab-icon').waitFor();
     await crashyTabBtn.click();
     const tabFallback = page.locator(
@@ -261,6 +265,7 @@ test('custom themes, safe-ui mode, composable extension slots/tabs/views, and cr
     await page.locator('.crashy-recovered', { hasText: 'Crashy tab recovered' }).waitFor();
 
     // 5. Extension Left Rail tab: clickable + bookmarkable via #rail=demo:notes across reload.
+    await page.locator('.rail-toggle-btn.is-active').click();
     await page.locator('.rail-toggle-btn[data-rail-id="demo:notes"]').click();
     await page.locator('.demo-rail-body', { hasText: 'Left rail notes pane' }).waitFor();
     await page.waitForFunction(() => location.hash.includes('rail=demo%3Anotes'));
@@ -302,7 +307,10 @@ test('custom themes, safe-ui mode, composable extension slots/tabs/views, and cr
     expect(safeVar).toBe('');
     expect(await page.locator('.demo-header-pill').count()).toBe(0);
     expect(await page.locator('.demo-composer-btn').count()).toBe(0);
-    expect(await page.locator('.rp-tab[data-rtab-id="demo:metrics"]').count()).toBe(0);
+    await page.locator('.rp-all').click();
+    await page.locator('.rp-option[data-rtab-id="work"]').waitFor();
+    expect(await page.locator('[data-rtab-id="demo:metrics"]').count()).toBe(0);
+    await page.keyboard.press('Escape');
 
     // Navigate to Settings (project scope -> Foundry scope -> Appearance) and back to Workspace: ?safe-ui=1 persists!
     await page.getByRole('link', { name: 'Settings' }).click();

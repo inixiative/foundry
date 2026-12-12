@@ -148,7 +148,8 @@ test('Context shows what the thread touches by Atlas concept; Heralds shows thre
 
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);
     await page.locator('.context-bar-title', { hasText: 'Cap checkout retries' }).waitFor();
-    await page.locator('.rp-tab', { hasText: 'Context' }).click();
+    await page.locator('.rp-tab[data-rtab-id="context"]').click();
+    await page.locator('.rp-reference > summary').click();
     const touches = page.locator('.rp-section', { hasText: 'Atlas · what this touches' });
     await touches.locator('.atlas-list li').first().waitFor();
     expect(await touches.locator('.atlas-list li').allInnerTexts()).toEqual([
@@ -160,7 +161,8 @@ test('Context shows what the thread touches by Atlas concept; Heralds shows thre
     expect(await checkout.locator('i').innerText()).toBe('2 files');
     expect(await checkout.locator('.atlas-doc').innerText()).toBe('† docs/CHECKOUT.md');
 
-    await page.locator('.rp-tab', { hasText: 'Heralds' }).click();
+    await page.locator('.rp-all').click();
+    await page.locator('.rp-option[data-rtab-id="heralds"]').click();
     const shared = page.locator('.rp-section', { hasText: 'Shared Atlas concepts' });
     await shared.locator('.atlas-list li').first().waitFor();
     expect(await shared.locator('.atlas-list li').allInnerTexts()).toEqual([
@@ -170,7 +172,8 @@ test('Context shows what the thread touches by Atlas concept; Heralds shows thre
     await page.locator('.context-bar-title', { hasText: 'Cart totals drift' }).waitFor();
 
     // Work: the diff viewer is announced, not built.
-    await page.locator('.rp-tab', { hasText: 'Work' }).click();
+    await page.locator('.rp-all').click();
+    await page.locator('.rp-option[data-rtab-id="work"]').click();
     await page
       .locator('.work .rp-section-title', { hasText: 'Diff viewer' })
       .locator('.coming-soon')
@@ -179,7 +182,8 @@ test('Context shows what the thread touches by Atlas concept; Heralds shows thre
     // A project with no Atlas: the set-up call, marked not built.
     await page.goto(`http://127.0.0.1:${server.port}/#thread=plain-1`);
     await page.locator('.context-bar-title', { hasText: 'No atlas here' }).waitFor();
-    await page.locator('.rp-tab', { hasText: 'Context' }).click();
+    await page.locator('.rp-tab[data-rtab-id="context"]').click();
+    await page.locator('.rp-reference > summary').click();
     await page.locator('.atlas-cta b', { hasText: 'plain has no Atlas yet' }).waitFor();
     const cta = page.getByRole('button', { name: 'Set up Atlas · not built' });
     await cta.waitFor();

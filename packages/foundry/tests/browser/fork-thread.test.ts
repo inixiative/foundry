@@ -105,6 +105,7 @@ test('/fork makes a top-level thread that names its source and turn', async () =
 
     // The fork opens: a new thread, top-level, naming its source and the turn it was cut at.
     await title.filter({ hasText: 'Fork of Cap checkout retries' }).waitFor();
+    await page.locator('.band-toggle').click();
     const link = page.locator('.fork-link');
     await link.filter({ hasText: 'turn 2' }).waitFor();
     expect((await link.textContent())?.replace(/\s+/g, ' ').trim()).toBe(

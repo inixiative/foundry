@@ -12,12 +12,12 @@ import { safeCall } from './error-boundary.js';
 import { moveSideTab, SAFE_UI } from './extension-loader.js';
 import { html, useEffect, useRef, useState } from './lib.js';
 import { analyticsPath, navigate, settingsPath } from './route.js';
+import { openNewThread } from './run-picker.js';
 import { MODES, ModeIcon, StatusLegend } from './status-icons.js';
 import {
   activeThreadId,
   authFetch,
   commandPaletteOpen,
-  createThread,
   executeAction,
   focusTab,
   helpOpen,
@@ -28,7 +28,7 @@ import {
   toggleGraphPanel,
   toggleScheduled,
 } from './store.js';
-import { extensionCommands, leftTabs, rightTabs } from './ui-registry.js';
+import { extensionCommands, leftTabs, rightTabs, SHOW_PANEL_EDITOR } from './ui-registry.js';
 
 const COMMANDS = [
   { id: 'pause', label: 'Pause thread', icon: '⏸', action: () => executeAction('thread:pause') },
@@ -69,7 +69,7 @@ const COMMANDS = [
     icon: '$',
     action: () => navigate(analyticsPath(scopeProjectId())),
   },
-  { id: 'graph', label: 'The turn graph', icon: '◇', action: toggleGraphPanel },
+  { id: 'graph', label: 'Graph', icon: '◇', action: toggleGraphPanel },
   {
     id: 'board',
     label: 'Open the attention board',
@@ -86,7 +86,7 @@ const COMMANDS = [
     id: 'new-thread',
     label: 'New thread in this scope',
     icon: '+',
-    action: () => createThread({}),
+    action: () => openNewThread({}),
   },
 ];
 
@@ -111,7 +111,7 @@ function useWorkerCommands(isOpen) {
     id: `new-thread-${worker.id}`,
     label: `New ${worker.label} thread in this scope`,
     icon: '+',
-    action: () => createThread({ worker: worker.id }),
+    action: () => openNewThread({ worker: worker.id }),
   }));
 }
 
@@ -131,7 +131,7 @@ export function CommandPalette() {
   if (!isOpen) return null;
 
   const placementCommands = [];
-  if (!SAFE_UI) {
+  if (SHOW_PANEL_EDITOR && !SAFE_UI) {
     const rights = rightTabs();
     const activeRight = rights.find((t) => t.id === rightTab.value) ?? rights[0];
     if (activeRight && rights.length > 1) {
@@ -230,7 +230,7 @@ export function CommandPalette() {
 
 /** What you can type in a message box, besides plain text. */
 const COMPOSER_COMMANDS = [
-  ['/btw', 'Ask your own agent privately; it never enters the thread'],
+  ['/btw', 'Draft a private question. Posting is unavailable.'],
   ['/aside', 'Say something to the people here only; no agents'],
   [
     '/feedback',
@@ -244,7 +244,7 @@ const KEY_GROUPS = [
     'Moving around',
     [
       ['⌥T · ⌥B · ⌥H · ⌥D', 'Threads · Board · Watchtower · Scheduled'],
-      ['⌥1 · ⌥G', 'Thread · the turn graph (⌘1 works too)'],
+      ['⌥1 · ⌥G', 'Thread · Graph (⌘1 works too)'],
       ['⌥2 · ⌥3 · ⌥4–⌥0', 'Right panel: Plan · Loop · Work and the rest'],
       ['⌥[ · ⌥⇧[', 'Left list smaller · larger'],
       ['⌥] · ⌥⇧]', 'Right panel smaller · larger'],

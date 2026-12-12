@@ -11,15 +11,14 @@
  */
 
 import { html, useEffect, useRef, useState } from './lib.js';
-import { composerDestination, DESTINATION_COMMAND, separateViews } from './message-box.js';
+import { composerDraft, DESTINATION_COMMAND, separateViews, updateDraft } from './message-box.js';
 import { LoopBuilder } from './message-menu.js';
+import { openNewThread } from './run-picker.js';
 import { settingsConfig } from './settings.js';
 import { snooze, snoozeUntilQuotaReset, tomorrowMorning } from './snooze.js';
 import {
   actionPaletteOpen,
   activeThreadId,
-  composerFill,
-  createThread,
   executeAction,
   forkThread,
   messages,
@@ -34,7 +33,7 @@ export function paletteActions() {
     [
       'Thread',
       [
-        { id: 'new', name: 'New thread', key: '⌥N', run: () => createThread() },
+        { id: 'new', name: 'New thread', key: '⌥N', run: () => openNewThread() },
         {
           id: 'reach',
           name: 'Reach out to a teammate…',
@@ -176,9 +175,7 @@ export function paletteActions() {
           name: 'Give feedback',
           hint: 'goes to the Forge Master',
           key: '/feedback',
-          run: () => {
-            composerFill.value = '/feedback ';
-          },
+          run: ({ route, text }) => route('thread', `/feedback ${text}`),
         },
         {
           id: 'correction',
@@ -215,7 +212,7 @@ function setBoxText(text) {
   box.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-export function ActionPalette({ onSend }) {
+export function ActionPalette({ onSend, draftKey }) {
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
   const [loopFor, setLoopFor] = useState(null);
@@ -236,16 +233,28 @@ export function ActionPalette({ onSend }) {
     if (input.current) input.current.value = carried;
     input.current?.focus();
   }, [open]);
-  const groups = filterActions(paletteActions(), query);
+  const draft = composerDraft(draftKey);
+  const separate = separateViews(settingsConfig.value);
+  const groups = filterActions(paletteActions(), query)
+    .map(([name, items]) => [
+      name,
+      items.filter(({ id }) => {
+        if (id === 'aside' || id === 'btw') return !separate && id !== draft.destination;
+        if (id === 'send' || id === 'queue' || id === 'feedback')
+          return draft.destination === 'thread';
+        return true;
+      }),
+    ])
+    .filter(([, items]) => items.length);
   const flat = groups.flatMap(([, items]) => items);
   const close = () => {
     actionPaletteOpen.value = false;
   };
   // Send this draft to /btw or an aside: the box's label switches, and focus goes back to it.
-  const route = (destination, rest = '') => {
+  const route = (destination, rest) => {
     close();
-    composerDestination.value = destination;
-    setBoxText(rest);
+    updateDraft(draftKey, { destination });
+    if (rest !== undefined) setBoxText(rest);
     document.querySelector('textarea.chat-input')?.focus();
   };
   /** A destination command ("aside hello") closes the palette and switches the box, the rest kept. */
@@ -261,6 +270,7 @@ export function ActionPalette({ onSend }) {
     const threadId = activeThreadId.peek();
     action.run({
       route,
+      text: draft.text,
       threadId,
       send: onSend,
       openLoop: () => {

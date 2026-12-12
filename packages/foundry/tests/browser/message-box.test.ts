@@ -50,6 +50,8 @@ test('one box: /btw typed at the start switches its label; the label cycles; sep
     const box = page.locator('textarea.chat-input');
     const label = page.locator('.composer-destination');
     await label.waitFor();
+    const prefix = page.locator('.composer-to');
+    expect(await prefix.innerText()).toBe('To');
     expect(await label.innerText()).toBe('Thread');
     // "/" opens the actions palette; "btw " there switches the box to /btw and returns to it.
     await box.click();
@@ -66,6 +68,19 @@ test('one box: /btw typed at the start switches its label; the label cycles; sep
     expect(await label.innerText()).toBe('Thread');
     expect(await page.locator('.chat-send-btn').isDisabled()).toBe(false);
 
+    // Addressing through Actions keeps the draft. A private draft cannot ride on a thread action.
+    await page.locator('.composer-actions-btn').click();
+    await page.locator('.action-palette-item', { hasText: 'As an /aside' }).click();
+    expect(await box.inputValue()).toBe('hello');
+    expect(await label.innerText()).toBe('/aside');
+    await page.locator('.composer-actions-btn').click();
+    expect(
+      await page
+        .locator('.action-palette-item', { hasText: /Give feedback|To the thread|Queue it/ })
+        .count(),
+    ).toBe(0);
+    await page.keyboard.press('Escape');
+
     // Separate boxes: the label goes; an open /btw view has its own box.
     const saved = await fetch(`${origin}/api/settings/messageBox`, {
       method: 'PATCH',
@@ -76,6 +91,13 @@ test('one box: /btw typed at the start switches its label; the label cycles; sep
     await page.reload();
     await box.waitFor();
     expect(await label.count()).toBe(0);
+    expect(await prefix.innerText()).toBe('To Thread');
+    expect(await box.inputValue()).toBe('');
+    await page.locator('.composer-actions-btn').click();
+    expect(
+      await page.locator('.action-palette-item', { hasText: /To \/btw|As an \/aside/ }).count(),
+    ).toBe(0);
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: '/btw' }).first().click();
     await page.locator('.side-view--btw .view-box').waitFor();
     expect(errors).toEqual([]);

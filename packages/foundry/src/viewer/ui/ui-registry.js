@@ -23,6 +23,9 @@ import { signal } from './lib.js';
 const LOCAL_ID_PATTERN = /^[a-z0-9][a-z0-9_.:-]{0,63}$/i;
 const VALID_PANEL_SIDES = new Set(['left', 'right']);
 
+/** Existing placements still apply while the editor is parked. Keep Reset layout available. */
+export const SHOW_PANEL_EDITOR = false;
+
 /** Default display flags shared by RightPanel and NavRail when rendering moved right-panel tabs. */
 export const RIGHT_PANEL_FLAG_DEFAULTS = Object.freeze({
   showComingSoon: true,

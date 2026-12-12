@@ -47,7 +47,9 @@ test('Global opens its home page from Projects; it survives a reload; a thread r
     page.on('pageerror', (e: Error) => errors.push(e.message));
 
     await page.goto(`${origin}/#rail=projects`);
+    await page.locator('textarea.chat-input').waitFor();
     await page.locator('.proj-item', { hasText: 'Global' }).first().click();
+    await page.locator('.project-home-link', { hasText: 'Global home' }).click();
     const home = page.locator('.project-home');
     await home.waitFor();
     expect(await home.locator('h2').textContent()).toBe('Global');

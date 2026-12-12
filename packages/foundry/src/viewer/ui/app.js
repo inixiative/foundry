@@ -10,7 +10,7 @@
  */
 
 import { AnalyticsPage } from './analytics.js';
-import { Attention, openListRoots, openRoots } from './attention.js';
+import { Attention, openRoots } from './attention.js';
 import { Board, IncomingCard } from './board.js';
 import { CommandPalette, HelpOverlay } from './command-palette.js';
 import { initComposerFocus } from './composer-focus.js';
@@ -60,7 +60,6 @@ import {
   eventCount,
   executeAction,
   feedbackInboxOpen,
-  focusTab,
   helpOpen,
   incoming,
   incomingOpenId,
@@ -94,6 +93,7 @@ import {
   turnViewTarget,
   watchtowerOpen,
 } from './store.js';
+import { TabIcon } from './tab-icons.js';
 import { ThreadAgentsModals } from './thread-agents.js';
 import { SystemToast } from './toast.js';
 import { mainViews, registerBuiltinMainView } from './ui-registry.js';
@@ -109,9 +109,8 @@ function PageNav() {
   const { page } = route.value;
   const scope = scopeProjectId();
   const link = (href, label, current) =>
-    html`<a href=${href} aria-current=${current ? 'page' : undefined} onClick=${onLink}>${label}</a>`;
+    html`<a href=${href} aria-current=${current ? 'page' : undefined} onClick=${onLink}><${TabIcon} tab=${label.toLowerCase()} />${label}</a>`;
   return html`<nav class="page-nav" aria-label="Pages">
-    ${link('/', 'Workspace', page === 'workspace')}
     ${link(settingsPath(scope), 'Settings', page === 'settings')}
     ${link(analyticsPath(scope), 'Analytics', page === 'analytics')}
   </nav>`;
@@ -121,7 +120,7 @@ function PageNav() {
 function SearchButton() {
   const open = route.value.page === 'search';
   return html`<button type="button" class="search-button ${open ? 'is-active' : ''}" title="Search everything (/)" aria-label="Search"
-    onClick=${openSearch}>⌕<span class="search-button-label"> Search</span><kbd>/</kbd></button>`;
+    onClick=${openSearch}><${TabIcon} tab="search" /><span class="search-button-label"> Search</span><kbd>/</kbd></button>`;
 }
 
 /** The selected scope, centered in the header: a project's name, else Global / Forge Master / Feedback (or Foundry off the workspace). */
@@ -146,45 +145,37 @@ function WorkspaceSwitch() {
   const tower = watchtowerOpen.value;
   const customView = activeCustomView.value;
   const views = mainViews('workspace');
+  const inWorkspace = route.value.page === 'workspace';
+  const visit = (action, selected) => () => {
+    if (!inWorkspace) navigate('/');
+    if (inWorkspace || !selected) action();
+  };
   const ctx = { activeThreadId: activeThreadId.value, activeProjectId: activeProjectId.value };
   return html`<span class="ws-seg" role="group" aria-label="Workspace view">
     ${views.map((view) => {
       if (view.id === 'threads') {
-        const active = !board && !tower && !customView;
+        const active = inWorkspace && !board && !tower && !customView;
         return html`<button key="threads" type="button" class=${active ? 'is-active' : ''} title="Threads (t)"
-          onClick=${showThreadsWorkspace}>${view.label}<kbd>T</kbd></button>`;
+          onClick=${visit(showThreadsWorkspace)}><${TabIcon} tab="threads" />${view.label}<kbd>T</kbd></button>`;
       }
       if (view.id === 'board') {
-        return html`<button key="board" type="button" class="board-button ${board ? 'is-active' : ''}" title="The attention board (b)"
-          onClick=${toggleBoard}>${view.label}<${Attention} nodes=${openRoots()} /><kbd>B</kbd></button>`;
+        return html`<button key="board" type="button" class="board-button ${inWorkspace && board ? 'is-active' : ''}" title="The attention board (b)"
+          onClick=${visit(toggleBoard, board)}><${TabIcon} tab="board" />${view.label}<${Attention} nodes=${openRoots()} /><kbd>B</kbd></button>`;
       }
       if (view.id === 'watchtower') {
-        return html`<button key="watchtower" type="button" class="watchtower-button ${tower ? 'is-active' : ''}" title="Watchtower: work by stage (h)"
-          onClick=${toggleWatchtower}>${view.label}<kbd>H</kbd></button>`;
+        return html`<button key="watchtower" type="button" class="watchtower-button ${inWorkspace && tower ? 'is-active' : ''}" title="Watchtower: work by stage (h)"
+          onClick=${visit(toggleWatchtower, tower)}><${TabIcon} tab="watchtower" />${view.label}<kbd>H</kbd></button>`;
       }
       const badge =
         typeof view.badge === 'function'
           ? safeCall(view.extId, () => view.badge(ctx), null, 'mainView.badge')
           : null;
-      return html`<button key=${view.id} type="button" class="ws-custom-button ${customView === view.id ? 'is-active' : ''}"
+      return html`<button key=${view.id} type="button" class="ws-custom-button ${inWorkspace && customView === view.id ? 'is-active' : ''}"
         data-view-id=${view.id}
         title=${view.key ? `${view.label} (${view.key})` : view.label}
-        onClick=${() => (view.id === SCHEDULED_VIEW ? toggleScheduled() : openCustomView(view.id))}>${view.label}${badge ? html` <span class="ws-custom-badge">${badge}</span>` : null}${view.key ? html`<kbd>${view.key.toUpperCase()}</kbd>` : null}</button>`;
+        onClick=${visit(view.id === SCHEDULED_VIEW ? toggleScheduled : () => openCustomView(view.id), customView === view.id)}>${view.id === SCHEDULED_VIEW && html`<${TabIcon} tab="scheduled" />`}${view.label}${badge ? html` <span class="ws-custom-badge">${badge}</span>` : null}${view.key ? html`<kbd>${view.key.toUpperCase()}</kbd>` : null}</button>`;
     })}
   </span>`;
-}
-
-/**
- * Open N: the Open list's threads (scheduled runs live under Scheduled), with the orange and red
- * counts over every open thread, a schedule's promoted run included (attention.js); it shows the Open list.
- */
-function OpenPill() {
-  const roots = openListRoots();
-  return html`<button type="button" class="top-pill open-pill header-item--keep header-item--keep-sm" title="Your open threads"
-    onClick=${() => {
-      focusTab('open');
-      showThreadsWorkspace();
-    }}><span class="top-pill-dot"></span>Open<span class="top-pill-count">${roots.length}</span><${Attention} nodes=${openRoots()} /></button>`;
 }
 
 /**
@@ -252,22 +243,21 @@ function Header() {
     {
       id: 'brand',
       render: () =>
-        html`<span class="header-brand">Foundry<span class="header-brand-dot">.</span></span>`,
+        html`<a class="header-brand" href="/" aria-label="Workspace" onClick=${onLink}>Foundry<span class="header-brand-dot">.</span></a>`,
     },
-    { id: 'page-nav', render: () => html`<${PageNav} />` },
     { id: 'search', render: () => html`<${SearchButton} />` },
   ];
 
   const centerItems = [
     {
       id: 'workspace-switch',
-      render: () => (route.value.page === 'workspace' ? html`<${WorkspaceSwitch} />` : null),
+      render: () => html`<${WorkspaceSwitch} />`,
     },
+    { id: 'page-nav', render: () => html`<${PageNav} />` },
   ];
 
   const rightItems = [
     { id: 'update-notice', render: () => html`<${UpdateNotice} />` },
-    { id: 'open-pill', render: () => html`<${OpenPill} />` },
     { id: 'incoming', render: () => html`<${IncomingIndicator} />` },
     { id: 'kingdom', render: () => html`<${KingdomPill} />` },
     {
@@ -390,6 +380,7 @@ function App() {
           closeTurnView();
           return;
         }
+        if (activePanel.value === 'graph') showThreadView();
         selectedEvent.value = null;
         inspectTarget.value = null;
         selectedSpanId.value = null;

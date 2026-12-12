@@ -214,7 +214,13 @@ test('graph panel: thread graph, live turn flow, learning loop, inspect, pan/zoo
     await shot('1440-learning-loop-inspect-layer');
 
     // ---- Stream lifecycle: closed with the view, re-opened (fresh snapshot) when it returns ----
-    await page.locator('.center-view', { hasText: 'Thread' }).click();
+    // Carry the selected layer back to the conversation without losing the inspection.
+    await page.getByRole('button', { name: 'Show with thread' }).click();
+    await page.locator('textarea.chat-input').waitFor();
+    await page
+      .locator(".detail-drawer .warden-understanding:not([data-state='loading'])")
+      .waitFor();
+    expect(await page.locator('.graph-panel').count()).toBe(0);
     await until(() => !flowOpen(), 'flow:a closed when the graph panel is hidden');
     await page.keyboard.press('Alt+KeyG');
     await until(flowOpen, 'flow:a re-opened by the g hotkey');

@@ -173,6 +173,7 @@ test('the header names worker · model · effort; its picker switches this threa
     });
     await page.goto(`${origin}/#thread=shop-1`);
     // No effort chosen: the pill still names the one the thread runs at.
+    await page.locator('.band-toggle').click();
     const pill = page.locator('.band-runs .band-pills .band-run');
     await pill.waitFor();
     expect((await pill.textContent())?.replace(/\s+/g, ' ')).toMatch(
@@ -269,6 +270,7 @@ test('a started thread switches worker mid-conversation: what carries over, Muse
       });
     });
     await page.goto(`${origin}/#thread=shop-2`);
+    await page.locator('.band-toggle').click();
     const pill = page.locator('.band-runs .band-pills .band-run');
     await pill.waitFor();
     await pill.click();
@@ -328,6 +330,7 @@ test('while a turn runs the worker waits; the picker says why and still offers a
       }),
     );
     await page.goto(`${origin}/#thread=shop-2`);
+    await page.locator('.band-toggle').click();
     const pill = page.locator('.band-runs .band-pills .band-run');
     await pill.waitFor();
     expect((await pill.textContent())?.replace(/\s+/g, ' ')).toMatch(/Opus 5\.5 · xhigh/);

@@ -6,8 +6,8 @@
 /**
  * The side panels' sizes, in steps: left hidden · strip · normal · wide; right hidden · icons ·
  * normal · wide (the widest step was dropped, Aron 11-02). In the Projects view the left list is
- * one share wider, since it shows projects and the selected scope's threads side by side (Aron, 11-14). One symbol makes a side larger and one smaller, at every step; a control
- * disappears at its side's limit, and a strip shows only "larger". A hidden side keeps its grid
+ * one share wider, since it shows projects and the selected scope's threads side by side (Aron, 11-14). A chevron changes the width and a separate control folds the side.
+ * A hidden side keeps its grid
  * column at 0 width (the other panels never shift), with a slim restore tab mid-height on that edge.
  * `projectSidebarOpen` / `detailDrawerOpen` stay the "at least normal" view of these levels, so the
  * many places that open a panel keep working; the two are synced both ways here.
@@ -118,50 +118,47 @@ export function panelColumns() {
   return `${fit.left}px minmax(0, 1fr) ${fit.right}px`;
 }
 
-/**
- * A panel's inner edge with a chevron (the mockup's bracket): the bracket is the edge the panel
- * shares with the centre, and the chevron points where that edge moves. On the left list larger
- * points right, on the right panel larger points left: toward the centre the panel grows into.
- */
-function EdgeIcon({ side, toward }) {
-  const bar = side === 'left' ? 11.5 : 2.5;
-  const hook = side === 'left' ? -1.5 : 1.5;
-  const cx = toward === 'right' ? [6, 8, 6] : [8, 6, 8];
-  return html`<svg class="edge-icon" data-toward=${toward} viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d=${`M${bar + hook} 2 H${bar} V12 H${bar + hook}`} /><path d=${`M${cx[0]} 4.5 L${cx[1]} 7 L${cx[2]} 9.5`} /></svg>`;
+/** The chevron points where the panel's inner edge will move. */
+export function Chevron({ toward }) {
+  const points = {
+    left: '12 4 6 10 12 16',
+    right: '8 4 14 10 8 16',
+    down: '4 7 10 13 16 7',
+    up: '4 13 10 7 16 13',
+  };
+  return html`<svg class="edge-icon" data-toward=${toward} viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points=${points[toward]} /></svg>`;
 }
-
-/** Larger moves a panel's inner edge toward the centre; smaller toward its screen edge. */
 const growsToward = (side) => (side === 'left' ? 'right' : 'left');
-const shrinksToward = (side) => side;
 
-/**
- * A side's size controls, rendered once inside the panel (never patched in afterwards). Smaller
- * points toward the panel's own edge, larger away from it, stacked narrow above widen on both
- * sides; each hides at its limit, and a strip (or icons) shows only larger.
- */
 export function SizeControls({ side }) {
-  const levels = side === 'left' ? LEFT_LEVELS : RIGHT_LEVELS;
-  const size = (side === 'left' ? leftSize : rightSize).value;
-  const i = levels.indexOf(size);
-  const collapsed = i <= 1;
-  const smaller = !collapsed && i > 0;
-  const larger = i < levels.length - 1;
-  const keySmall = side === 'left' ? '⌥[' : '⌥]';
-  const keyLarge = side === 'left' ? '⌥⇧[' : '⌥⇧]';
+  const size = side === 'left' ? leftSize : rightSize;
+  const folded = side === 'left' && panelFit.value.leftFolded;
+  const collapsed = folded || !['normal', 'wide'].includes(size.value);
+  const wide = !collapsed && size.value === 'wide';
   const name = side === 'left' ? 'left list' : 'right panel';
-  // At its normal size the right panel's smaller step folds it to its icon column (the mockup's words).
-  const smallerWord = side === 'right' && size === 'normal' ? 'Collapse to icons' : 'Narrow';
-  const smallerBtn = smaller
-    ? html`<button type="button" class="size-btn size-btn--smaller" aria-label=${`Make the ${name} smaller`} title=${`${smallerWord} · ${keySmall}`} onClick=${() => stepSize(side, -1)}>
-      <${EdgeIcon} side=${side} toward=${shrinksToward(side)} /></button>`
-    : null;
-  const largerBtn = larger
-    ? html`<button type="button" class="size-btn size-btn--larger" aria-label=${`Make the ${name} larger`} title=${`Widen · ${keyLarge}`} onClick=${() => stepSize(side, 1)}>
-      <${EdgeIcon} side=${side} toward=${growsToward(side)} /></button>`
-    : null;
-  // Both sides stack the pair the same way, narrow above widen.
-  return html`<span class="size-controls size-controls--${side}">${smallerBtn}${largerBtn}</span>`;
+  const label = `${collapsed ? 'Show' : wide ? 'Narrow' : 'Widen'} the ${name}`;
+  const changeWidth = () => {
+    if (folded) {
+      detailDrawerOpen.value = false;
+      return;
+    }
+    stepSize(side, wide ? -1 : 1);
+    if (side === 'left' && panelFit.peek().leftFolded) detailDrawerOpen.value = false;
+  };
+  return html`<span class=${`size-controls size-controls--${side}`}>
+    <button type="button" class=${`size-btn size-btn--${wide ? 'smaller' : 'larger'}`}
+      aria-label=${label} title=${label} onClick=${changeWidth}>
+      <${Chevron} toward=${wide ? side : growsToward(side)} />
+    </button>
+    ${
+      !collapsed &&
+      html`<button type="button" class="size-collapse" aria-label=${`Collapse the ${name}`} title=${`Collapse the ${name}`}
+      onClick=${() => {
+        size.value = side === 'left' ? 'strip' : 'icons';
+      }}>×</button>`
+    }
+  </span>`;
 }
 
 /** A hidden side's restore tab: slim, mid-height on that screen edge. */
@@ -170,5 +167,5 @@ export function RestoreTab({ side }) {
   if (size !== 'hidden') return null;
   return html`<button type="button" class="restore-tab restore-tab--${side}" aria-label=${side === 'left' ? 'Show the left list' : 'Show the right panel'}
     title=${side === 'left' ? 'Show the left list · ⌥⇧[' : 'Show the right panel · ⌥⇧]'} onClick=${() => stepSize(side, 1)}>
-    <${EdgeIcon} side=${side} toward=${growsToward(side)} /></button>`;
+    <${Chevron} toward=${growsToward(side)} /></button>`;
 }

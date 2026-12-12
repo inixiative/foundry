@@ -6,8 +6,8 @@
 /**
  * The right panel: reference about the open thread, readable beside the conversation.
  *
- * A band holding the tab strip and the size controls, then a framed content area that opens with the
- * tab's title and one line of facts (a title above the tabs read as a stray message, Aron 11-16).
+ * A rail of pinned panels stays visible beside the content and folds to icons. All panels
+ * lists the other choices and lets the reader pin them. Each title belongs to its own panel.
  * Tabs: Plan · Loop · Artifacts · Work · Context · Participants · Permissions · Heralds · Reminders ·
  * Feedback. When something is
  * inspected (an activity event, a span, a turn trace, a layer) the inspector takes the panel over,
@@ -17,21 +17,23 @@ import { AccessSettings } from './access-settings.js';
 import { Artifacts } from './artifacts.js';
 import { AtlasTouches, SharedConcepts } from './atlas-panels.js';
 import { ComingSoon } from './coming-soon.js';
-import { ContextStats, TokenBar } from './conversation.js';
+import { ContextStats, InjectedContext, TokenBar } from './conversation.js';
 import { ParticipantsPanel } from './conversation-members.js';
 import { Inspector, inspection, ThreadDetail } from './detail-drawer.js';
 import { ExtensionBoundary, safeCall } from './error-boundary.js';
-import { disableExtension } from './extension-loader.js';
+import { disableExtension, saveUiPatch } from './extension-loader.js';
 import { feedbackIn, ThreadFeedback } from './feedback.js';
 import { useFlowStream } from './graph-view.js';
 import { html, useEffect, useState } from './lib.js';
 import { LoopView, loopSummary, PointerLedger, pointerRows } from './loop-view.js';
+import { PanelMenu } from './panel-menu.js';
 import { SizeControls } from './panel-sizes.js';
 import { Plan } from './plan.js';
 import { SPEED_LABELS } from './run-picker.js';
 import { Running } from './running.js';
 import { SectionList } from './slot.js';
 import {
+  activePanel,
   activeProjectId,
   activeThreadId,
   authFetch,
@@ -44,6 +46,7 @@ import {
   loadLaunch,
   openRightTab,
   projects,
+  promptCounts,
   RIGHT_TAB_KEYS,
   RIGHT_TAB_LABELS,
   railView,
@@ -51,9 +54,11 @@ import {
   rightTab,
   selectedEvent,
   selectedSpanId,
+  showThreadView,
   showToast,
   threadData,
   threadLaunch,
+  toggleGraphPanel,
   turnViewTarget,
   vendorName,
   watchtowerOpen,
@@ -63,11 +68,14 @@ import { AgentsFact } from './thread-agents.js';
 import { harnessName, projectLabel, ReferenceChips, threadPlace } from './thread-labels.js';
 import { TurnView } from './turn-view.js';
 import {
+  mainViews,
   RIGHT_PANEL_FLAG_DEFAULTS,
   readTabInfo,
   registerBuiltinRightTab,
   resolveActiveId,
   rightTabs,
+  safeUiSignal,
+  uiConfigSignal,
   useComponentFlags,
 } from './ui-registry.js';
 import { Work } from './work.js';
@@ -86,7 +94,7 @@ function tabFacts(tab, threadId) {
   const meta = active?.meta ?? {};
   switch (tab) {
     case 'plan':
-      return { info: 'What the thread is for and why' };
+      return { count: promptCounts.value[threadId], info: 'Checklist, progress and child threads' };
     case 'loop':
       return { info: meta.loop ? loopSummary(meta.loop) : 'How the work is being done' };
     case 'artifacts': {
@@ -97,15 +105,7 @@ function tabFacts(tab, threadId) {
       };
     }
     case 'context':
-      return {
-        info: [
-          launchLabels(launch?.provider, launch?.model).provider,
-          launchLabels(launch?.provider, launch?.model).model,
-          launch?.effort,
-        ]
-          .filter(Boolean)
-          .join(' · '),
-      };
+      return { info: 'What Foundry added to recent turns' };
     case 'participants':
       return {
         info: members ? `${members} member${members > 1 ? 's' : ''}` : 'Only you',
@@ -325,7 +325,11 @@ function ContextTab({ flags }) {
   );
 
   return html`<div class="rp-stack">
-    <${SectionList} slot="rightPanel.context.sections" items=${sections} context=${ctx} />
+    <${InjectedContext} />
+    <details class="rp-reference">
+      <summary>References, run settings and usage</summary>
+      <${SectionList} slot="rightPanel.context.sections" items=${sections} context=${ctx} />
+    </details>
   </div>`;
 }
 
@@ -444,12 +448,85 @@ function renderRightTabBadge(tabDef, ctx) {
   const val = readTabBadge(tabDef, ctx);
   if (val === null || val === undefined || val === false || val === 0 || val === '') return null;
   if (typeof val === 'number' || typeof val === 'string') {
-    return html`<span class="rp-tab-count ${tabDef.id === 'feedback' ? 'is-attention' : ''}">${val}</span>`;
+    return html`<span class="rp-tab-count ${['feedback', 'plan'].includes(tabDef.id) ? 'is-attention' : ''}">${val}</span>`;
   }
   return val;
 }
 
 const tabNeedsThread = (tab) => Boolean(tab?.requiresThread);
+
+function PanelRail({ tabs, activeId, ctx, collapsed }) {
+  const [saving, setSaving] = useState(false);
+  const pins = uiConfigSignal.value.slots?.['rightPanel.tabs']?.pinned ?? [
+    'plan',
+    'context',
+    'participants',
+  ];
+  const graph = activePanel.value === 'graph';
+  const togglePin = async (id) => {
+    const pinned = pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id];
+    setSaving(true);
+    try {
+      await saveUiPatch({ slots: { 'rightPanel.tabs': { pinned } } });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const trigger = ({
+    id,
+    place,
+    open,
+  }) => html`<button type="button" class="rp-all" title="All panels" aria-label="All panels"
+    popovertarget=${id} aria-expanded=${open} onClick=${place}><${TabIcon} /><span>All panels</span></button>`;
+  const visible = tabs.filter(
+    (tab) =>
+      pins.includes(tab.id) ||
+      tab.id === activeId ||
+      (tab.id === 'plan' && promptCounts.value[ctx.threadId]),
+  );
+  const needsThread = (tab) => tabNeedsThread(tab) && !ctx.thread;
+  const icon = (tab) => html`<${TabIcon} tab=${tab.id} icon=${tab.icon} extId=${tab.extId} />`;
+  const badge = (tab) => (needsThread(tab) ? null : renderRightTabBadge(tab, ctx));
+  return html`<nav class="rp-rail" aria-label="Thread reference">
+    ${
+      collapsed &&
+      html`<div class="rp-strip-controls">
+      <${SectionList} slot="rightPanel.controls" items=${RIGHT_PANEL_CONTROLS} context=${ctx} />
+    </div>`
+    }
+    <${PanelMenu} side="right" label="All panels" trigger=${trigger}>
+      ${(close) =>
+        tabs.map((tab) => {
+          const pinned = pins.includes(tab.id);
+          return html`<div class="rp-choice" key=${tab.id}>
+          <button class="rp-option" data-rtab-id=${tab.id} onClick=${() => {
+            close();
+            openRightTab(tab.id);
+          }}>
+            ${icon(tab)}${tab.label}${badge(tab)}${tab.key && html`<kbd>⌥${tab.key}</kbd>`}
+          </button>
+          <button class="rp-pin" disabled=${saving || safeUiSignal.value} aria-pressed=${pinned} aria-label=${`${pinned ? 'Unpin' : 'Pin'} ${tab.label}`}
+            title=${pinned ? 'Unpin' : 'Pin'} onClick=${() => togglePin(tab.id)}><${TabIcon} tab="pin" /></button>
+        </div>`;
+        })}
+    </${PanelMenu}>
+    ${
+      mainViews('thread').some((view) => view.id === 'graph') &&
+      html`<button type="button" class="rp-graph"
+      aria-pressed=${graph} title="Graph and work loop · ⌥G" aria-label="Graph" onClick=${toggleGraphPanel}>
+      <${TabIcon} tab="graph" /><span>Graph</span>
+    </button>`
+    }
+    ${visible.map((tab) => {
+      const selected = !collapsed && tab.id === activeId;
+      return html`<button key=${tab.id} class=${collapsed ? 'rp-strip-tab' : `rp-tab${selected ? ' is-active' : ''}`}
+        data-rtab-id=${tab.id} title=${tabTitle(tab)} aria-pressed=${selected}
+        aria-label=${collapsed ? `Open ${tab.label}` : tab.label} onClick=${() => openRightTab(tab.id)}>
+        ${icon(tab)}<span class="rp-tab-label">${tab.label}</span>${badge(tab)}
+      </button>`;
+    })}
+  </nav>`;
+}
 
 export function RightPanel({ onSpanSelect }) {
   const threadId = activeThreadId.value;
@@ -474,8 +551,8 @@ export function RightPanel({ onSpanSelect }) {
     onSpanSelect,
   };
   const hasThread = Boolean(threadId && threadData.value);
-  const hasStandaloneTab = tabs.some((t) => !tabNeedsThread(t));
 
+  const rail = html`<${PanelRail} tabs=${tabs} activeId=${activeId} ctx=${rpCtx} collapsed=${!open} />`;
   // The turn view opens here, at the panel's widest step; the thread stays in the centre.
   if (turnViewTarget.value && !fullWorkspace)
     return html`<div class="right-panel detail-drawer right-panel--turn"><${TurnView} key=${turnViewTarget.value.turnId} /></div>`;
@@ -483,36 +560,20 @@ export function RightPanel({ onSpanSelect }) {
   if (!open)
     return rightSize.value === 'hidden' && !fullWorkspace
       ? html`<div class="panel-hidden" aria-hidden="true"></div>`
-      : html`<div class="right-panel detail-drawer detail-drawer--collapsed right-panel--collapsed">
-      <div class="rp-strip-controls">
-        <${SectionList} slot="rightPanel.controls" items=${RIGHT_PANEL_CONTROLS} context=${rpCtx} />
-      </div>
-      ${tabs.map((t) => {
-        return html`<button key=${t.id} class="rp-strip-tab" data-rtab-id=${t.id} title=${tabTitle(t)} aria-label=${`Open ${t.label}`}
-          aria-current=${t.id === activeId ? 'true' : undefined} onClick=${() => openRightTab(t.id)}>
-          <${TabIcon} tab=${t.id} icon=${t.icon} extId=${t.extId} /><span class="rp-strip-label">${t.label}</span>
-        </button>`;
-      })}
-    </div>`;
+      : html`<div class="right-panel detail-drawer detail-drawer--collapsed right-panel--collapsed">${rail}</div>`;
 
   if (target)
-    return html`<div class="right-panel detail-drawer">
+    return html`<div class="right-panel detail-drawer rp-split">${rail}<div class="rp-content">
       <header class="rp-band">
         <div class="rp-band-row">
           <button class="rp-back" onClick=${closeInspector}>← ${activeTab?.label ?? 'Back'}</button>
-          <span class="rp-eyebrow">Inspector</span>
+          ${activePanel.value === 'graph' && html`<button class="rp-back" onClick=${showThreadView}>Show with thread</button>`}
           ${target.kind === 'trace' || target.kind === 'span' ? html`<button class="rp-back back-btn" onClick=${() => dismissTraceSelection()}>Clear</button>` : null}
           <${SectionList} slot="rightPanel.controls" items=${RIGHT_PANEL_CONTROLS} context=${rpCtx} />
         </div>
         <h2 class="rp-title">${target.title}</h2>
       </header>
-      <div class="rp-frame"><${Inspector} target=${target} onSpanSelect=${onSpanSelect} /></div>
-    </div>`;
-
-  if (!hasThread && !hasStandaloneTab)
-    return html`<div class="right-panel detail-drawer">
-      <header class="rp-band"><h2 class="rp-title">No thread open</h2></header>
-      <div class="rp-frame"><div class="rp-empty">Open a thread to see its plan, loop, artifacts, work and context.</div></div>
+      <div class="rp-frame"><${Inspector} target=${target} onSpanSelect=${onSpanSelect} /></div></div>
     </div>`;
 
   const missingThread = !hasThread && tabNeedsThread(activeTab);
@@ -523,28 +584,15 @@ export function RightPanel({ onSpanSelect }) {
       ? html`<${ExtensionBoundary} key=${activeTab.id} extId=${activeTab.extId} slot="rightPanel.tabs" onDisable=${disableExtension} render=${activeTab.render} ctx=${rpCtx} />`
       : activeTab?.render(rpCtx);
 
-  return html`<div class="right-panel detail-drawer">
-    <header class="rp-band">
-      <div class="rp-band-row rp-head-row">
-        <nav class="rp-tabs" role="tablist" aria-label="Thread reference">
-        ${tabs.map((t) => {
-          const badge = !hasThread && tabNeedsThread(t) ? null : renderRightTabBadge(t, rpCtx);
-          return html`<button key=${t.id} role="tab" aria-selected=${t.id === activeId}
-            data-rtab-id=${t.id} aria-label=${t.label}
-            class="rp-tab ${t.id === activeId ? 'is-active' : ''}" title=${tabTitle(t)}
-            onClick=${() => {
-              rightTab.value = t.id;
-            }}><${TabIcon} tab=${t.id} icon=${t.icon} extId=${t.extId} /><span class="rp-tab-label">${t.label}</span>${badge}</button>`;
-        })}
-      </nav>
+  return html`<div class="right-panel detail-drawer rp-split">
+    ${rail}
+    <div class="rp-content">
+    <header class="rp-tab-head rp-head-row">
       <${SectionList} slot="rightPanel.controls" items=${RIGHT_PANEL_CONTROLS} context=${rpCtx} />
-      </div>
+      <h2 class="rp-title">${activeTab?.label ?? ''}</h2>
     </header>
     <div class="rp-frame" role="tabpanel" aria-label=${activeTab?.label ?? ''}>
-      <header class="rp-tab-head">
-        <h2 class="rp-title">${activeTab?.label ?? ''}</h2>
-        ${info ? html`<div class="rp-info">${info}</div>` : null}
-      </header>
+      ${info ? html`<div class="rp-info">${info}</div>` : null}
       ${
         !missingThread && activeTab?.defaultSide === 'left'
           ? html`<div class="rp-moved-rail">${renderedBody}</div>`
@@ -552,5 +600,5 @@ export function RightPanel({ onSpanSelect }) {
       }
     </div>
     ${hasThread && flags.showRunningFooter ? html`<${Running} threadId=${threadId} />` : null}
-  </div>`;
+  </div></div>`;
 }

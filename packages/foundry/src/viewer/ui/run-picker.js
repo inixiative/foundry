@@ -19,15 +19,15 @@ import {
   authFetch,
   composerFill,
   createThread,
-  currentScope,
   isScope,
   launchLabels,
   loadLaunch,
+  projectListScope,
   projects,
   showToast,
   threadLaunch,
 } from './store.js';
-import { harnessName } from './thread-labels.js';
+import { harnessName, projectLabel } from './thread-labels.js';
 
 /** "Claude Code", "Codex", "Muse"; the registry label without its "(…subscription)" for anything else. */
 export const workerName = (worker) =>
@@ -351,7 +351,7 @@ export function NewThreadModal() {
   // close, not here: an effect runs after the first paint and would wipe what was typed in it.
   useEffect(() => {
     if (!preset) return;
-    setWhere(preset.where !== undefined ? preset.where : currentScope());
+    setWhere(preset.where !== undefined ? preset.where : projectListScope());
   }, [preset]);
   const pinned = isScope(where);
   const projectId = pinned ? null : where;
@@ -433,7 +433,7 @@ export function NewThreadModal() {
     <div class="rename-actions">
       <button type="button" class="action-btn" onClick=${close}>✕ Cancel</button>
       <button type="button" class="action-btn primary" data-run="start" disabled=${!value}
-        onClick=${start}>${joining ? '✓ Add agent' : '✓ Start thread'}</button>
+        onClick=${start}>${joining ? '✓ Add agent' : `Start in ${SCOPE_CHOICES.find(([id]) => id === where)?.[1] ?? projectLabel(where)}`}</button>
     </div>
   <//>`;
 }

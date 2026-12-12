@@ -17,7 +17,7 @@ import { PillGroup } from './band-pills.js';
 import { chorusNotice, lastDegraded } from './chorus-health.js';
 import { ChorusPill } from './chorus-pill.js';
 import { returnFocus } from './composer-focus.js';
-import { HeldPromptCard, holds, useConversationView } from './conversation-members.js';
+import { HeldPromptCard, holds, memberReads, useConversationView } from './conversation-members.js';
 import { isUnsavedCompletion } from './conversation-state.js';
 import { ExtensionBoundary } from './error-boundary.js';
 import { disableExtension } from './extension-loader.js';
@@ -38,14 +38,17 @@ import { html, useEffect, useRef, useState } from './lib.js';
 import { liveExecutionStatus, liveThreadStatus, liveWorkLabel, workLog } from './live-state.js';
 import { Markdown } from './markdown.js';
 import {
-  composerDestination,
+  composerDraft,
   DestinationLabel,
   NOT_BUILT,
   routeTyped,
   separateViews,
+  updateDraft,
+  useAsidePost,
 } from './message-box.js';
 import { MessageMenu } from './message-menu.js';
 import { Modal, RenameModal } from './modal.js';
+import { Chevron } from './panel-sizes.js';
 import { openThreadRun, runParts } from './run-picker.js';
 import { ScheduledLink } from './schedules.js';
 import { settingsConfig } from './settings.js';
@@ -74,7 +77,6 @@ import {
   modelLabel,
   openRightTab,
   openTurnView,
-  postAside,
   projects,
   promoteAside,
   prompts,
@@ -101,6 +103,7 @@ import {
   waitingFor,
 } from './store.js';
 import { NEEDS_RESTART, STRIP_DOT, stripView } from './system-strip.js';
+import { TabIcon } from './tab-icons.js';
 import { agentCountOf, openThreadAgents, threadAgents } from './thread-agents.js';
 import {
   harnessName,
@@ -131,7 +134,7 @@ import {
   useComponentFlags,
 } from './ui-registry.js';
 import { restartBlockers } from './update-line.js';
-import { uuidv7 } from './uuidv7.js';
+
 import {
   dictationSupported,
   speakReplies,
@@ -277,16 +280,10 @@ export function ContextStats() {
   </section>`;
 }
 
-/** Plain words for what a member reads (`member.log`, or only its own). */
-const VIEW_READS = {
-  own: 'Its own posts and what is sent to it',
-  thread: 'The whole thread: messages and answers, never tool calls',
-};
-
 const signetLine = (m) =>
   [
     m.displayName,
-    m.listed ? VIEW_READS[holds(m, 'member.log') ? 'thread' : 'own'] : null,
+    m.listed ? memberReads(m) : null,
     m.limits?.maxRequests ? `up to ${m.limits.maxRequests} requests` : null,
     m.limits?.expiresAt ? `until ${new Date(m.limits.expiresAt).toLocaleDateString()}` : null,
     m.listed ? null : 'no longer listed by Kingdom',
@@ -294,17 +291,12 @@ const signetLine = (m) =>
     .filter(Boolean)
     .join(' · ');
 
-/**
- * The centre's header band, two rows of grouped pills (Aron, 2026-11-01):
- *   row 1  the thread name                     | project · Kingdom · branch · worktree
- *   row 2  status · your agents · people · Signets | provider · model · effort · context fill · mode
- * What the thread is doing right now sits above the composer, not here. References, layers and
- * token detail live on the right panel's Context tab.
- */
+/** Keep the audience, status and warnings visible while the controls are folded. */
 function ContextBar({ showContextFill = true } = {}) {
   const data = threadData.value;
   const usage = tokenUsage.value;
-  const [view] = useConversationView(data?.threadId, data?.conversation ?? null);
+  const [view, loaded] = useConversationView(data?.threadId, data?.conversation ?? null);
+  const [expanded, setExpanded] = useState(false);
   const [renaming, setRenaming] = useState(false);
   if (!data) return null;
   const meta = data.meta || {};
@@ -317,9 +309,11 @@ function ContextBar({ showContextFill = true } = {}) {
     ? kingdomOwnerOf(settingsConfig.value, kingdomStatus.value, meta.projectId)
     : null;
   const members = view?.members ?? [];
-  const external = members.filter((m) => m.member.kind !== 'local');
-  const peopleCount = view ? external.length : (data.conversation?.members ?? 0);
-  const signets = external.filter((m) => m.member.kind === 'signet');
+  const signets = members.filter((m) => m.member.kind === 'signet' && !m.ownerClient);
+  const external = signets.filter((m) => m.listed);
+  const peopleCount = external.length;
+  const limited = external.every((m) => m.permissions?.length && !holds(m, 'member.log'));
+  const checking = data.conversation?.members && !view;
   const harness = harnessName(launch?.provider);
   // The thread's agents, counted once for the band and the Context tab (thread-agents.js).
   const agents = threadAgents(view, data.threadId);
@@ -339,7 +333,7 @@ function ContextBar({ showContextFill = true } = {}) {
   return html`
     <div class="context-bar thread-band thread-band--pills">
       <div class="band-grid">
-        <span class="band-title">
+        <div class="band-heading"><span class="band-title">
         <span class="context-bar-title ${isUnnamed(data) ? 'context-bar-title--unnamed' : ''}" data-name-source=${titleSource || ''}
           title=${`${title} · ${data.threadId}${titleSource ? ` · ${nameSourceLabel[titleSource]}` : ''}`}>${title}</span>
         ${titleSource === 'foundry' || titleSource === 'agent' ? html`<button type="button" class="context-bar-name-source" title=${`${nameSourceLabel[titleSource]} · rename`} onClick=${() => setRenaming(true)}>auto · rename</button>` : null}
@@ -350,12 +344,42 @@ function ContextBar({ showContextFill = true } = {}) {
             : null
         }
         </span>
-        <${PillGroup} className="band-where" label="Where it lives" render=${() => html`
-          <span class="band-pill band-where--keep" title=${project ? `Project: ${project.label}` : 'No project'}>${project ? project.label : 'Global'}</span>
+        ${
+          peopleCount > 0 &&
+          html`<button type="button" class="band-shared" onClick=${openParticipants}
+          title=${external.map(signetLine).join('\n')}><${TabIcon} tab="participants" />${external.some((m) => !m.permissions?.length) ? 'Shared · Access unknown' : limited ? 'Shared · Limited' : 'Shared'}</button>`
+        }
+        ${checking ? html`<button type="button" class="band-shared" onClick=${openParticipants}>${loaded ? 'Access unknown' : 'Checking access'}</button>` : null}
+        <button type="button" class="band-toggle" aria-label=${expanded ? 'Collapse thread header' : 'Expand thread header'}
+          aria-expanded=${expanded} onClick=${() => setExpanded(!expanded)}><${Chevron} toward=${expanded ? 'up' : 'down'} /></button>
+        </div>
+        <div class="band-summary">
+          <span class="band-pill band-status" data-state=${state}>
+            <${StatusIcon} state=${state} still=${true} />${statusText(data, state) || (STATES[state]?.label ?? state)}
+          </span>
+
           ${
-            owner
+            isDangerous(launch?.permissionMode)
+              ? html`<span class="band-pill band-dangerous" title="Dangerous: every permission check is skipped, overriding the mode's asks">Dangerous</span>`
+              : null
+          }
+
+        ${
+          showContextFill &&
+          fill >= 90 &&
+          html`<button class="band-context-warning" onClick=${() => {
+            focusTab('context');
+            requestAnimationFrame(() =>
+              document.querySelector('.rp-reference')?.setAttribute('open', ''),
+            );
+          }}>${fill.toFixed(0)}% context</button>`
+        }
+        <${PillGroup} className="band-where" label="Where it lives" render=${() => html`
+          <span class="band-pill band-where--keep" title=${project ? `Project: ${project.label}` : 'No project'}>${FolderIcon()}${project ? project.label : 'Global'}</span>
+          ${
+            expanded && owner
               ? html`<span class="band-pill band-where--keep" title=${`Kingdom: ${owner}`}>${owner}</span>`
-              : project?.tags?.[0]
+              : expanded && project?.tags?.[0]
                 ? html`<span class="band-pill band-where--keep band-org" title=${`Organisation tag: ${project.tags[0]} (the project's Kingdom names it once linked)`}>${project.tags[0]}</span>`
                 : null
           }
@@ -365,17 +389,17 @@ function ContextBar({ showContextFill = true } = {}) {
               : null
           }
           ${
-            data.meta?.context?.checkout
+            expanded && data.meta?.context?.checkout
               ? html`<${WorktreePill} checkout=${data.meta.context.checkout} onRecreate=${() => recreateWorktree(data.threadId)} />`
-              : place.worktreeShort
+              : expanded && place.worktreeShort
                 ? html`<span class="band-pill worktree-pill" title=${`${place.worktree}\nFrom the thread's working folder (no worktree record yet)`}>${FolderIcon()}${place.worktreeShort}</span>`
                 : null
           }
         `} />
-        <${PillGroup} className="band-who" label="Who is in it" render=${() => html`
-          <span class="band-pill band-status" data-state=${state}>
-            <${StatusIcon} state=${state} still=${true} />${statusText(data, state) || (STATES[state]?.label ?? state)}
-          </span>
+        </div>
+        ${
+          expanded &&
+          html`<${PillGroup} className="band-who" label="Who is in it" render=${() => html`
           <${ForkLink} threadId=${data.threadId} forkedFrom=${meta.forkedFrom} />
           <${ScheduledLink} scheduledBy=${meta.scheduledBy} />
           <span class="band-pill band-count band-pop" tabindex="0" role="button" onClick=${openParticipants}
@@ -432,12 +456,8 @@ function ContextBar({ showContextFill = true } = {}) {
                 </span>`
               : null
           }
-          ${
-            isDangerous(launch?.permissionMode)
-              ? html`<span class="band-pill band-dangerous" title="Dangerous: every permission check is skipped, overriding the mode's asks">Dangerous</span>`
-              : null
-          }
-        `} />
+        `} />`
+        }
       </div>
     </div>
   `;
@@ -561,9 +581,6 @@ function ThreadNowStrip() {
 // Chat input bar
 // ---------------------------------------------------------------------------
 
-const inputHistory = [];
-let historyIdx = -1;
-
 let attachmentKey = 0;
 
 /** An image in the composer: its local preview, then its stored reference once uploaded. */
@@ -584,45 +601,35 @@ function ComposerImage({ image, onRemove }) {
  * Each thread's unsent draft, kept while another view (Search, the board) replaces the conversation,
  * and in this tab's session storage so a reload (the page reloads itself after a restart) keeps it.
  */
-const DRAFTS_KEY = 'foundry:drafts';
-const drafts = (() => {
-  try {
-    return new Map(JSON.parse(sessionStorage.getItem(DRAFTS_KEY) ?? '[]'));
-  } catch {
-    return new Map();
-  }
-})();
-const keepDraft = (threadId, value) => {
-  if (value) drafts.set(threadId, value);
-  else drafts.delete(threadId);
-  try {
-    sessionStorage.setItem(DRAFTS_KEY, JSON.stringify([...drafts]));
-  } catch {
-    /* storage full or blocked: the draft is still kept in memory */
-  }
-};
-
-function ChatInput({ showVoiceControls = true } = {}) {
-  const [text, setTextState] = useState(() => drafts.get(activeThreadId.peek()) ?? '');
-  // The one writer of the draft: kept at once, so a view that replaces the box (Search, the board)
-  // before the next render keeps every keystroke. An effect would run after paint, stale.
+function ChatInput({ threadId, showVoiceControls = true }) {
+  // A late send or dictation result still belongs to the box that started it.
+  const separate = separateViews(settingsConfig.value);
+  const key = separate ? `thread:${threadId}` : threadId;
+  const draft = composerDraft(key);
+  const { text } = draft;
+  const destination = separate ? 'thread' : draft.destination;
+  const clearSent = () => {
+    if (composerDraft(key) === draft) updateDraft(key, { text: '' });
+  };
   const setText = (next) =>
-    setTextState((current) => {
-      const value = typeof next === 'function' ? next(current) : next;
-      keepDraft(activeThreadId.peek(), value);
-      return value;
+    updateDraft(key, {
+      text: typeof next === 'function' ? next(composerDraft(key).text) : next,
     });
-  const [asideError, setAsideError] = useState(null);
-  const asidePost = useRef(null);
-  // Mirror the draft so a waiting card can send it with its answer (which then empties the box
-  // through composerFill).
+  const history = useRef({ entries: [], index: -1 });
+  const inputHistory = history.current.entries;
+  const [sendAside, asideError] = useAsidePost(threadId, key);
+  // Cards may attach only the thread draft that was present when the answer was given.
   useEffect(() => {
-    composerNote.value = text;
-  }, [text]);
+    composerNote.value =
+      destination === 'thread' && text.trim() ? { threadId, text, clear: clearSent } : null;
+    return () => {
+      composerNote.value = null;
+    };
+  }, [draft, destination, threadId]);
   const fill = composerFill.value;
   useEffect(() => {
     if (fill == null) return;
-    setText(fill);
+    updateDraft(key, { text: fill, destination: 'thread' });
     composerFill.value = null;
   }, [fill]);
   const [images, setImages] = useState([]);
@@ -651,7 +658,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
     const room = IMAGES_PER_MESSAGE - images.length;
     if (accepted.length > room)
       showToast(`A message carries at most ${IMAGES_PER_MESSAGE} images`, 'warn', {
-        thread: activeThreadId.peek(),
+        thread: threadId,
       });
     for (const file of accepted.slice(0, Math.max(0, room))) {
       const key = ++attachmentKey;
@@ -665,7 +672,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
         .catch((error) => {
           patchImage(key, { status: 'error', error: error.message });
           showToast(`Image not attached: ${error.message}`, 'error', {
-            thread: activeThreadId.peek(),
+            thread: threadId,
           });
         });
     }
@@ -698,8 +705,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
       onEnd: (error) => {
         stopDictation.current = null;
         setListening(false);
-        if (error)
-          showToast(`Dictation stopped: ${error}`, 'warn', { thread: activeThreadId.peek() });
+        if (error) showToast(`Dictation stopped: ${error}`, 'warn', { thread: threadId });
       },
     });
     setListening(true);
@@ -707,7 +713,6 @@ function ChatInput({ showVoiceControls = true } = {}) {
 
   const uploading = images.some((image) => image.status === 'uploading');
   const ready = images.filter((image) => image.status === 'ready');
-  const destination = separateViews(settingsConfig.value) ? 'thread' : composerDestination.value;
   const sendable =
     (destination === 'thread' && !uploading && (!!text.trim() || ready.length > 0)) ||
     (destination === 'aside' && !!text.trim());
@@ -716,52 +721,41 @@ function ChatInput({ showVoiceControls = true } = {}) {
   const handleSubmit = async ({ delivery } = {}) => {
     const sent = text.trim();
     if (!sendable) return;
-    // An aside goes to the people here, never an agent. One id per message: a retry records once.
-    if (destination === 'aside') {
-      if (asidePost.current?.text !== sent) asidePost.current = { text: sent, id: uuidv7() };
-      const posted = await postAside(activeThreadId.value, sent, asidePost.current.id);
-      if (posted.error) return setAsideError(posted.error);
-      asidePost.current = null;
-      setAsideError(null);
-      inputHistory.push(sent);
-      historyIdx = -1;
-      setText('');
-      return;
-    }
+    if (destination === 'aside') return sendAside();
     // `/feedback <text>` records feedback on this thread's last turn; it is never sent to the model.
     const feedback = /^\/feedback(?:\s+([\s\S]*))?$/.exec(sent);
     if (feedback) {
       const body = feedback[1]?.trim() ?? '';
       if (!body)
         return showToast('Usage: /feedback <what you want to say about this thread>', 'warn', {
-          thread: activeThreadId.peek(),
+          thread: threadId,
         });
       stopDictation.current?.();
       inputHistory.push(sent);
-      historyIdx = -1;
+      history.current.index = -1;
       const about = aboutTarget.peek();
       const aimed = about ? { about, ...(about.turnId ? { turnId: about.turnId } : {}) } : {};
-      if (await giveFeedback(activeThreadId.value, body, aimed)) {
-        setText('');
-        aboutTarget.value = null;
+      if (await giveFeedback(threadId, body, aimed)) {
+        clearSent();
+        if (aboutTarget.peek() === about) aboutTarget.value = null;
       }
       return;
     }
     // With an approval waiting, sending declines it and tells the agent why: the text rides the
     // rejection as its note (the resolve route's note), instead of queueing behind the blocked turn.
-    const waitingApproval = promptsForThread(prompts.peek(), activeThreadId.peek()).find(
+    const waitingApproval = promptsForThread(prompts.peek(), threadId).find(
       (p) => p.kind === 'approval',
     );
     if (waitingApproval && sent && !ready.length) {
       stopDictation.current?.();
       inputHistory.push(sent);
-      historyIdx = -1;
-      if (await resolvePrompt(waitingApproval.id, 'reject', undefined, { note: sent })) setText('');
+      history.current.index = -1;
+      if (await resolvePrompt(waitingApproval.id, 'reject', undefined, { note: sent })) clearSent();
       return;
     }
     stopDictation.current?.();
     if (sent) inputHistory.push(sent);
-    historyIdx = -1;
+    history.current.index = -1;
     setText('');
     const attached = images;
     setImages([]);
@@ -771,7 +765,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
     if (about) aboutTarget.value = null;
     // Unsent text and images come back unless something new was added meanwhile.
     if (!(await sendMessage(outgoing, ready, delivery ? { delivery } : {}))) {
-      if (about) aboutTarget.value = about;
+      if (about && threadId === activeThreadId.peek()) aboutTarget.value = about;
       setText((current) => current || sent);
       setImages((current) => (current.length ? current : attached));
       return;
@@ -788,30 +782,30 @@ function ChatInput({ showVoiceControls = true } = {}) {
     if (e.key === 'ArrowUp' && !text.includes('\n')) {
       if (inputHistory.length === 0) return;
       e.preventDefault();
-      if (historyIdx === -1) historyIdx = inputHistory.length;
-      historyIdx = Math.max(0, historyIdx - 1);
-      setText(inputHistory[historyIdx]);
+      if (history.current.index === -1) history.current.index = inputHistory.length;
+      history.current.index = Math.max(0, history.current.index - 1);
+      setText(inputHistory[history.current.index]);
     }
     if (e.key === 'ArrowDown' && !text.includes('\n')) {
-      if (historyIdx === -1) return;
+      if (history.current.index === -1) return;
       e.preventDefault();
-      historyIdx += 1;
-      if (historyIdx >= inputHistory.length) {
-        historyIdx = -1;
+      history.current.index += 1;
+      if (history.current.index >= inputHistory.length) {
+        history.current.index = -1;
         setText('');
       } else {
-        setText(inputHistory[historyIdx]);
+        setText(inputHistory[history.current.index]);
       }
     }
   };
 
   return html`
-    <${SubagentStrip} threadId=${activeThreadId.value} />
+    <${SubagentStrip} threadId=${threadId} />
     <div class="chat-input-bar ${dragging ? 'chat-input-dragging' : ''}" style="position: relative"
       onDragOver=${handleDragOver} onDragLeave=${() => setDragging(false)} onDrop=${handleDrop}>
-      <${ActionPalette} onSend=${handleSubmit} />
+      <${ActionPalette} draftKey=${key} onSend=${handleSubmit} />
       <div class="chat-input-main">
-        <${QueuedRows} threadId=${activeThreadId.value} />
+        <${QueuedRows} threadId=${threadId} />
         ${
           aboutTarget.value
             ? html`<div class="about-row"><span class="about-chip" title="Your message will be tagged to this">About: ${aboutTarget.value.label}<button type="button" aria-label="Remove the tag" onClick=${() => {
@@ -830,11 +824,16 @@ function ChatInput({ showVoiceControls = true } = {}) {
             : null
         }
         <div class="composer-row">
-        <${DestinationLabel} config=${settingsConfig.value} />
+          <${DestinationLabel} config=${settingsConfig.value} />
+          <button class="composer-audience" type="button" onClick=${() => focusTab('participants')}>
+            <${TabIcon} tab="participants" />${destination === 'aside' ? 'People only' : destination === 'btw' ? 'Draft only' : threadData.value?.conversation?.members ? 'Shared thread' : 'Your thread'}
+          </button>
+        </div>
+        <div class="composer-text">
         <textarea
           ref=${inputRef}
           class="chat-input"
-          placeholder=${aboutTarget.value ? `Message the thread about ${aboutTarget.value.label} · /feedback records it as feedback on it` : 'Message the thread · ↑ history · paste or drop images'}
+          aria-label="Draft message" placeholder=${aboutTarget.value ? `Message the thread about ${aboutTarget.value.label} · /feedback records it as feedback on it` : destination === 'aside' ? 'Write an aside…' : destination === 'btw' ? 'Draft a private question…' : 'Reply in this thread…'}
           value=${text}
           onInput=${(e) => {
             // "/" typed into an empty box opens the actions palette (and goes no further).
@@ -845,19 +844,18 @@ function ChatInput({ showVoiceControls = true } = {}) {
             }
             const routed = routeTyped(e.target.value, settingsConfig.peek());
             if (routed) {
-              composerDestination.value = routed.destination;
-              setText(routed.text);
+              updateDraft(key, routed);
               return;
             }
             setText(e.target.value);
           }}
           onKeyDown=${handleKeyDown}
           onPaste=${handlePaste}
-          rows="1"
+          rows="2"
         ></textarea>
         </div>
         ${(() => {
-          const waiting = promptsForThread(prompts.value, activeThreadId.value);
+          const waiting = promptsForThread(prompts.value, threadId);
           const approval = waiting.find((p) => p.kind === 'approval');
           if (destination === 'aside')
             return asideError
@@ -887,7 +885,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
               id: 'attach',
               render: () =>
                 html`<button tabindex="-1" class="chat-voice-btn chat-attach-btn" onClick=${() => fileRef.current?.click()}
-                  title="Attach images" aria-label="Attach images">📎</button>`,
+                  title="Attach images" aria-label="Attach images"><${TabIcon} tab="attach" /></button>`,
             },
             ...(showVoiceControls && dictationSupported
               ? [
@@ -895,7 +893,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
                     id: 'dictate',
                     render: () =>
                       html`<button tabindex="-1" class="chat-voice-btn ${listening ? 'chat-voice-on' : ''}" onClick=${toggleDictation}
-                        title=${listening ? 'Stop dictation' : 'Dictate'} aria-pressed=${listening}>${listening ? '■' : '🎙'}</button>`,
+                        title=${listening ? 'Stop dictation' : 'Dictate'} aria-pressed=${listening}>${listening ? '■' : html`<${TabIcon} tab="mic" />`}</button>`,
                   },
                 ]
               : []),
@@ -905,7 +903,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
                     id: 'speak',
                     render: () =>
                       html`<button tabindex="-1" class="chat-voice-btn ${speakReplies.value ? 'chat-voice-on' : ''}" onClick=${toggleSpeakReplies}
-                        title=${speakReplies.value ? 'Stop reading replies aloud' : 'Read replies aloud'} aria-pressed=${speakReplies.value}>${speakReplies.value ? '🔊' : '🔈'}</button>`,
+                        title=${speakReplies.value ? 'Stop reading replies aloud' : 'Read replies aloud'} aria-pressed=${speakReplies.value}><${TabIcon} tab="speak" /></button>`,
                   },
                 ]
               : []),
@@ -929,7 +927,7 @@ function ChatInput({ showVoiceControls = true } = {}) {
             },
           ]}
           context=${{
-            threadId: activeThreadId.value,
+            threadId,
             text,
             setText,
             destination,
@@ -1048,6 +1046,8 @@ function SubagentRecordNotice({ meta }) {
 }
 
 /** "10:35 AM, Mon 2 Nov": a message's time, shown on hover (concept-v4 keeps no time inline). */
+const timeOfDay = (timestamp) =>
+  new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const sentAt = (msg) =>
   new Date(msg.timestamp).toLocaleString([], {
     hour: 'numeric',
@@ -1057,32 +1057,40 @@ const sentAt = (msg) =>
     month: 'short',
   });
 
-/** What Foundry added to this turn (the context layers its reply records), on your message. */
-/** What Foundry added to the turn under the user's message: † marks the chorus (regions whose Warden
- * chimed in); standing context (instructions, conventions, thread state) is counted apart, muted. */
-function FoundryAdded({ turnId }) {
-  if (!turnId) return null;
-  const reply = messages.value.find((m) => m.turnId === turnId && m.actor !== 'user');
-  const chimes = reply?.meta?.chorusChimes ?? [];
-  const layers = reply?.meta?.injectedLayers ?? [];
-  if (!chimes.length && !layers.length) return null;
-  const title = [
-    ...(chimes.length ? ['Chorus:', ...chimes.map((region) => `  ${region}`)] : []),
-    ...(layers.length ? ['Standing context:', ...layers.map((l) => `  ${l.id}`)] : []),
-  ].join('\n');
-  return html`<button type="button" class=${`chat-foundry-added${chimes.length ? ' has-chimes' : ''}`} title=${title}
-    onClick=${() => openTurnView(activeThreadId.peek(), turnId)}>
-    ${chimes.length ? html`<span class="chat-foundry-chorus">† ${chimes.length} from the chorus</span>` : null}
-    ${chimes.length && layers.length ? ' · ' : null}
-    ${layers.length ? html`<span class="chat-foundry-standing">${layers.length} standing</span>` : null}
-    ${' · Inspect →'}</button>`;
+/** Read recorded inputs only. Repository links and current settings are not delivery evidence. */
+function additions(reply) {
+  const chimes = reply.meta?.chorusChimes ?? [];
+  const layers = reply.meta?.injectedLayers ?? [];
+  if (!reply.turnId || reply.actor === 'user' || (!chimes.length && !layers.length)) return null;
+  return { turnId: reply.turnId, timestamp: reply.timestamp, chimes, layers };
+}
+
+export function InjectedContext() {
+  const turns = messages.value.map(additions).filter(Boolean).reverse();
+  if (!turns.length) return html`<p class="rp-dim">No additions recorded in the loaded turns.</p>`;
+  return html`<section class="rp-section injected-context" aria-label="Injected context">
+    ${turns.map(
+      (
+        { turnId, timestamp, chimes, layers },
+        index,
+      ) => html`<details key=${turnId} open=${index === 0}>
+      <summary title=${turnId}>${index === 0 ? 'Latest additions' : 'Earlier additions'} · ${timestamp ? timeOfDay(timestamp) : turnId.slice(-8)}</summary>
+      ${chimes.length > 0 && html`<h3 class="rp-section-title">Chorus</h3><div>${chimes.join(' · ')}</div>`}
+      ${
+        layers.length > 0 &&
+        html`<h3 class="rp-section-title">Standing context</h3>
+        ${layers.map((l) => html`<div class="injection-layer" title=${l.hash || undefined}><span>${l.id}</span>${Number.isFinite(l.tokens) && html`<small>~${fmtTokenCount(l.tokens)} tokens</small>`}</div>`)}`
+      }
+      <button class="rp-back" onClick=${() => openTurnView(activeThreadId.peek(), turnId)}>Inspect turn</button>
+    </details>`,
+    )}
+  </section>`;
 }
 
 function UserMessage({ msg, index }) {
   const give = useGiveFeedback(msg);
   return html`
-    <div class=${`chat-msg chat-user${msg.meta?.foundryLine ? ' chat-foundry-line' : ''}`} data-turn-id=${msg.turnId ?? ''} data-actor="user" title=${sentAt(msg)}>
-      <div class="chat-msg-n" aria-hidden="true">t${index + 1}</div>
+    <div class=${`chat-msg chat-user${msg.meta?.foundryLine ? ' chat-foundry-line' : ''}`} data-turn-id=${msg.turnId ?? ''} data-actor="user" title=${`t${index + 1} · ${sentAt(msg)}`}>
       <div class="chat-msg-who">${msg.meta?.postedBy ?? (msg.meta?.scheduledRun ? 'Scheduled run' : msg.meta?.foundryLine ? 'Foundry' : 'You')}${msg.turnId ? html` <${InspectLink} turnId=${msg.turnId} />` : null}</div>
       <${MessageMenu} msg=${msg} index=${index} onFeedback=${give.onFeedback} />
       <${MessageImages} images=${msg.images ?? msg.meta?.images} />
@@ -1101,7 +1109,6 @@ function UserMessage({ msg, index }) {
           ? html`<div class="chat-msg-steered" title="Sent while a turn ran: it went into that turn, which answers it">Steered into the running turn</div>`
           : null
       }
-      <${FoundryAdded} turnId=${msg.turnId} />
       ${tabOnlyLabel(msg) ? html`<div class="chat-msg-time">${tabOnlyLabel(msg)}</div>` : null}
       ${give.form}
     </div>
@@ -1160,24 +1167,6 @@ function PipelineBar({ stages, label, className, onTraceClick, traceId }) {
 function fmtTokenCount(n) {
   if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
   return String(n);
-}
-
-/** Chips showing which layers were in-context when the model responded. */
-function LayerChips({ layers }) {
-  if (!layers?.length) return null;
-  return html`
-    <div class="chat-layers">
-      <span class="chat-layers-prefix">ctx:</span>
-      ${layers.map(
-        (l) => html`
-        <span class="chat-layer-chip"
-              title="${l.id}\nhash: ${l.hash}\n~${l.tokens} tokens">
-          ${l.id}<span class="chat-layer-chip-tokens">${fmtTokenCount(l.tokens)}</span>
-        </span>
-      `,
-      )}
-    </div>
-  `;
 }
 
 function ActivityRow({ a }) {
@@ -1265,7 +1254,6 @@ function AgentMessage({ msg, index, onTraceClick }) {
   const hasTrace = !!msg.traceId;
   const stages = msg.trace?.stages || [];
   const isStreaming = !!msg.streaming;
-  const injectedLayers = msg.meta?.injectedLayers;
   const failure = failurePresentation(msg.meta);
   const give = useGiveFeedback(msg);
 
@@ -1277,9 +1265,8 @@ function AgentMessage({ msg, index, onTraceClick }) {
   const execStage = execIdx >= 0 ? stages[execIdx] : null;
 
   return html`
-    <div class="chat-msg chat-agent ${msg.error ? 'chat-error' : ''} ${isStreaming ? 'chat-streaming' : ''}" data-turn-id=${msg.turnId ?? ''} data-actor="agent" title=${sentAt(msg)}>
-      <div class="chat-msg-n" aria-hidden="true">t${index + 1}</div>
-      <div class="chat-msg-who">${agentWho(msg, execStage)}</div>
+    <div class="chat-msg chat-agent ${msg.error ? 'chat-error' : ''} ${isStreaming ? 'chat-streaming' : ''}" data-turn-id=${msg.turnId ?? ''} data-actor="agent" title=${`t${index + 1} · ${sentAt(msg)}`}>
+      <div class="chat-attribution"><span class="chat-msg-who">${agentWho(msg, execStage)}</span>${msg.timestamp ? html`<time>${timeOfDay(msg.timestamp)}</time>` : null}</div>
       <${MessageMenu} msg=${msg} index=${index} onFeedback=${give.onFeedback} />
       <!-- Pre-execution bar: classify → route → context loading -->
       <${PipelineBar}
@@ -1302,7 +1289,6 @@ function AgentMessage({ msg, index, onTraceClick }) {
           : null
       }
 
-      <${LayerChips} layers=${injectedLayers} />
 
       <${LiveWork} msg=${msg} />
 
@@ -1559,7 +1545,7 @@ function ActionPromptCard({ prompt }) {
                 <button class="prompt-btn prompt-btn-approve" disabled=${resolving} onClick=${async () => {
                   await handleAction('approve');
                   setFull(false);
-                }}>${composerNote.value.trim() ? 'Approve + note' : 'Approve'}</button>
+                }}>${composerNote.value ? 'Approve + note' : 'Approve'}</button>
               </div>
             <//>`
           : null
@@ -1589,13 +1575,13 @@ function ActionPromptCard({ prompt }) {
             onClick=${() => handleAction(opt.id)}
             disabled=${resolving}
             title=${opt.description || ''}
-          >${opt.label}${composerNote.value.trim() ? ' + note' : ''}</button>
+          >${opt.label}${composerNote.value ? ' + note' : ''}</button>
         `,
               )
             : html`
           <button class="prompt-btn prompt-btn-approve"
             onClick=${() => handleAction('approve')}
-            disabled=${resolving}>${composerNote.value.trim() ? 'Approve + note' : 'Approve'}</button>
+            disabled=${resolving}>${composerNote.value ? 'Approve + note' : 'Approve'}</button>
           <select class="prompt-scope" aria-label="Approve for" value=${scope} onChange=${(e) => setScope(e.target.value)}>
             ${SCOPES.map(([id, label, built]) => html`<option key=${id} value=${id} disabled=${!built}>${label}</option>`)}
           </select>
@@ -1694,7 +1680,7 @@ registerBuiltinMainView({
 });
 
 function CenterTabs({ current, ctx }) {
-  const tabs = mainViews('thread');
+  const tabs = mainViews('thread').filter((tab) => tab.id !== 'graph');
   const controls = [
     {
       id: 'thread-view-segments',
@@ -1704,7 +1690,9 @@ function CenterTabs({ current, ctx }) {
           : null,
     },
   ];
-  return html`<div class="center-tab-row"><nav class="center-views band-tabs" role="tablist" aria-label="Center view">
+  return html`<div class="center-tab-row">${
+    (tabs.length > 1 || (current !== 'conversation' && current !== 'graph')) &&
+    html`<nav class="center-views band-tabs" role="tablist" aria-label="Center view">
     ${tabs.map(
       (tab) => html`<button key=${tab.id} role="tab"
         class="center-view ${current === tab.id ? 'center-view--active' : ''}" aria-selected=${current === tab.id}
@@ -1714,7 +1702,8 @@ function CenterTabs({ current, ctx }) {
           activePanel.value = tab.id;
         }}>${tab.label}</button>`,
     )}
-  </nav>
+  </nav>`
+  }
   <${SectionList} slot="center.tabs.controls" items=${controls} context=${ctx} />
   </div>`;
 }
@@ -1790,7 +1779,7 @@ export function Conversation({ onTraceSelect, onLayerClick }) {
         <${SectionSlot} name="conversation.header" context=${convCtx}>
           ${flags.showHeaderBand ? html`<${ContextBar} showContextFill=${flags.showContextFill} />` : null}
         </${SectionSlot}>
-        ${flags.showCenterTabs ? html`<${CenterTabs} current=${view} ctx=${convCtx} />` : null}
+        ${flags.showCenterTabs && view !== 'graph' ? html`<${CenterTabs} current=${view} ctx=${convCtx} />` : null}
       </header>
       <${ThreadToast} threadId=${threadId} />
       ${
@@ -1812,8 +1801,7 @@ export function Conversation({ onTraceSelect, onLayerClick }) {
           msgList.length === 0
             ? html`
           <div class="conv-empty">
-            Type a message below to start a conversation.<br/>
-            Messages are routed through the agent pipeline.
+            <${TabIcon} tab="threads" /><strong>Start a conversation</strong>
           </div>
         `
             : null
@@ -1840,7 +1828,7 @@ export function Conversation({ onTraceSelect, onLayerClick }) {
       ${
         threadData.value?.meta?.spawn?.observed
           ? html`<${SubagentRecordNotice} meta=${threadData.value.meta} />`
-          : html`<${ChatInput} showVoiceControls=${flags.showVoiceControls} />`
+          : html`<${ChatInput} key=${threadId} threadId=${threadId} showVoiceControls=${flags.showVoiceControls} />`
       }
     </div>
   `;

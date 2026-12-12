@@ -18,11 +18,14 @@ import { Modal } from './modal.js';
 import { SizeControls } from './panel-sizes.js';
 import {
   activeProjectId,
+  activeThreadId,
   authFetch,
+  browsedProject,
   createProject,
-  feedbackInboxOpen,
-  forgeMasterOpen,
+  isScope,
   openProjectHome,
+  projectHomeOpen,
+  projectListScope,
   projects,
   selectScope,
   showToast,
@@ -291,7 +294,8 @@ function CollapsedStrip() {
 /** `folded`: renders the collapsed strip when the Left Rail folds; stays expanded inside Right Panel. */
 export function ProjectSidebar({ folded = false } = {}) {
   const all = projects.value;
-  const active = activeProjectId.value;
+  const scope = projectListScope();
+  const active = isScope(scope) ? null : scope;
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -304,11 +308,14 @@ export function ProjectSidebar({ folded = false } = {}) {
     return html`<${CollapsedStrip} />`;
   }
 
-  const forge = forgeMasterOpen.value;
-  const inbox = feedbackInboxOpen.value;
+  const forge = scope === '@forge';
+  const inbox = scope === '@feedback';
   const pinned = forge || inbox;
   const openFeedback = feedbackIn().filter((item) => item.inbox === 'open').length;
-  const handleSelect = (id) => openProjectHome(id);
+  const handleSelect = (id) => {
+    if (!activeThreadId.value || projectHomeOpen.value) return openProjectHome(id);
+    browsedProject.value = id;
+  };
 
   return html`
     <div class="proj-sidebar nav-column">
@@ -327,7 +334,7 @@ export function ProjectSidebar({ folded = false } = {}) {
           <div class="proj-defaults nav-pinned" role="group" aria-label="Pinned scopes">
             <div
               class="proj-item proj-global ${!active && !pinned ? 'proj-active' : ''}"
-              onClick=${() => openProjectHome(null)}
+              onClick=${() => handleSelect(null)}
             >
               <span class="proj-runtime-icon">*</span>
               <div class="proj-item-body">

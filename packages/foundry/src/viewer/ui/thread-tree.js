@@ -26,13 +26,11 @@ import {
 import { isDangerous, STATES, StatusIcon } from './status-icons.js';
 import {
   activePanel,
-  activeProjectId,
   activeThreadId,
   allThreads,
   executeAction,
-  feedbackInboxOpen,
-  forgeMasterOpen,
-  projects,
+  openProjectHome,
+  projectListScope,
   promptCounts,
   prompts,
   railExpanded,
@@ -343,7 +341,7 @@ function FeedbackByProject() {
                     selectScope(projectId);
                     activePanel.value = 'feedback';
                   }}>
-                  <span>${projectId ? projects.value.find((p) => p.id === projectId)?.label || projectId : 'Global'}</span>
+                  <span>${projectLabel(projectId)}</span>
                   <span class="feedback-dim">${counts.open} open / ${counts.total}</span>
                 </button>`,
               )
@@ -356,18 +354,13 @@ function FeedbackByProject() {
 
 /** The selected scope's threads: a project's, Global's, or a Foundry scope's (Forge Master, Feedback). */
 export function ThreadList() {
-  const forge = forgeMasterOpen.value;
-  const inbox = feedbackInboxOpen.value;
+  const scope = projectListScope();
+  const forge = scope === '@forge';
+  const inbox = scope === '@feedback';
   const pinned = forge || inbox;
   const selectedThread = activeThreadId.value;
-  const activeProject = pinned ? null : activeProjectId.value;
-  const scopeLabel = forge
-    ? 'Forge Master'
-    : inbox
-      ? 'Feedback'
-      : activeProject
-        ? projects.value.find((p) => p.id === activeProject)?.label || activeProject
-        : 'Global';
+  const activeProject = pinned ? null : scope;
+  const scopeLabel = forge ? 'Forge Master' : inbox ? 'Feedback' : projectLabel(activeProject);
   const empty = forge
     ? 'No Forge Master threads yet: ask it about this Foundry'
     : inbox
@@ -394,7 +387,10 @@ export function ThreadList() {
         ${activeProject ? html`<${ChorusBadges} projectId=${activeProject} />` : null}
       </div>
 
-      <button type="button" class="rail-new-thread rail-new-thread--block" onClick=${() => openNewThread()}>+ New thread</button>
+      <div class="scope-actions">
+        ${!pinned && html`<button type="button" class="project-home-link" onClick=${() => openProjectHome(activeProject)}>${activeProject ? 'Project home' : 'Global home'}</button>`}
+        <button type="button" class="rail-new-thread rail-new-thread--block" onClick=${() => openNewThread({ where: scope })}>+ New thread</button>
+      </div>
       ${activeProject ? html`<${FeedbackStrip} projectId=${activeProject} />` : null}
 
       <div class="sidebar-threads-list">

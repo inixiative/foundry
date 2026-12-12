@@ -104,6 +104,7 @@ test('the thread header shows the chorus status beside the participants, live fr
 
     push(host({ status: 'starting', reason: 'start', held: 0 }));
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);
+    await page.locator('.band-toggle').click();
     const pill = page.locator('.band-who .band-chorus');
     await pill.filter({ hasText: 'Loading' }).waitFor();
     expect(await pill.locator('.band-glyph').textContent()).toBe('✦');

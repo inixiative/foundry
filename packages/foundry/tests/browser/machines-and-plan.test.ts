@@ -170,7 +170,8 @@ test('threads on another machine are badged and filterable; a recorded plan fill
     // opens the Watchtower filtered to it, with a removable chip.
     await page.locator('.watchtower-button').click();
     await tower.waitFor({ state: 'detached' });
-    await page.locator('.rail-toggle-btn', { hasText: 'Status' }).click();
+    await page.locator('.rail-toggle-btn.is-active').click();
+    await page.locator('.rail-toggle-btn[data-rail-id="status"]').click();
     const other = page.locator('.machine-status-other', { hasText: 'studio Mac' });
     await other.locator('.machine-status-count', { hasText: '1 open thread' }).waitFor();
     expect(await other.locator('.bar2').count()).toBe(0);

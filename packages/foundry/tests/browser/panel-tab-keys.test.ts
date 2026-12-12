@@ -55,8 +55,12 @@ test('tab icons and number keys open the right panel on their tab', async () => 
     await page.goto(`${origin}/#thread=main&detail=1`);
     await page.locator('textarea.chat-input').waitFor();
     await title.filter({ hasText: 'Context' }).waitFor();
-    // Context leads with where the work lives: GitHub, the ticket, Slack, then what it runs on.
-    const sections = await page.locator('.right-panel .rp-section-title').allInnerTexts();
+    // Context keeps reference material in a closed disclosure.
+    const reference = page.locator('.right-panel .rp-reference');
+    expect(await reference.locator('[aria-label="GitHub"]').isVisible()).toBe(false);
+    await reference.locator('summary').click();
+    await reference.locator('[aria-label="GitHub"]').waitFor();
+    const sections = await reference.locator('.rp-section-title').allInnerTexts();
     expect(sections.slice(0, 4).map((t: string) => t.toLowerCase())).toEqual([
       'github',
       'ticket',
@@ -108,9 +112,27 @@ test('tab icons and number keys open the right panel on their tab', async () => 
     await page.locator('.right-panel .plan').waitFor();
     await page.keyboard.press('Alt+Digit3');
     await page.locator('.right-panel .loop-view').waitFor();
-    expect(await page.locator('.center-views .center-view--active').innerText()).toContain(
-      'Thread',
-    );
+    expect(await box.isVisible()).toBe(true);
+    expect(await page.locator('.panel-center .center-views').count()).toBe(0);
+    expect(await page.locator('.panel-center .thread-segment').count()).toBe(3);
+
+    // Graph is a temporary canvas. Both ways out preserve the conversation and draft.
+    await box.fill('Continue the draft');
+    await page.locator('.rp-graph').click();
+    await page.locator('.graph-panel').waitFor();
+    await page.waitForFunction(() => location.hash.includes('panel=graph'));
+    await page.locator('.graph-back').click();
+    await box.waitFor();
+    expect(await box.inputValue()).toBe('Continue the draft');
+    expect(await page.locator('.graph-panel').count()).toBe(0);
+    await page.keyboard.press('Alt+Digit2');
+    await page.locator('.right-panel .plan').waitFor();
+    await page.locator('.rp-graph').click();
+    await page.locator('.graph-loop').click();
+    await page.locator('.right-panel .loop-view').waitFor();
+    await page.keyboard.press('Alt+Digit1');
+    await box.waitFor();
+    expect(await box.inputValue()).toBe('Continue the draft');
     expect(errors).toEqual([]);
   } finally {
     await releaseAll(cleanup);

@@ -317,14 +317,13 @@ const suggestions = await store.aggregateSuggestions();
 
 Preact + HTM + Signals UI (~5KB runtime, no build step).
 
-**Three-panel layout:**
-- **Left:** Thread tree (file-tree style), layers (colored dots), agents, live events
-- **Center:** Conversation timeline with colored layer bands between spans
-- **Right:** Detail drawer — span detail, layer detail, corrections
+### Thread workspace
 
-### Layer Bands
+Threads, Board, Watchtower, Scheduled, Settings and Analytics share the top row. The left heading switches between Attention, Open threads, Projects and Status. Browsing another project keeps the current conversation open. New thread starts with the project in view and asks where to create it.
 
-Thin colored strips between agent calls. Each layer gets a persistent color (hashed from ID). Hover shows name, click opens detail in right drawer. Visual density indicator for "how much context was in play."
+The thread header shows the project, branch, status, sharing and warnings. The down chevron reveals participants and run controls. The tabs select what you read. **To** selects where the draft goes. Sending to `/btw` remains unavailable.
+
+On the right, Graph opens a wide view with a route to the work loop. Plan shows a checklist and requests awaiting an answer. Context lists recorded additions by turn, with reference material and usage under a disclosure. Participants shows access. All panels opens the other tools and lets you pin them. Each side has a width chevron and a separate collapse control.
 
 ### Hotkeys
 
@@ -337,12 +336,12 @@ are ⌥ chords; their plain forms act only where no message box is shown. Hold �
 | Key | Action |
 |-----|--------|
 | `⌥T` `⌥B` `⌥H` `⌥D` | Threads · Board · Watchtower · Scheduled |
-| `⌥1` (or `⌘`) · `⌥G` | Thread · the turn graph, in the centre |
-| `⌥2`–`⌥0` (or `⌘`) | Right panel: Plan · Loop · Work · Context · Participants · Permissions · Heralds · Pointers · Feedback (the open tab's key folds it; Artifacts has no key) |
+| `⌥1` (or `⌘`) · `⌥G` | Thread · Graph (Back to thread returns to the conversation) |
+| `⌥2`–`⌥0` (or `⌘`) | Right panel: Plan · Loop · Work · Context · Participants · Permissions · Heralds · Reminders · Feedback (the open tab's key folds it; Artifacts has no key) |
 | `⌥[` `⌥⇧[` · `⌥]` `⌥⇧]` | Left list smaller · larger · right panel smaller · larger |
 | `⌥↑` `⌥↓` | Step through the turn view |
 | `⌥↵` `⌥⌫` · `⌥←` `⌥→` | Approve · reject the waiting card · previous · next card |
-| `⌥,` `⌥.` | Left rail: Attention · Open · Projects · Status |
+| `⌥,` `⌥.` | Left list · Attention · Open threads · Projects · Status |
 | `⌥F` `⌥V` · `⌥⇧F` | Attach · voice · Search everything |
 | `⌥/` `⌥N` · `⌥K` `⌘K` | Actions for this thread · new thread · command palette |
 | `⌥?` | Help |
@@ -414,7 +413,7 @@ open re-checks the paired Kingdoms, and losing authorization from every paired K
 | `events`, `events:<threadId>` | recent events (runtime-wide or the thread's) | new events (runtime errors always) |
 | `flow:<threadId>` | the thread's recent turns as recorded flows (phase rows, sealed plan, spans, delivery, task lists), learning history, committed revisions, live review status; bounded, provider payloads reduced to counts | a changed turn, new learning outcomes, changed knowledge or review status; re-read at most every 250 ms after a journal notice or thread signal (an unreadable turn is retried, then sent as `unreadable`; quarantined learning is withheld with its reason) |
 
-The viewer's graph panel (center panel → Graph, or `g`) holds `flow:<threadId>` only while a flow
+The viewer's graph panel (right rail → Graph, or `⌥G`) holds `flow:<threadId>` only while a flow
 view is on screen: the thread graph (subagent threads under their parent), one turn's loop
 (input → domain assessment → sealed plan → delivered layers → executor → guards → delivery
 → writeback), and the learning loop per domain across turns. Builders live in `ui/flow-graph.js`;

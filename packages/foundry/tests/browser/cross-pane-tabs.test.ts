@@ -21,7 +21,7 @@ const { chromium } = createRequire(import.meta.url)(
   process.env.FOUNDRY_QA_PLAYWRIGHT ?? 'playwright',
 );
 
-test('cross-pane tab placement moves tabs between Left Rail and Right Panel with hotkeys, empty states, collapsed strip, command palette, and safe-ui bypass', async () => {
+test('saved tab placement survives hidden controls, shortcuts and restore, while safe UI ignores it', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-cross-pane-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -56,6 +56,7 @@ test('cross-pane tab placement moves tabs between Left Rail and Right Panel with
     config.agents = defaultAgents();
     config.setupComplete = true;
     config.projects.shop = { id: 'shop', path: join(dir, 'shop'), label: 'acme-shop' };
+    config.ui = { panelPlacement: { plan: 'left', status: 'right' } };
     await configStore.save(config);
 
     const viewer = createViewer({
@@ -86,35 +87,17 @@ test('cross-pane tab placement moves tabs between Left Rail and Right Panel with
     const errors: string[] = [];
     page.on('pageerror', (e: Error) => errors.push(e.message));
 
-    // 1. Move Plan (Right Panel -> Left Rail) and Status (Left Rail -> Right Panel) in Settings -> Appearance.
+    // Saved choices still apply while the configuration controls are hidden.
     await page.goto(`${origin}/settings/appearance`);
     await page.locator('h1.settings-title', { hasText: 'Appearance' }).waitFor();
+    expect(await page.locator('[data-move-tab]:visible, [data-reset-tab]:visible').count()).toBe(0);
 
-    await page
-      .locator('[data-slot-group="rightPanel.tabs"] [data-tab-row="plan"] [data-move-tab="plan"]')
-      .click();
-    const movedPlanBtn = page.locator(
-      '[data-slot-group="leftRail.tabs"] [data-tab-row="plan"] [data-reset-tab="plan"]',
-    );
-    await movedPlanBtn.waitFor();
-    expect(await movedPlanBtn.innerText()).toBe('Return to Right');
-
-    await page
-      .locator('[data-slot-group="leftRail.tabs"] [data-tab-row="status"] [data-move-tab="status"]')
-      .click();
-    const movedStatusBtn = page.locator(
-      '[data-slot-group="rightPanel.tabs"] [data-tab-row="status"] [data-reset-tab="status"]',
-    );
-    await movedStatusBtn.waitFor();
-    expect(await movedStatusBtn.innerText()).toBe('Return to Left');
-
-    // 2. Open workspace with active thread: Plan is in Left Rail (absent from Right Panel),
-    // Status is in Right Panel (absent from Left Rail).
     await page.goto(`${origin}/#thread=shop-1&detail=1`);
     await page.locator('textarea.chat-input').waitFor();
+    const railMenu = page.locator('.rail-toggle-btn.is-active');
+    const allPanels = page.locator('.rp-all');
+    await railMenu.click();
     await page.locator('.rail-toggle-btn[data-rail-id="plan"]').waitFor();
-    await page.locator('.rp-tab[data-rtab-id="status"]').waitFor();
-    expect(await page.locator('.rp-tab[data-rtab-id="plan"]').count()).toBe(0);
     expect(await page.locator('.rail-toggle-btn[data-rail-id="status"]').count()).toBe(0);
 
     // Clicking Plan in Left Rail renders the thread's plan cleanly.
@@ -123,6 +106,7 @@ test('cross-pane tab placement moves tabs between Left Rail and Right Panel with
     await page.locator('.nav-rail .rp-title', { hasText: 'Plan' }).waitFor();
 
     // Pressing Alt+2 (Plan's hotkey) activates Plan in Left Rail even after switching tabs or folding the rail.
+    await railMenu.click();
     await page.locator('.rail-toggle-btn[data-rail-id="attention"]').click();
     await page.locator('.rail-toggle-btn.is-active[data-rail-id="attention"]').waitFor();
     await page.locator('.chat-input').focus();
@@ -143,8 +127,14 @@ test('cross-pane tab placement moves tabs between Left Rail and Right Panel with
     await page.keyboard.press('Alt+Comma');
     await page.locator('.rail-toggle-btn.is-active[data-rail-id="plan"]').waitFor();
 
-    // 3. Status moved to Right Panel renders in expanded view + collapsed 44px strip with icon.
-    await page.locator('.rp-tab[data-rtab-id="status"]').click();
+    // Status moved to Right Panel renders in the full list and stays pinned while active.
+    await allPanels.click();
+    await page.locator('.rp-option[data-rtab-id="status"]').waitFor();
+    expect(
+      await page.locator('.rp-option[data-rtab-id="plan"],.rp-tab[data-rtab-id="plan"]').count(),
+    ).toBe(0);
+    await page.locator('.rp-option[data-rtab-id="status"]').click();
+    await page.locator('.rp-tab.is-active[data-rtab-id="status"]').waitFor();
     await page.locator('.right-panel .rp-title', { hasText: 'Status' }).waitFor();
     await page
       .locator('.right-panel .rp-info', { hasText: 'This machine, daemon health, and resources' })
@@ -161,7 +151,7 @@ test('cross-pane tab placement moves tabs between Left Rail and Right Panel with
     await stripStatus.click();
     await page.locator('.right-panel .machine-status').waitFor();
 
-    // 4. With NO thread open (empty thread list snapshot), moved Plan in Left Rail shows a clean
+    // With no thread open (empty thread list snapshot), moved Plan in Left Rail shows a clean
     // empty-state prompt instead of crashing, while moved Status in Right Panel remains usable.
     const noThreadPage = await (
       await browser.newContext({ viewport: { width: 1500, height: 900 } })
@@ -210,27 +200,27 @@ test('cross-pane tab placement moves tabs between Left Rail and Right Panel with
     await noThreadPage.locator('.right-panel .machine-status').waitFor();
     await noThreadPage.close();
 
-    // 5. Command Palette moves the active right tab to Left Rail and normalizes the old side's active tab.
+    // The palette offers neither move command. The active panel remains intact.
     await page.locator('.rp-tab[data-rtab-id="context"]').click();
     await page.locator('.right-panel .rp-title', { hasText: 'Context' }).waitFor();
-    await page.locator('body').click({ position: { x: 800, y: 300 } });
-    await page.keyboard.press('Control+k');
-    await page.locator('.command-input').fill('Move active right tab');
-    await page
-      .locator('.command-item', { hasText: 'Move active right tab (Context) to Left Rail' })
-      .click();
-    await page.locator('.rail-toggle-btn.is-active[data-rail-id="context"]').waitFor();
-    expect(await page.locator('.rp-tab[data-rtab-id="context"]').count()).toBe(0);
-    // Right Panel normalized to a valid remaining tab (not stuck on dead 'context').
-    expect(await page.locator('.rp-tab.is-active').count()).toBe(1);
+    await page.keyboard.press('Alt+KeyK');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('command-input'));
+    await page.locator('.command-input').fill('Move active');
+    await page.locator('.command-empty').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.rp-tab.is-active[data-rtab-id="context"]').waitFor();
 
-    // 6. ?safe-ui=1 ignores panelPlacement and restores Plan (Right) and Status (Left) to defaults.
+    // Safe UI ignores panelPlacement. Check both menus, including tabs beyond the shortcuts.
     await page.goto(`${origin}/?safe-ui=1#thread=shop-1&detail=1`);
     await page.locator('textarea.chat-input').waitFor();
     await page.locator('.rp-tab[data-rtab-id="plan"]').waitFor();
+    await railMenu.click();
     await page.locator('.rail-toggle-btn[data-rail-id="status"]').waitFor();
     expect(await page.locator('.rail-toggle-btn[data-rail-id="plan"]').count()).toBe(0);
-    expect(await page.locator('.rp-tab[data-rtab-id="status"]').count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await allPanels.click();
+    await page.locator('.rp-option[data-rtab-id="plan"]').waitFor();
+    expect(await page.locator('.rp-option[data-rtab-id="status"]').count()).toBe(0);
 
     expect(errors).toEqual([]);
   } finally {
@@ -316,6 +306,10 @@ test('Projects moved to Right Panel filters threads per selected scope while thr
     await page.locator('.right-panel .nav-projects').waitFor();
     const rightThreads = page.locator('.right-panel .thread-list .tree-node');
 
+    const composer = page.locator('textarea.chat-input');
+    const destination = page.locator('.composer-destination');
+    await composer.fill('/aside Keep this in Checkout redesign');
+    expect(await destination.getAttribute('data-destination')).toBe('aside');
     // Selecting acme-shop filters Right Panel ThreadList to only shop's threads.
     await page.locator('.right-panel .nav-projects').getByText('acme-shop').click();
     await rightThreads.filter({ hasText: 'Checkout redesign' }).waitFor();
@@ -327,6 +321,36 @@ test('Projects moved to Right Panel filters threads per selected scope while thr
     await rightThreads.filter({ hasText: 'Invoice webhooks' }).waitFor();
     expect(await rightThreads.filter({ hasText: 'Checkout redesign' }).count()).toBe(0);
     expect(await rightThreads.filter({ hasText: 'Global scratch' }).count()).toBe(0);
+
+    // Browsing a second project leaves the original conversation and draft untouched.
+    expect(await page.locator('.context-bar-title').innerText()).toBe('Checkout redesign');
+    expect(await composer.inputValue()).toBe('Keep this in Checkout redesign');
+    expect(new URL(page.url()).hash).toContain('thread=shop-1');
+    await page.locator('.right-panel .rail-new-thread--block').click();
+    const picker = page.locator('.new-thread-modal');
+    await picker.locator('[data-run="start"]', { hasText: 'Start in acme-billing' }).waitFor();
+    expect(await picker.locator('[data-run="where"]').inputValue()).toBe('billing');
+    await picker.getByRole('button', { name: /Cancel/ }).click();
+    expect(await composer.inputValue()).toBe('Keep this in Checkout redesign');
+
+    // Choosing a thread commits the switch. Drafts stay with the thread that owns them.
+    await rightThreads.filter({ hasText: 'Invoice webhooks' }).click();
+    await page.locator('.context-bar-title', { hasText: 'Invoice webhooks' }).waitFor();
+    await page.waitForFunction(
+      () => location.hash.includes('thread=bill-1') && location.hash.includes('project=billing'),
+    );
+    expect(await composer.inputValue()).toBe('');
+    expect(await destination.getAttribute('data-destination')).toBe('thread');
+    await composer.fill('A separate billing draft');
+    await page.locator('.right-panel .nav-projects').getByText('acme-shop').click();
+    await rightThreads.filter({ hasText: 'Checkout redesign' }).click();
+    await page.locator('.context-bar-title', { hasText: 'Checkout redesign' }).waitFor();
+    expect(await composer.inputValue()).toBe('Keep this in Checkout redesign');
+    expect(await destination.getAttribute('data-destination')).toBe('aside');
+    await page.reload();
+    await page.locator('.context-bar-title', { hasText: 'Checkout redesign' }).waitFor();
+    expect(await composer.inputValue()).toBe('Keep this in Checkout redesign');
+    expect(await destination.getAttribute('data-destination')).toBe('aside');
 
     // Selecting Global filters Right Panel ThreadList to only global threads.
     await page.locator('.right-panel .nav-projects').getByText('Global').click();

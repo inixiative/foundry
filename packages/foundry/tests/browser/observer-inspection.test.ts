@@ -511,6 +511,7 @@ test('Turn Context shows historical pending learning that stays fixed after comm
     // Current knowledge inspection in the thread view.
     await observer.getByRole('button', { name: 'Clear', exact: true }).click();
     const current = observer.locator('.panel-right');
+    await current.locator('.rp-reference > summary').click();
     await current
       .locator('.detail-section-title')
       .filter({ hasText: /^Thread knowledge \(current\)$/ })
@@ -562,6 +563,7 @@ test('Turn Context shows historical pending learning that stays fixed after comm
       let overflow = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       await p.screenshot({ path: join(f.output, `turn-context-${width}.png`), fullPage: true });
       await p.getByRole('button', { name: 'Clear', exact: true }).click();
+      await p.locator('.rp-reference > summary').click();
       await p
         .locator('.panel-right')
         .getByText(/^conventions: /)

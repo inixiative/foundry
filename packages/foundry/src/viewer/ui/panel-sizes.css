@@ -1,25 +1,33 @@
-/* Panel sizes in steps (panel-sizes.js). Every pair stacks, narrow above widen, in one button's width. */
+/* Mirrored width controls at the inner edge of each side. */
 .size-controls {
   display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-left: auto;
-  align-self: flex-start;
-}
-.size-btn {
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 22px;
+  flex: none;
+}
+.size-controls--left {
+  flex-direction: row-reverse;
+}
+.size-btn,
+.size-collapse,
+.band-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
   background: none;
   color: hsl(var(--muted-foreground));
   cursor: pointer;
 }
-.size-btn:hover {
-  background: hsl(var(--muted));
+.size-collapse {
+  width: 22px;
+  font-size: 17px;
+}
+.size-btn:hover,
+.size-collapse:hover,
+.band-toggle:hover {
   color: hsl(var(--foreground));
 }
 .restore-tab {
@@ -58,19 +66,13 @@
 }
 .rail-head-row {
   display: flex;
-  gap: 6px;
+  gap: 2px;
 }
 .rail-head-row .rail-toggle {
   flex: 1;
 }
-/* Both panels' heads start at their top edge, so the pairs sit at the same height. */
-.rail-head-row,
-.rp-head-row {
-  align-items: flex-start;
-}
-.rp-head-row .rp-tabs {
-  flex: 1;
-  min-width: 0;
+.rail-head-row {
+  align-items: center;
 }
 .proj-collapsed-controls {
   display: flex;

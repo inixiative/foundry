@@ -205,6 +205,7 @@ test('Warden loop: before work, after post-hooks (pending, commit, NO_COMMENT), 
     const t1 = await scenario.send('a', 't1', 'Perform the migration');
     await scenario.committed('a', 'architecture');
     await page.reload();
+    await page.locator('.rp-reference > summary').click();
     await page.locator(".chat-msg[data-turn-id='t1'][data-actor='agent']").waitFor();
     await drawer(page)
       .locator(".knowledge-domain[data-domain='architecture'][data-status='learned']")
@@ -284,6 +285,7 @@ test('Warden loop: before work, after post-hooks (pending, commit, NO_COMMENT), 
     const t3 = await scenario.send('a', 't3', 'Continue');
     await scenario.settled('a');
     await page.reload();
+    await page.locator('.rp-reference > summary').click();
     await page.locator(".chat-msg[data-turn-id='t3'][data-actor='agent']").waitFor();
     await drawer(page).locator(".knowledge-domain[data-domain='testing'][data-status]").waitFor();
     const entries = await drawer(page)
@@ -389,6 +391,7 @@ test('Warden loop: before work, after post-hooks (pending, commit, NO_COMMENT), 
     );
     // ---- evidence navigation from thread knowledge to the owning turn ----
     await page.locator('.back-btn').filter({ hasText: 'Clear' }).click();
+    await page.locator('.rp-reference > summary').click();
     // The committed revision's evidence (turn t1) and the latest post-hook (a NO_COMMENT at t3) are distinct controls.
     const revisionEvidence = await text(
       drawer(page).locator(
@@ -425,6 +428,7 @@ test('Warden loop: before work, after post-hooks (pending, commit, NO_COMMENT), 
     const page2 = await fresh.newPage();
     attach(page2, '1440-fresh');
     await page2.goto(`${origin}/#project=P&thread=a`);
+    await page2.locator('.rp-reference > summary').click();
     await page2.locator(".chat-msg[data-turn-id='t55'][data-actor='agent']").waitFor();
     await drawer(page2).locator(".knowledge-domain[data-domain='architecture']").waitFor();
     const archLater = drawer(page2)

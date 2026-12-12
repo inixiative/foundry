@@ -43,18 +43,33 @@
   display: grid;
   gap: 2px;
 }
-/* The label sits at the box's left, in one row with it. */
+/* The address is separate from the switch for reading other views. */
 .composer-row {
   display: flex;
-  align-items: stretch;
-  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.composer-row > textarea {
-  flex: 1;
-  min-width: 0;
+.composer-destination {
+  margin: 0;
+  padding: 4px 8px;
+  font: 600 12px var(--font);
+  background: var(--surface2);
 }
-.composer-row > .composer-destination {
-  margin-bottom: 0;
-  align-self: flex-start;
-  margin-top: 6px;
+.composer-audience,
+.composer-to {
+  font: 500 12px var(--font);
+  color: var(--text-dim);
+}
+.composer-audience {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.composer-audience:hover {
+  color: var(--text);
 }

@@ -86,6 +86,7 @@ test('typing always lands in the message box after clicking around', async () =>
     await typeAfter('tab ', () =>
       page.locator('.rp-strip-tab, .rp-tab', { hasText: 'Context' }).first().click(),
     );
+    await typeAfter('references ', () => page.locator('.rp-reference > summary').click());
     await typeAfter('panel ', () => page.locator('.right-panel .rp-section-title').first().click());
     // Plain letters are typed, never commands: b would open the Board.
     await typeAfter('b ', async () => {});
@@ -361,16 +362,20 @@ test('focus comes back to the message box after a press, a blur, a copy or an ar
     await inBox();
 
     // A press that ends without a click (a drag across the transcript) hands focus back.
-    const title = await page.locator('.context-bar-title').boundingBox();
-    if (!title) throw new Error('no context bar title');
-    await page.mouse.move(title.x + title.width + 40, title.y + 4);
+    const transcript = await page.locator('.chat-messages').boundingBox();
+    if (!transcript) throw new Error('no transcript');
+    // Stay in the blank lower part of the transcript. Dragging through header labels selects text.
+    const x = transcript.x + 40;
+    const y = transcript.y + transcript.height - 80;
+    await page.mouse.move(x, y);
     await page.mouse.down();
     await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
-    await page.mouse.move(title.x + title.width + 80, title.y + 40);
+    await page.mouse.move(x + 40, y + 40);
     await page.waitForTimeout(150);
     // Focus waits while the button is down: a selection may be starting.
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     await page.mouse.up();
+    expect(await page.evaluate(() => getSelection()?.toString().trim())).toBe('');
     await inBox();
 
     // Transcript text selected and copied: once on the clipboard, focus goes back to the box.

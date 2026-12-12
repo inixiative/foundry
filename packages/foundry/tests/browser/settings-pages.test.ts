@@ -226,7 +226,8 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
 
     await page.getByRole('link', { name: 'Workspace' }).click();
     // The pinned scopes live on the rail's Projects view.
-    await page.locator('.rail-toggle-btn', { hasText: 'Projects' }).click();
+    await page.locator('.rail-toggle-btn.is-active').click();
+    await page.locator('.rail-toggle-btn[data-rail-id="projects"]').click();
     // Forge Master is a scope of threads: selecting it lists them, and the URL keeps it.
     await page.locator('.proj-item', { hasText: 'Forge Master' }).click();
     await page.waitForFunction(() => location.hash.includes('forge=1'));

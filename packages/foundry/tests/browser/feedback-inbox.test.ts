@@ -71,7 +71,8 @@ test('/feedback in the composer, the project strip, the thread marker and the pi
     expect(f.attempts).toHaveLength(1);
     expect(await page.locator('.chat-user').count()).toBe(1);
     // The right panel's Feedback tab lists the thread's feedback.
-    await page.locator('.rp-tab', { hasText: 'Feedback' }).click();
+    await page.locator('.rp-all').click();
+    await page.locator('.rp-option[data-rtab-id="feedback"]').click();
     const threadList = page.locator('.thread-feedback');
     await threadList.waitFor();
     expect(await threadList.innerText()).toContain('one paragraph');

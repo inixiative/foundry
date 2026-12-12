@@ -198,15 +198,16 @@ test('Plan shows the about and the checklist, a step opens its turn; Work shows 
 
     // A step's turn opens Thread on that turn.
     await survey.locator('.plan-when').first().click();
-    await page.locator('.center-views .center-view--active', { hasText: 'Thread' }).waitFor();
+    await page.locator('.panel-center textarea.chat-input').waitFor();
     await until(
       async () => (await page.locator('[data-turn-id="turn-2"].chat-msg--focused').count()) > 0,
       'turn 2 focused',
     );
 
     // Work lives in the right panel too: four sections; the file the turn wrote and the commit.
-    expect(await page.locator('.center-view', { hasText: 'Work' }).count()).toBe(0);
-    await page.locator('.rp-tab', { hasText: 'Work' }).click();
+    expect(await page.locator('.panel-center .work').count()).toBe(0);
+    await page.locator('.rp-all').click();
+    await page.locator('.rp-option[data-rtab-id="work"]').click();
     const work = page.locator('.right-panel .work');
     for (const title of ['File changes', 'Commits', 'Pull requests and turns', 'Signets'])
       await work.locator('.rp-section-title', { hasText: title }).waitFor();
@@ -219,7 +220,7 @@ test('Plan shows the about and the checklist, a step opens its turn; Work shows 
     const width = () =>
       page.locator('.panel-right').evaluate((el: Element) => el.getBoundingClientRect().width);
     const normal = await width();
-    const larger = page.getByRole('button', { name: 'Make the right panel larger' });
+    const larger = page.getByRole('button', { name: 'Widen the right panel' });
     await larger.click();
     await page.waitForFunction(
       (n: number) =>
@@ -228,7 +229,7 @@ test('Plan shows the about and the checklist, a step opens its turn; Work shows 
     );
     await page.waitForFunction(() => location.hash.includes('rsize=wide'));
     expect(await larger.count()).toBe(0);
-    const smaller = page.getByRole('button', { name: 'Make the right panel smaller' });
+    const smaller = page.getByRole('button', { name: 'Narrow the right panel' });
     await smaller.click();
     await page.waitForFunction(
       (n: number) =>

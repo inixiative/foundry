@@ -1318,7 +1318,7 @@ export class ConversationService implements ConversationWrapper {
     const thread = this.deps.thread(threadId);
     const settings = thread ? this.settings(thread, record) : null;
     const signets = this.members(threadId).filter(
-      (member) => member.member.kind === 'signet' && !member.ownerClient,
+      (member) => member.listed && member.member.kind === 'signet' && !member.ownerClient,
     );
     return {
       unread: this.pendingNotes(threadId).length,

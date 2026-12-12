@@ -124,9 +124,9 @@ test('thread names: the Foundry name shows until a person names the thread; bran
     expect(await header.locator('.context-bar-chip--branch').innerText()).toBe(
       'feat/thread-names-and-context',
     );
-    // Pull requests and tickets lead the right panel's Context tab.
+    // Pull requests and tickets remain available in the Context references.
+    await page.locator('.rp-reference > summary').click();
     const refs = page.locator('.rp-refs');
-    if (!(await refs.count())) await page.locator('.rp-strip-tab', { hasText: 'Context' }).click();
     const pr = refs.locator('a.thread-ref--github');
     expect(await pr.innerText()).toBe('#60');
     expect(await pr.getAttribute('href')).toBe('https://github.com/inixiative/foundry/pull/60');

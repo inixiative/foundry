@@ -166,16 +166,17 @@ test('the Scheduled view shows schedules as processes, promotes the run that nee
       page
         .locator('.active-rail .tree-node')
         .evaluateAll((els: Element[]) => els.map((e) => (e as HTMLElement).innerText));
-    await page.locator('.rail-toggle-btn', { hasText: 'Open' }).click();
+    const picker = page.locator('.rail-toggle-btn.is-active');
+    await picker.click();
+    const open = page.locator('.rail-toggle-btn:not(.is-active)[data-rail-id="open"]');
+    const openCount = await open.locator('.rail-toggle-badge').innerText();
+    expect(await page.locator('.rail-toggle-btn[data-rail-id="scheduled"]').count()).toBe(0);
+    await open.click();
     await page.locator('.active-rail .tree-node', { hasText: 'Feedback sweep' }).waitFor();
     expect((await railNames()).filter((name) => name.includes('Morning triage'))).toEqual([]);
-    // The Open pill counts what the Open list shows.
-    expect(await page.locator('.open-pill .top-pill-count').innerText()).toBe(
-      String((await railNames()).length),
-    );
-    // The rail has no Scheduled tab any more: schedules are a workspace view.
-    expect(await page.locator('.rail-toggle-btn', { hasText: 'Scheduled' }).count()).toBe(0);
-    await page.locator('.rail-toggle-btn', { hasText: 'Attention' }).click();
+    expect(openCount).toBe(String((await railNames()).length));
+    await picker.click();
+    await page.locator('.rail-toggle-btn[data-rail-id="attention"]').click();
     await page.locator('.active-rail .tree-node', { hasText: 'Morning triage · Nov 13' }).waitFor();
     expect((await railNames()).some((name) => name.includes('Nov 12'))).toBe(false);
 
@@ -224,6 +225,7 @@ test('the Scheduled view shows schedules as processes, promotes the run that nee
     await page.waitForFunction(() => location.hash.includes('thread=earlier-run'));
     await view.waitFor({ state: 'detached' });
     // The run thread's pill opens its schedule back in the Scheduled view.
+    await page.locator('.band-toggle').click();
     const pill = page.locator('.band-pill', { hasText: 'scheduled ·' });
     await pill.locator('b', { hasText: 'Morning triage' }).waitFor();
     await pill.click();

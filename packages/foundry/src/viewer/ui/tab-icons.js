@@ -12,6 +12,17 @@ import { safeCall } from './error-boundary.js';
 import { html } from './lib.js';
 
 const PATHS = {
+  threads: html`<path d="M6 15H5l-3 3V5q0-2 2-2h11q2 0 2 2v2"/><path d="M9 9h11q2 0 2 2v11l-4-3H9q-2 0-2-2v-6q0-2 2-2Z"/>`,
+  board: html`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>`,
+  watchtower: html`<path d="m3 10 11-5 3 6-11 5zM14 5l4-2 3 6-4 2M11 14l-4 7M12 14l5 7"/>`,
+  settings: html`<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>`,
+  analytics: html`<path d="M4 19V9m7 10V4m7 15v-7"/>`,
+  search: html`<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>`,
+  attach: html`<path d="M20 12 11 21A6 6 0 0 1 3 12L13 2a4 4 0 0 1 6 6L9 18a2 2 0 0 1-3-3l10-10"/>`,
+  mic: html`<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/>`,
+  speak: html`<path d="M3 9h4l6-5v16l-6-5H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/>`,
+  graph: html`<circle cx="6" cy="5" r="3" /><circle cx="18" cy="5" r="3" /><circle cx="12" cy="19" r="3" /><path d="M6 8v1q0 3 6 3t6-3V8M12 12v4"/>`,
+  pin: html`<path d="M8 3h8l-1 8 4 4H5l4-4ZM12 15v6"/>`,
   // lucide list-checks: the plan's outcomes
   plan: html`<path d="m3 17 2 2 4-4" /><path d="m3 7 2 2 4-4" /><path d="M13 6h8M13 12h8M13 18h8" />`,
   // lucide repeat: rounds of build, check and fix

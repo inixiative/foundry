@@ -91,10 +91,8 @@ test('the centre keeps 560 px: the rail folds and the right panel keeps its colu
       () => (document.querySelector('.panel-center')?.getBoundingClientRect().width ?? 0) >= 559,
     );
     expect(await panels.getAttribute('class')).not.toContain('panels--left-folded');
-    await page.locator('.rail-toggle').waitFor({ state: 'visible' });
-    expect(await page.locator('.rail-toggle [aria-selected="true"]').innerText()).toContain(
-      'Projects',
-    );
+    await page.locator('.rail-toggle-btn.is-active').waitFor({ state: 'visible' });
+    expect(await page.locator('.rail-toggle-btn.is-active').innerText()).toContain('Projects');
     // A wide window restores both.
     await page.setViewportSize({ width: 1700, height: 900 });
     await page.waitForFunction(() => {
@@ -149,9 +147,9 @@ test('under 1100 px every workspace tab shows its panel', async () => {
       const box = await shown.boundingBox();
       expect(box?.width ?? 0).toBeGreaterThan(800);
     }
-    // The Threads tab is the rail, with its own two-row view toggle.
+    // The Threads tab is the rail, with its own view picker.
     await tabs.filter({ hasText: 'Threads' }).click();
-    await page.locator('.rail-toggle').waitFor({ state: 'visible' });
+    await page.locator('.rail-toggle-btn.is-active').waitFor({ state: 'visible' });
     // Plan lives in the right panel (Aron 11-15): its key shows the panel's pane, 1 brings the thread back.
     await tabs.filter({ hasText: 'Chat' }).click();
     await page.locator('body').click({ position: { x: 450, y: 5 } });
@@ -161,6 +159,37 @@ test('under 1100 px every workspace tab shows its panel', async () => {
     await page.keyboard.press('Alt+Digit1');
     await page.locator('.panel-center textarea.chat-input').waitFor({ state: 'visible' });
     expect(await page.locator('.panels').getAttribute('data-compact-panel')).toBe('conversation');
+
+    // At phone width neither picker may clip its options. Graph opens the centre from Inspect.
+    await page.setViewportSize({ width: 390, height: 680 });
+    const menu = page.locator('.panel-menu:popover-open');
+    const menuFits = () =>
+      menu.evaluate((el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+      });
+    await tabs.filter({ hasText: 'Threads' }).click();
+    await page.locator('.rail-toggle-btn.is-active').click();
+    await page.locator('.rail-toggle-btn[data-rail-id="projects"]').waitFor();
+    expect(await menuFits()).toBe(true);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await tabs.filter({ hasText: 'Inspect' }).click();
+    await page.locator('.rp-all').click();
+    await page.locator('.rp-option[data-rtab-id="feedback"]').waitFor();
+    expect(await menuFits()).toBe(true);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    await page.locator('.rp-graph').click();
+    await page.locator('.panel-center .graph-panel').waitFor();
+    await page.locator('.graph-back').click();
+    const composer = page.locator('.panel-center textarea.chat-input');
+    await composer.waitFor({ state: 'attached' });
+    expect(
+      await composer.evaluate((el: Element) => el.getBoundingClientRect().width),
+    ).toBeGreaterThan(0);
+    await composer.fill('Back in chat');
+    expect(await composer.inputValue()).toBe('Back in chat');
     expect(errors).toEqual([]);
   } finally {
     await releaseAll(cleanup);

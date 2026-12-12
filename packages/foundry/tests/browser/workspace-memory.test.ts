@@ -53,7 +53,8 @@ test('first visit opens on Open with the right panel folded; the workspace is re
     expect(new URL(page.url()).hash).not.toContain('rail=projects');
 
     // Leave it on Projects, go to Settings, come back: still Projects.
-    await page.getByRole('tab', { name: 'Projects', exact: true }).click();
+    await page.locator('.rail-toggle-btn.is-active').click();
+    await page.locator('.rail-toggle-btn[data-rail-id="projects"]').click();
     await page.waitForFunction(() => location.hash.includes('rail=projects'));
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.waitForFunction(() => location.pathname.startsWith('/settings'));

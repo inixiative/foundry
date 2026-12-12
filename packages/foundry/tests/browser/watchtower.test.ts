@@ -82,7 +82,8 @@ test('h opens the Watchtower: every stage is a column, a thread is a card, a car
     // The machine's icon is picked in its rename window (the Status view, off the Watchtower).
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !location.hash.includes('view=watch'));
-    await page.locator('.rail-toggle-btn', { hasText: 'Status' }).click();
+    await page.locator('.rail-toggle-btn.is-active').click();
+    await page.locator('.rail-toggle-btn[data-rail-id="status"]').click();
     await page.locator('.machine-status-machine').hover();
     await page.locator('.machine-status-edit').click();
     await page.locator('.rename-modal').getByRole('radio', { name: 'peak' }).click();

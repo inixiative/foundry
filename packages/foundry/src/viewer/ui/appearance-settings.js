@@ -20,7 +20,7 @@ import {
 } from './extension-loader.js';
 import { html, useEffect, useRef, useState } from './lib.js';
 import { Switch } from './switch.js';
-import { sideTabsMetadata } from './ui-registry.js';
+import { SHOW_PANEL_EDITOR, sideTabsMetadata } from './ui-registry.js';
 
 const COLOR_SCHEME_OPTIONS = [
   { id: 'dark', label: 'Dark' },
@@ -30,7 +30,6 @@ const COLOR_SCHEME_OPTIONS = [
 
 const HEADER_RIGHT_ITEMS = [
   { id: 'update-notice', label: 'Update notice' },
-  { id: 'open-pill', label: 'Open threads pill' },
   { id: 'incoming', label: 'Incoming requests' },
   { id: 'kingdom', label: 'Kingdom link' },
   { id: 'connection', label: 'Connection status' },
@@ -59,7 +58,7 @@ const DISPLAY_FLAGS = [
   {
     component: 'conversation',
     flag: 'showHeaderBand',
-    label: 'Thread: Header pill band',
+    label: 'Thread header',
     defaultVal: true,
   },
   {
@@ -304,14 +303,11 @@ export function AppearanceSection({ config, onSaved }) {
     </section>
 
     <section class="settings-card" data-setting="ui.slots">
-      <h3>Visible tabs and controls</h3>
-      <p class="settings-desc">
-        Hide, show, or move side-panel tabs between the left rail and right panel. Moved tabs keep receiving updates on whichever side they sit on, and at least one tab always stays visible per side.
-      </p>
+      <h3>Top bar</h3>
       ${(() => {
         const headerHidden = new Set(ui.slots?.['header.right']?.hidden ?? []);
         return html`<div class="appearance-slot-group" data-slot-group="header.right">
-          <h4>Top bar (right)</h4>
+
           <div class="appearance-chips">
             ${HEADER_RIGHT_ITEMS.map(
               (item) => html`<label key=${item.id} class="appearance-chip">
@@ -327,7 +323,9 @@ export function AppearanceSection({ config, onSaved }) {
           </div>
         </div>`;
       })()}
-      <div data-setting="ui.panelPlacement">
+      ${
+        SHOW_PANEL_EDITOR &&
+        html`<div data-setting="ui.panelPlacement">
         ${sideGroups.map((group) => {
           const hidden = new Set(ui.slots?.[group.slotId]?.hidden ?? []);
           const visibleCount = group.items.filter((item) => !hidden.has(item.id)).length;
@@ -379,7 +377,8 @@ export function AppearanceSection({ config, onSaved }) {
             </div>
           </div>`;
         })}
-      </div>
+      </div>`
+      }
       ${
         hasLayoutOverrides
           ? html`<div class="appearance-actions-row">
@@ -393,9 +392,10 @@ export function AppearanceSection({ config, onSaved }) {
       <h3>Display options</h3>
       <p class="settings-desc">Component display toggles saved under <code>ui.flags</code>.</p>
       <div class="appearance-list">
-        ${DISPLAY_FLAGS.map((item) => {
-          const val = ui.flags?.[item.component]?.[item.flag] ?? item.defaultVal;
-          return html`<div key=${`${item.component}.${item.flag}`} class="appearance-row">
+        ${DISPLAY_FLAGS.filter((item) => SHOW_PANEL_EDITOR || item.component !== 'rightPanel').map(
+          (item) => {
+            const val = ui.flags?.[item.component]?.[item.flag] ?? item.defaultVal;
+            return html`<div key=${`${item.component}.${item.flag}`} class="appearance-row">
             <div class="appearance-row-info">
               <div class="appearance-row-title">${item.label}</div>
               <div class="appearance-row-meta mono">${item.component}.${item.flag}</div>
@@ -407,7 +407,8 @@ export function AppearanceSection({ config, onSaved }) {
               onChange=${(checked) => toggleFlag(item.component, item.flag, checked, item.defaultVal)}
             />
           </div>`;
-        })}
+          },
+        )}
       </div>
     </section>
   </div>`;

@@ -10,10 +10,10 @@
 
 import { stepSize } from './panel-sizes.js';
 import { openSearch } from './route.js';
+import { openNewThread } from './run-picker.js';
 import {
   actionPaletteOpen,
   commandPaletteOpen,
-  createThread,
   helpOpen,
   showThreadsWorkspace,
   stepRailView,
@@ -210,7 +210,7 @@ const ALT_ONLY = {
   '/': () => {
     actionPaletteOpen.value = !actionPaletteOpen.value;
   },
-  n: () => createThread(),
+  n: () => openNewThread(),
   '?': () => {
     helpOpen.value = !helpOpen.value;
   },
@@ -228,7 +228,7 @@ function showHoldKeys(on) {
   if (!on) return;
   const rows = [
     ['⌥T ⌥B ⌥H ⌥D', 'Threads · Board · Watchtower · Scheduled'],
-    ['⌥1 ⌥G', 'Thread · the turn graph'],
+    ['⌥1 ⌥G', 'Thread · Graph'],
     ['⌥2 ⌥3 ⌥4–⌥0', 'Right panel: Plan · Loop · Work …'],
     ['⌥[ ⌥]', 'Left list · right panel'],
     ['⌥↑ ⌥↓', 'Step through the turn view'],
@@ -262,6 +262,7 @@ function showHoldKeys(on) {
 export function initHotkeys() {
   document.addEventListener('keydown', (e) => {
     if (!enabled) return;
+    if (e.key === 'Escape' && document.querySelector('.panel-menu:popover-open')) return;
     const tag = e.target.tagName;
     const typing = tag === 'INPUT' || tag === 'TEXTAREA';
     const inStack = e.target.classList?.contains('prompt-stack');
@@ -445,7 +446,7 @@ export function registerDefaults(actions) {
     category: 'panels',
     action: actions.toggleEvents,
   });
-  bind('g', { description: 'The turn graph', category: 'panels', action: actions.toggleGraph });
+  bind('g', { description: 'Graph', category: 'panels', action: actions.toggleGraph });
   bind('b', {
     description: 'The attention board',
     category: 'panels',

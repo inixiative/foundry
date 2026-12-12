@@ -77,11 +77,13 @@ test('an unread member post marks the thread; the panel shows the member and its
 
     await page.locator('.conversation-unread-badge').waitFor();
     expect(await page.locator('.conversation-unread-badge').innerText()).toBe('1');
-    // The members live on the right panel's Participants tab.
-    await page.locator('.rp-tab', { hasText: 'Participants' }).click();
+    // A past post from an unlisted member does not imply current access.
+    await page.locator('.rp-tab[data-rtab-id="participants"]').click();
+    await page.locator('.rp-tab.is-active[data-rtab-id="participants"]').waitFor();
     const panel = page.locator('.conversation-panel');
     await panel.waitFor();
     expect(await panel.locator('.conversation-member-name').innerText()).toBe('JobCo');
+    await page.locator('.band-shared').waitFor({ state: 'detached' });
     // No snapshot lists the member's Signet yet, so it reads as holding no permission (§4.12).
     expect(await panel.locator('[data-term="posts"]').innerText()).toBe('posts as data');
     expect(await panel.locator('[data-term="act"]').innerText()).toBe('agent asks before acting');
@@ -107,6 +109,35 @@ test('an unread member post marks the thread; the panel shows the member and its
     // JobCo is not listed by any snapshot, so its sends are always reviewed: no control, a chip.
     expect(await panel.locator('[data-term="outbound"]').count()).toBe(0);
     expect(await panel.getByTitle('Sends to this member').innerText()).toBe('sends reviewed');
+
+    // Simulate an updated Kingdom snapshot listing this member with limited access.
+    // The compact header must disclose this even with Context open.
+    const current = conversations.view('main');
+    await page.route(
+      '**/api/threads/main/conversation',
+      (route: { fulfill: (r: object) => unknown }) =>
+        route.fulfill({
+          json: {
+            ...current,
+            members: current.members.map((m) => ({
+              ...m,
+              listed: true,
+              permissions: ['member.wake'],
+            })),
+          },
+        }),
+    );
+    await page.locator('.rp-tab[data-rtab-id="context"]').click();
+    await page.reload();
+    await page.locator('.rp-tab.is-active[data-rtab-id="context"]').waitFor();
+    const shared = page.locator('.band-shared', { hasText: 'Shared' });
+    await shared.waitFor();
+    expect(await shared.innerText()).toContain('Limited');
+    expect(await shared.getAttribute('title')).toContain('JobCo');
+    expect(await page.locator('.band-toggle').getAttribute('aria-expanded')).toBe('false');
+    await shared.click();
+    await page.locator('.rp-tab.is-active[data-rtab-id="participants"]').waitFor();
+    expect(await panel.locator('.conversation-member-name').innerText()).toBe('JobCo');
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
@@ -158,7 +189,8 @@ test("Runs on counts the thread's agents; + Add agent joins another thread and R
     const errors: string[] = [];
     page.on('pageerror', (e: Error) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${server.port}/#thread=main`);
-    await page.locator('.rp-tab', { hasText: 'Context' }).click();
+    await page.locator('.rp-tab[data-rtab-id="context"]').click();
+    await page.locator('.rp-reference > summary').click();
     const count = page.locator('[data-agents="count"]');
     await count.waitFor();
     expect(await count.innerText()).toBe('1 agent');
@@ -176,6 +208,7 @@ test("Runs on counts the thread's agents; + Add agent joins another thread and R
     // The thread already in is no longer offered.
     expect(await modal.locator('option[value="codex"]').count()).toBe(0);
     await until(async () => (await count.innerText()) === '2 agents', 'the count follows');
+    expect(await page.locator('.band-shared').count()).toBe(0);
     // Each local agent says what it runs on, and Change opens the same picker as Runs on, named for it.
     const local = modal.locator('[data-agent="local"][data-member="codex"]');
     await until(async () => {
@@ -260,11 +293,12 @@ test('the band\'s "+" starts a new agent that joins this thread; Participants sh
     page.on('pageerror', (e: Error) => errors.push(e.message));
     await page.goto(`http://127.0.0.1:${server.port}/#thread=main`);
 
-    await page.locator('.rp-tab', { hasText: 'Participants' }).click();
+    await page.locator('.rp-tab[data-rtab-id="participants"]').click();
     const line = page.locator('[data-agents="line"]');
     await line.waitFor();
     expect(await line.locator('[data-agents="count"]').innerText()).toBe('1 agent');
 
+    await page.locator('.band-toggle').click();
     await page.locator('[data-agents="add-band"]').click();
     const modal = page.locator('.thread-agents-modal');
     await modal.waitFor();

@@ -16,16 +16,13 @@ import {
 import { ProjectRegistry } from '../../src/agents/project';
 import { ConfigStore, defaultAgents, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
-import { until } from '../helpers/live-watch-fixture';
 import { type ReleaseStep, releaseAll } from '../helpers/release-all';
 
 const { chromium } = createRequire(import.meta.url)(
   process.env.FOUNDRY_QA_PLAYWRIGHT ?? 'playwright',
 );
 
-// The thread header: the name alone on top, then pills grouping each concept (status, your agents,
-// other parties; provider · model · effort, context fill, mode), with project and branch top right.
-test('the thread header shows its name and grouped pills', async () => {
+test('the thread header keeps project, branch and status visible and reveals details on demand', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-header-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -92,13 +89,22 @@ test('the thread header shows its name and grouped pills', async () => {
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);
     const band = page.locator('.thread-band--pills');
     await band.locator('.context-bar-title', { hasText: 'Checkout errors since 2:02' }).waitFor();
-    // Row 1: the name alone on the left; project and branch on the right.
+    const toggle = band.locator('.band-toggle');
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(await toggle.locator('svg').getAttribute('data-toward')).toBe('down');
+    expect(await band.locator('.band-status').isVisible()).toBe(true);
+    expect(await band.locator('.band-shared').count()).toBe(0);
+    expect(await band.locator('.band-runs').isVisible()).toBe(false);
+    const compactHeight = (await band.boundingBox()).height;
     const where = await band.locator('.band-where .band-pills .band-pill').allInnerTexts();
     expect(where[0]).toBe('acme-shop');
     expect(where).toContain('fix/checkout-retry');
-    // Row 2: status, your agents, other parties; then provider · model · effort, named from the registry.
+    await toggle.click();
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(await toggle.locator('svg').getAttribute('data-toward')).toBe('up');
+    expect((await band.boundingBox()).height).toBeGreaterThan(compactHeight);
     const bottom = band.locator('.band-who');
-    expect(await bottom.locator('.band-status').count()).toBe(1);
+    expect(await band.locator('.band-status').count()).toBe(1);
     // Agents: the thread's agents, the host first; people: you first.
     await bottom.locator('.band-count').first().hover();
     const agentsPop = bottom.locator('.band-count').first().locator('.band-popover');
@@ -116,6 +122,13 @@ test('the thread header shows its name and grouped pills', async () => {
     // Nothing spills out of the band at 1280.
     const spill = await band.evaluate((el: Element) => el.scrollWidth - el.clientWidth);
     expect(spill).toBeLessThanOrEqual(1);
+    await toggle.click();
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    expect((await band.boundingBox()).height).toBe(compactHeight);
+    expect(await band.locator('.band-status').isVisible()).toBe(true);
+    expect(await page.locator('.rp-tab.is-active[data-rtab-id="participants"]').isVisible()).toBe(
+      true,
+    );
     expect(errors).toEqual([]);
   } finally {
     const failures = await releaseAll(cleanup);
@@ -123,11 +136,9 @@ test('the thread header shows its name and grouped pills', async () => {
   }
 }, 120_000);
 
-// Aron's rule: the header is always two rows. The right-hand pill groups take the room they need up
-// to 70% and the title keeps at least 30% (11-02); a group never wraps, and what doesn't fit scrolls
-// sideways, is hidden whole (never clipped mid-word) and is listed under "…"; the title truncates
-// with its full text in a tooltip; the provider goes before the model.
-test('the thread header stays two rows from 1024 to 1920 wide', async () => {
+// The title and status stay put as details open beneath them. Long labels truncate or move
+// into the overflow list. A provider name gives way before a model name.
+test('the expanded thread header keeps three rows from 1024 to 1920 wide', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-header-rows-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -200,6 +211,7 @@ test('the thread header stays two rows from 1024 to 1920 wide', async () => {
       }),
     );
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);
+    await page.locator('.band-toggle').click();
     const grid = page.locator('.thread-band--pills .band-grid');
     await grid.locator('.band-run', { hasText: 'high' }).waitFor();
     const title = grid.locator('.context-bar-title');
@@ -217,10 +229,15 @@ test('the thread header stays two rows from 1024 to 1920 wide', async () => {
         const pills = [...el.querySelectorAll('.band-pills > .band-pill')].filter(
           (p) => (p as HTMLElement).offsetParent,
         );
-        const groups = [...el.querySelectorAll('.band-group')].map((g) => {
-          const r = g.getBoundingClientRect();
-          return { width: r.width, top: r.top - box.top, over: g.classList.contains('is-over') };
-        });
+        const rect = (selector: string) => {
+          const element = el.querySelector(selector);
+          if (!element) throw new Error(`Missing header element ${selector}`);
+          return element.getBoundingClientRect();
+        };
+        const heading = rect('.band-heading');
+        const summary = rect('.band-summary');
+        const who = rect('.band-who');
+        const runs = rect('.band-runs');
         // A pill that shows sits wholly inside its group's visible box.
         const clipped = [...el.querySelectorAll('.band-pills')].flatMap((scroller) => {
           const r = scroller.getBoundingClientRect();
@@ -232,42 +249,44 @@ test('the thread header stays two rows from 1024 to 1920 wide', async () => {
             })
             .map((p) => (p as HTMLElement).innerText);
         });
-        const titleColumn = (
-          el.querySelector('.band-title') as HTMLElement
-        ).getBoundingClientRect();
+        const titleColumn = rect('.band-title');
         const run = el.querySelector('.band-run') as HTMLElement;
         const drop = el.querySelector('.band-run .band-drop') as HTMLElement | null;
         return {
           // Wide screens zoom the app 1.1 (concept-v4); measure in its own pixels.
           height: Math.round(box.height / zoom),
           spill: band.scrollWidth - band.clientWidth,
-          // Every pill sits on row 1 or row 2: none below the header.
+          // The third row must fit the header and share one line.
           lowest: Math.max(...pills.map((p) => p.getBoundingClientRect().bottom - box.top)) / zoom,
-          widest: Math.max(...groups.map((g) => g.width)) / box.width,
+          widest: Math.max(who.width, runs.width) / box.width,
           titleShare: titleColumn.width / box.width,
           clipped,
-          rows: [...new Set(groups.map((g) => (g.top < 26 ? 1 : 2)))].sort(),
-          over: groups.some((g) => g.over),
+          separateRows:
+            heading.bottom <= summary.top && summary.bottom <= Math.min(who.top, runs.top),
+          aligned: Math.abs(who.top + who.height / 2 - runs.top - runs.height / 2),
+          distinct: who.right <= runs.left,
+          over: Boolean(el.querySelector('.band-group.is-over')),
           providerShown: !!drop && getComputedStyle(drop).display !== 'none',
           runText: run.innerText,
         };
       });
-      expect({ width, height: shape.height }).toEqual({ width, height: 54 });
+      expect(shape.height).toBeLessThanOrEqual(90);
       expect(shape.spill).toBeLessThanOrEqual(1);
-      expect(shape.lowest).toBeLessThanOrEqual(55);
+      expect(shape.lowest).toBeLessThanOrEqual(shape.height + 1);
       expect(shape.widest).toBeLessThanOrEqual(0.71);
       expect(shape.titleShare).toBeGreaterThanOrEqual(0.29);
       expect(shape.clipped).toEqual([]);
-      expect(shape.rows).toEqual([1, 2]);
+      expect(shape.separateRows).toBe(true);
+      expect(shape.aligned).toBeLessThanOrEqual(1);
+      expect(shape.distinct).toBe(true);
       // The model always shows; the provider is what goes, never a clipped model name.
       expect(shape.runText).toContain('Opus 5.5');
       if (!shape.providerShown) expect(shape.runText).not.toContain('Anthropic');
       if (shape.over) squeezed = true;
     }
-    // Somewhere in the range a group overflows; narrower still, the long branch doesn't fit even
-    // at 70%: "…" lists every pill in the group, and no pill shows cut.
+    // A narrow phone cannot fit the whole branch. The overflow control lists every pill.
     expect(squeezed).toBe(true);
-    await page.setViewportSize({ width: 760, height: 900 });
+    await page.setViewportSize({ width: 480, height: 900 });
     await grid.locator('.band-where.is-over').waitFor();
     const more = grid.locator('.band-where .band-more-button');
     const list = grid.locator('.band-where .band-more-list');

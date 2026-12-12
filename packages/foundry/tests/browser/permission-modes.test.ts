@@ -55,13 +55,18 @@ test('a Dangerous thread shows a red mark on its row; the mode pill is coloured 
 
     await page.goto(`${origin}/#thread=main`);
     await page.locator('.tree-node .row-dangerous').waitFor();
+    await page.locator('.band-dangerous').waitFor();
+    expect(await page.locator('.band-toggle').getAttribute('aria-expanded')).toBe('false');
+    await page.locator('.band-toggle').click();
     expect(await page.locator('.band-mode').getAttribute('data-mode')).toBe('auto');
     expect(await page.locator('.band-dangerous').count()).toBe(1);
 
     // Plan is blue; the row's Dangerous mark goes.
     expect((await launch('plan')).status).toBe(200);
     await page.reload();
+    await page.locator('.band-toggle').click();
     await page.locator('.band-mode[data-mode="plan"]').waitFor();
+    expect(await page.locator('.band-dangerous').count()).toBe(0);
     expect(await page.locator('.tree-node .row-dangerous').count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {

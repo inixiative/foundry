@@ -188,6 +188,13 @@ export const rightTab = signal('context');
 export const RAIL_ROWS = [['attention', 'open', 'projects'], ['status']];
 export const RAIL_VIEWS = RAIL_ROWS.flat();
 export const railView = signal('attention');
+/** A preview in Projects must never change the thread's actual scope. Null previews Global. */
+export const browsedProject = signal(undefined);
+export function projectListScope() {
+  return browsedProject.value !== undefined && isTabActive('projects')
+    ? browsedProject.value
+    : currentScope();
+}
 /** Attention and Open list threads across every project; Projects lists one scope's. */
 export const railSpansProjects = (view) => view !== 'projects';
 const CROSS_PROJECT_TABS = new Set(['attention', 'open']);
@@ -328,7 +335,7 @@ export function closeTurnView() {
 /** Threads the rail shows expanded (their subagents listed), asked for from outside the row. */
 export const railExpanded = signal(new Set());
 /** What's typed in the open thread's message box: it goes with a waiting card's answer. */
-export const composerNote = signal('');
+export const composerNote = signal(null);
 /**
  * What the next message is about (a Plan step or Loop item), set by its Comment button: the message box
  * shows an About chip, the sent message starts "Re: <label>", and /feedback records it as the target.
@@ -710,6 +717,7 @@ function holdFeedback() {
 /** Select a pinned scope or a project: Global (`null`), a project id, Forge Master or the Feedback inbox. */
 export function selectScope(scope) {
   batch(() => {
+    browsedProject.value = undefined;
     const pinned = isScope(scope);
     forgeMasterOpen.value = scope === '@forge';
     feedbackInboxOpen.value = scope === '@feedback';
@@ -791,7 +799,20 @@ export function inspectLayer(layerId) {
 
 /** The centre: the thread or the turn graph. */
 export function toggleGraphPanel() {
-  activePanel.value = activePanel.value === 'graph' ? 'conversation' : 'graph';
+  const visible =
+    activePanel.peek() === 'graph' &&
+    !boardOpen.peek() &&
+    !watchtowerOpen.peek() &&
+    !activeCustomView.peek() &&
+    !incomingOpenId.peek() &&
+    !projectHomeOpen.peek();
+  batch(() => {
+    showThreadsWorkspace();
+    incomingOpenId.value = null;
+    projectHomeOpen.value = false;
+    compactPanel.value = 'conversation';
+    activePanel.value = visible ? 'conversation' : 'graph';
+  });
 }
 
 function applyThreadFrame(threadId, frame, touched) {
@@ -1056,12 +1077,14 @@ function connectStreams() {
   effect(() => {
     const projectId = activeProjectId.value;
     const projectsActive = isTabActive('projects');
+    if (!projectsActive) browsedProject.value = undefined;
     const rightCrossProject = detailDrawerOpen.value && CROSS_PROJECT_TABS.has(rightTab.value);
     const leftCrossProject =
       railSpansProjects(railView.value) && (!projectsActive || projectSidebarOpen.value);
     const next =
       boardOpen.value ||
       activeCustomView.value === SCHEDULED_VIEW ||
+      browsedProject.value !== undefined ||
       rightCrossProject ||
       leftCrossProject
         ? 'threads:all'
@@ -1542,8 +1565,10 @@ const REJECTING = new Set(['rejected', 'reject', 'not-now', 'dismiss', 'withdraw
 export async function resolvePrompt(promptId, action, input, { always, note: given } = {}) {
   // Text in the message box goes with the answer: a rejected approval carries it in its message to
   // the agent; any other answer posts it to the thread right after, through the normal send.
-  const note = (given ?? composerNote.peek()).trim();
   const prompt = prompts.peek().find((p) => p.id === promptId);
+  const threadId = prompt?.threadId ?? activeThreadId.peek();
+  const draft = composerNote.peek();
+  const note = (given ?? (draft?.threadId === threadId ? draft?.text : '') ?? '').trim();
   try {
     const res = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/resolve`, {
       method: 'POST',
@@ -1558,10 +1583,9 @@ export async function resolvePrompt(promptId, action, input, { always, note: giv
     if (res.ok) {
       if (prompt?.threadId) void leaveFinishedAttention(prompt.threadId, promptId);
       if (note) {
-        // The note went with the answer: empty the box (its mirror empties composerNote).
-        if (!given) composerFill.value = '';
+        if (!given) draft?.clear();
         const carried = REJECTING.has(action) && prompt?.kind === 'approval';
-        if (!carried) await sendMessage(note);
+        if (!carried) await sendMessage(note, [], { threadId });
         showToast(`${action} · your note went with it`, 'ok', { thread: prompt?.threadId });
       } else showToast(`Prompt resolved: ${action}`, 'ok', { thread: prompt?.threadId });
       return true;
@@ -2140,13 +2164,18 @@ function selectThreadQuietly(threadId) {
   const home = projectHomeOpen.peek();
   const watch = watchtowerOpen.peek();
   const customView = activeCustomView.peek();
-  selectThread(threadId);
+  selectThread(threadId, { quiet: true });
   projectHomeOpen.value = home;
   watchtowerOpen.value = watch;
   activeCustomView.value = customView;
 }
 
-export function selectThread(threadId) {
+export function selectThread(threadId, { quiet = false } = {}) {
+  if (!quiet && isTabActive('projects', { peek: true })) {
+    const thread = allThreads.peek().find((t) => t.threadId === threadId);
+    if (thread) selectScope(scopeOfThread(thread) ?? thread.meta?.projectId ?? null);
+  }
+  if (!quiet) browsedProject.value = undefined;
   compactPanel.value = 'conversation';
   closeTurnView();
   watchtowerOpen.value = false;
@@ -2299,20 +2328,24 @@ function _markSteered(threadId, turnId, into) {
  * Send a message on the active thread. `delivery`: `queue` waits for a running turn (⌘↵); absent
  * follows the `steer` setting, which steers it into the running turn by default (CORE-001).
  */
-export async function sendMessage(text, images = [], { delivery } = {}) {
+export async function sendMessage(text, images = [], { delivery, threadId } = {}) {
   if (!text.trim() && !images.length) return false;
 
   // Bind this send to the thread that was active at submit time.
   // If the user navigates away during the turn, its output still
   // routes back to this thread (not whatever is active when it arrives).
-  const tid = await threadForSend();
+  const tid = threadId ?? (await threadForSend());
   if (!tid) return false;
   // A send deals with a thread only when it was asking you (orange or red); a plain follow-up never moves you.
   if (['attention', 'problem'].includes(categoryOf(threadStatusOf(tid)))) answeringSends.add(tid);
   // A thread's first message, sent from the Projects rail, starts it: the rail goes back to Attention
   // unless `afterProjectStart` says stay. The thread stays open in the centre. Started means a turn in
   // the journal (`lastTurn`, there before its history loads) or a message of yours already shown.
-  if (isTabActive('projects', { peek: true }) && afterProjectStart.peek() === 'attention') {
+  if (
+    tid === activeThreadId.peek() &&
+    isTabActive('projects', { peek: true }) &&
+    afterProjectStart.peek() === 'attention'
+  ) {
     const started =
       allThreads.peek().find((t) => t.id === tid)?.lastTurn ||
       (_threadMessages[tid] ?? []).some((m) => m.actor === 'user');

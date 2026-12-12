@@ -621,6 +621,8 @@ test('a scope-only Signet is no member before a frame, is one after with the fra
   // Kingdom revises the Signet: until a new frame, the old frame no longer speaks for it.
   f.snapshot([{ ...scoped, revision: 2 }]);
   expect(f.service.members(f.thread.id)).toMatchObject([{ listed: false, permissions: [] }]);
+  // The earlier post remains in Participants, but no one else currently shares this thread.
+  expect(f.service.summary(f.thread.id)).toMatchObject({ members: 0, memberAgents: 0 });
 });
 
 // The owner's own client is the recipient Kingdom marks `owner`, never what a row permits: recipients

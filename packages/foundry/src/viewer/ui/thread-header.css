@@ -1,19 +1,63 @@
-/* The thread header: always two rows. Row 1 the title and where it lives; row 2 who is in it and
-   how it runs. The right-hand pill groups take the room they need, up to 70%, and the left column
-   (the title) keeps at least 30% (Aron 11-02: "not filling enough"). A group never wraps; one that
-   still overflows scrolls inside itself, hides any pill it would cut, and shows "…" (band-pills.js). */
+/* The summary stays visible. Expanded pill groups share one row and keep their overflow controls. */
 .band-grid {
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(30%, 1fr) fit-content(70%);
-  grid-template-rows: 26px 24px;
-  column-gap: 12px;
-  row-gap: 4px;
+  gap: 4px 12px;
   align-items: center;
 }
+.band-heading,
+.band-summary {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.band-summary .band-where {
+  order: -1;
+}
+.band-summary .band-status {
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+}
+.band-summary .context-bar-chip--branch::before {
+  content: "/";
+  color: var(--text-dim);
+  margin-right: 3px;
+}
+.band-summary .band-status::before {
+  content: "·";
+  color: var(--text-dim);
+}
+.band-heading .band-shared {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--shared);
+  background: hsl(var(--app-tertiary) / 0.13);
+}
+.band-toggle {
+  margin-left: auto;
+}
+.band-shared,
+.band-context-warning {
+  flex: none;
+  background: hsl(var(--app-primary) / 0.1);
+  color: var(--accent);
+  padding: 3px 7px;
+  font: 600 11px var(--ui);
+  border: 0;
+  border-radius: 20px;
+  cursor: pointer;
+}
+.band-context-warning {
+  color: var(--warn);
+}
 .band-title {
-  grid-column: 1;
-  grid-row: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -26,26 +70,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 20px;
+  letter-spacing: -0.5px;
+  max-width: none;
   font-weight: 650;
   line-height: 26px;
 }
 .band-title .context-bar-name-source {
   flex: none;
 }
-.band-where {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
+.band-summary .band-where .band-pill {
+  font: 500 12px var(--font);
+  border-color: transparent;
+  background: none;
+  padding-inline: 2px;
+  color: var(--text-dim);
 }
 .band-who {
-  grid-column: 1;
-  grid-row: 2;
   justify-self: start;
 }
 .band-runs {
-  grid-column: 2;
-  grid-row: 2;
   justify-self: end;
 }
 .band-group {

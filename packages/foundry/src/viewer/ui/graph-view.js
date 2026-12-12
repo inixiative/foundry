@@ -34,12 +34,17 @@ import {
   activeThreadId,
   allThreads,
   currentTrace,
+  focusTab,
   holdStream,
+  isTabActive,
   layerColor,
   openTurnDetail,
   promptCounts,
   selectThread,
+  showThreadView,
 } from './store.js';
+
+import { effectiveTabSide } from './ui-registry.js';
 
 export const graphTab = signal('threads'); // "threads" | "turn" | "loop"
 const TABS = [
@@ -526,6 +531,7 @@ export function GraphPanel({ onLayerClick }) {
   };
   return html`<div class="graph-panel" ref=${root} data-tab=${tab} data-flow=${flow.journal}>
     <div class="graph-header">
+      <button type="button" class="graph-back rp-back" onClick=${showThreadView}>‹ Back to thread</button>
       <div class="graph-tabs" role="tablist" aria-label="Graph views">
         ${TABS.map(
           ([
@@ -537,6 +543,12 @@ export function GraphPanel({ onLayerClick }) {
           }}>${label}</button>`,
         )}
       </div>
+      ${
+        threadId &&
+        effectiveTabSide('loop') &&
+        html`<button type="button" class="graph-loop graph-tab"
+        aria-pressed=${isTabActive('loop')} onClick=${() => focusTab('loop', { toggle: true })}>Work loop</button>`
+      }
       ${tab !== 'threads' && visible && threadId ? html`<span class="graph-live" title=${`flow:${threadId} is open`}><span class="status-dot on"></span>live</span>` : null}
     </div>
     <div class="graph-body">

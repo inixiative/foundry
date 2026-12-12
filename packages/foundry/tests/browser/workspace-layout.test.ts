@@ -230,11 +230,12 @@ test('a new thread is selected and takes the first send; one status line while i
     await threads.filter({ hasText: 'Watched work' }).waitFor();
     const before = await threads.count();
 
-    // New thread is the list's first row, above the project's Feedback, and opens the New thread picker.
+    // Project actions sit above Feedback and open the New thread picker for this project.
     const listRows: string[] = await page
       .locator('.thread-list > *')
       .evaluateAll((els: Element[]) => els.map((el) => el.className));
-    expect(listRows.findIndex((c) => c.includes('rail-new-thread'))).toBeLessThan(
+    expect(listRows).toContain('scope-actions');
+    expect(listRows.indexOf('scope-actions')).toBeLessThan(
       listRows.findIndex((c) => c.includes('feedback-strip')),
     );
     // Starting it creates the thread and selects it: an unnamed thread reads "New thread · HH:MM", its id in the tooltip.
@@ -258,7 +259,8 @@ test('a new thread is selected and takes the first send; one status line while i
     // the thread you have open stays listed there while it works.
     await page.locator('.rail-toggle-btn.is-active', { hasText: 'Attention' }).waitFor();
     await page.locator('.active-rail .tree-node.selected').waitFor();
-    await page.locator('.rail-toggle-btn', { hasText: 'Projects' }).click();
+    await page.locator('.rail-toggle-btn.is-active').click();
+    await page.locator('.rail-toggle-btn[data-rail-id="projects"]').click();
     expect(await threads.count()).toBe(before + 1);
 
     // One status line for the actual stage; no separate "Processing" bubble.

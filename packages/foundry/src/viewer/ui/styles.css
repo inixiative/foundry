@@ -310,7 +310,7 @@ body {
 
 .panel-projects {
   overflow-y: hidden;
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .panel-center {
@@ -1404,48 +1404,6 @@ body {
   color: var(--warn);
 }
 
-/* Layer provenance chips — which layers the model saw for this turn */
-.chat-layers {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 6px;
-  flex-wrap: wrap;
-}
-
-.chat-layers-prefix {
-  font-size: 9px;
-  color: var(--text-dim);
-  font-family: var(--font);
-  opacity: 0.6;
-  margin-right: 2px;
-}
-
-.chat-layer-chip {
-  font-size: 9px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-family: var(--font);
-  background: rgb(var(--tint-blue-rgb) / 0.08);
-  color: var(--accent);
-  border: 1px solid rgb(var(--tint-blue-rgb) / 0.25);
-  cursor: help;
-  transition:
-    background 120ms ease,
-    border-color 120ms ease;
-}
-
-.chat-layer-chip:hover {
-  background: rgb(var(--tint-blue-rgb) / 0.18);
-  border-color: var(--accent);
-}
-
-.chat-layer-chip-tokens {
-  opacity: 0.55;
-  margin-left: 3px;
-  font-variant-numeric: tabular-nums;
-}
-
 /* Pipeline bars — thin expandable pre/post indicators */
 .pipeline-bar {
   display: flex;
@@ -1919,8 +1877,21 @@ body {
   text-decoration: underline;
 }
 
+.conv-empty .tab-icon {
+  width: 26px;
+  height: 26px;
+  color: var(--text-dim);
+}
+.conv-empty strong {
+  color: var(--text);
+  font: 600 17px var(--display);
+}
 .conv-empty {
-  padding: 48px 24px;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  margin-block: auto;
+  padding: 32px 18px;
   color: var(--text-dimmer);
   text-align: center;
   font-size: 12px;
@@ -5211,7 +5182,11 @@ body {
   min-height: 0;
   min-width: 0;
 }
+.graph-loop[aria-pressed="true"] {
+  color: var(--accent);
+}
 .graph-header {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5220,6 +5195,7 @@ body {
   flex: none;
 }
 .graph-tabs {
+  flex-wrap: wrap;
   display: flex;
   gap: 2px;
 }
@@ -6557,83 +6533,63 @@ a.thread-ref:hover {
   align-items: center;
 }
 
-/* ---- Top bar (Kingdom look; sizes from concept-v4 .top) ---- */
+/* Shared workspace navigation. Secondary page links sit beside Scheduled. */
 .header {
-  height: 48px;
-  padding: 0 16px;
-  gap: 14px;
+  height: auto;
+  min-height: 54px;
+  padding: 9px 16px;
   background: var(--bg);
 }
 .header-brand {
-  font-family: var(--display);
-  font-weight: 650;
-  font-size: 18px;
-  letter-spacing: -0.03em;
   color: var(--text);
-  user-select: none;
+  font: 750 22px / 1.1 var(--display);
+  letter-spacing: -1px;
+  text-decoration: none;
 }
 .header-brand-dot {
   color: var(--accent);
-  font-weight: 900;
 }
-.page-nav {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 2px;
+.header-center {
+  gap: 3px;
 }
-.page-nav a {
-  font-size: 12.5px;
-  padding: 3px 10px;
-  border-radius: 7px;
-}
-.page-nav a[aria-current="page"] {
-  font-weight: 600;
-}
-/* Threads · Board · Watchtower: one segmented switch with its keys (concept-v4 .wsseg). */
+.header .page-nav,
 .ws-seg {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line2);
-  border-radius: 9px;
-  background: var(--surface);
+  gap: 3px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
+.header .page-nav a,
 .ws-seg > button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
+  gap: 7px;
+  padding: 7px 9px;
   border: 0;
   border-radius: 7px;
   background: none;
   color: var(--text-dim);
-  font: 500 12.5px var(--ui);
+  font: 500 13px / 1.35 var(--font);
+  text-decoration: none;
   cursor: pointer;
+  white-space: nowrap;
 }
+.header .page-nav a:hover,
 .ws-seg > button:hover {
+  background: var(--surface2);
   color: var(--text);
 }
+.header .page-nav a[aria-current="page"],
 .ws-seg > button.is-active {
-  background: hsl(var(--app-primary) / 0.4);
-  color: var(--text);
+  background: var(--accent-dim);
+  color: var(--accent);
   font-weight: 600;
 }
 .ws-seg kbd {
-  padding: 0 4px;
-  border: 1px solid var(--line2);
-  border-radius: 4px;
-  background: none;
-  color: var(--text-dim);
-  font: 500 10px / 14px var(--mono);
+  display: none;
 }
-.ws-seg > button.is-active kbd {
-  background: var(--bg);
-  border-color: var(--bg);
-}
-/* The top bar's pills (Open, Incoming, Kingdom): bordered, on the card colour. */
 .header .top-pill {
   height: 30px;
   padding: 0 6px 0 12px;
@@ -6738,36 +6694,6 @@ a.thread-ref:hover {
 .rp-strip-toggle:hover {
   color: var(--text);
   background: var(--surface2);
-}
-.rp-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-top: 6px;
-  padding: 2px;
-  background: var(--surface2);
-  border-radius: 10px;
-}
-.rp-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.rp-tab:hover {
-  color: var(--text);
-}
-.rp-tab.is-active {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--frame-shadow);
 }
 .rp-count {
   font-family: var(--mono);
@@ -6876,32 +6802,10 @@ a.thread-ref:hover {
   padding: 8px 4px;
   gap: 6px;
 }
-.rp-strip-tab {
-  writing-mode: vertical-rl;
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 11.5px;
-  padding: 8px 2px;
-  border-radius: 8px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.rp-strip-tab:hover {
-  color: var(--text);
-  background: var(--surface2);
-}
-.rp-strip-tab .rp-count {
-  writing-mode: horizontal-tb;
-}
-
 /* ---- Centre: header band (two rows + tabs on its edge), framed content ---- */
 .conversation {
-  padding: 10px 10px 0;
-  gap: 8px;
+  padding: 0;
+  gap: 0;
 }
 .center-band {
   flex-shrink: 0;
@@ -7291,38 +7195,55 @@ a.thread-ref:hover {
   min-height: 0;
 }
 .rail-toggle {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  flex-shrink: 0;
-}
-/* Each row's tabs share the rail's width by their labels, so "Attention" never overruns its slot. */
-.rail-toggle-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-}
-.rail-toggle-btn {
-  flex: 1 1 auto;
   min-width: 0;
+}
+.rail-toggle-btn,
+.rail-head-row .rail-new-thread,
+.rail-attention,
+.project-home-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   background: none;
   border: none;
   color: var(--text-dim);
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 4px;
+  font: 500 12px var(--ui);
+  padding: 4px;
   white-space: nowrap;
   border-radius: 7px;
   cursor: pointer;
 }
+.rail-head-row .rail-new-thread {
+  margin: 0;
+}
 .rail-toggle-btn.is-active {
+  max-width: 100%;
   color: var(--text);
-  background: var(--raise);
-  box-shadow: none;
+  font-weight: 600;
+}
+.rail-toggle-btn.is-active span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail-toggle-btn svg {
+  flex: none;
+}
+.rail-head-row button:hover,
+.project-home-link:hover {
+  background: var(--surface2);
+}
+.rail-attention:empty {
+  display: none;
+}
+.scope-actions {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+}
+.scope-actions .rail-new-thread--block {
+  flex: 1;
+  width: auto;
 }
 .active-rail {
   flex: 1;
@@ -7373,10 +7294,7 @@ a.thread-ref:hover {
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  background: hsl(var(--card) / 0.55);
-  border: 1px solid var(--line2);
-  border-radius: 10px;
-  padding: 4px;
+  padding: 0;
 }
 .rail-empty {
   color: var(--text-dim);
@@ -7390,8 +7308,8 @@ a.thread-ref:hover {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 40px;
-  padding: 2px 4px 2px 8px;
+  min-height: 50px;
+  padding: 7px 8px 7px 10px;
   border-radius: 6px;
   border: none;
   background: none;
@@ -7958,8 +7876,8 @@ a.thread-ref:hover {
 .thread-band--pills {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 14px 6px;
+  gap: 12px;
+  padding: 14px 19px 0;
   min-width: 0;
 }
 .band-pill {
@@ -8289,7 +8207,7 @@ a.thread-ref:hover {
 }
 
 /* Folded deeper subagents: one line, indented like a child row. */
-/* The centre tabs, with the thread's views (/thread · /btw · /aside) at the row's right end. */
+/* The thread views sit directly below the title. */
 .center-tab-row {
   display: flex;
   align-items: center;
@@ -8297,7 +8215,23 @@ a.thread-ref:hover {
   min-width: 0;
 }
 .center-tab-row > .thread-views-bar {
-  margin-left: auto;
+  margin: 0;
+  padding: 0;
+}
+.center-tab-row .thread-segments.band-tabs {
+  border: 0;
+  background: none;
+  padding: 0;
+  gap: 4px;
+}
+.center-tab-row .thread-segment.center-view {
+  font: 500 12px var(--font);
+  padding: 6px 9px;
+}
+.center-tab-row .thread-segment.center-view--active {
+  background: var(--surface2);
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* The waiting stack keeps one height whichever card shows, so the transcript never jumps. */
@@ -8492,8 +8426,8 @@ a.thread-ref:hover {
   text-align: left;
   gap: 1px;
   min-width: 0;
-  min-height: 40px;
-  padding: 2px 4px 2px 8px;
+  min-height: 50px;
+  padding: 7px 8px 7px 10px;
 }
 .tree-node--two .thread-actions {
   margin-left: auto;
@@ -8514,7 +8448,8 @@ a.thread-ref:hover {
   font-size: 13px;
 }
 .tree-row--name > .tree-label {
-  line-height: 18px;
+  font-weight: 600;
+  line-height: 20px;
 }
 .tree-row--meta {
   gap: 5px;
@@ -9422,27 +9357,43 @@ a.thread-ref:hover {
   filter: brightness(1.08);
 }
 
-/* Narrow screens: the top bar keeps its switch and Open pill, without key hints. */
-@media (max-width: 1099px) {
-  .ws-seg kbd,
-  .header .top-pill-dot {
-    display: none;
+/* Keep every view accessible when the page links wrap to the second row. */
+@media (max-width: 1150px) {
+  .header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+    padding-inline: 10px;
   }
+  .header .page-nav a,
   .ws-seg > button {
-    padding: 0 6px;
+    padding: 7px;
   }
 }
-@media (max-width: 600px) {
-  .ws-seg > .watchtower-button,
-  .header .open-pill .rail-attn {
+@media (max-width: 900px) {
+  .header-center .tab-icon {
     display: none;
   }
-  .page-nav a {
-    padding: 3px 5px;
+}
+@media (max-width: 680px) {
+  .header {
+    padding: 8px;
+  }
+  .header-center {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .header-right {
+    grid-column: 3;
+  }
+  .header .page-nav a,
+  .ws-seg > button {
+    padding: 4px;
     font-size: 12px;
   }
 }
-
 /* ---- Right panel (concept-v4 .insp): a band on the card colour with underlined icon tabs (the
    selected one names itself); the content in one bordered frame that opens with the tab's title and
    its one-line summary, then its boxes; Running at the foot. ---- */
@@ -9481,33 +9432,6 @@ a.thread-ref:hover {
 }
 .rp-tab-head .rp-title {
   font-size: 15px;
-}
-.rp-tabs {
-  margin-top: 2px;
-  padding: 0;
-  gap: 2px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  background: none;
-  border-radius: 0;
-  scrollbar-width: none;
-}
-.rp-tabs .rp-tab,
-.rp-tabs .rp-tab.is-active {
-  padding: 5px 7px;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  font-size: 12px;
-  line-height: 18px;
-}
-.rp-tabs .rp-tab.is-active {
-  border-bottom-color: var(--accent);
-  color: var(--text);
-}
-.rp-tabs .rp-tab:not(.is-active) .rp-tab-label {
-  display: none;
 }
 .rp-frame {
   margin: 8px;
@@ -9691,11 +9615,11 @@ a.thread-ref:hover {
 /* ---- Thread centre as a document (concept-v4 .turn): no bubbles. Each turn is full width with
    "You" / "Your agent" on top, 14 px text, and the time and Inspect on a dim line under it. ---- */
 .center-frame {
-  background: hsl(var(--card) / 0.45);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   box-shadow: none;
-  padding: 10px 16px;
+  padding: 21px clamp(14px, 2vw, 30px);
 }
 .chat-msg,
 .chat-user,
@@ -9726,8 +9650,21 @@ a.thread-ref:hover {
   line-height: 18px;
   color: var(--text);
 }
-.chat-agent > .chat-msg-who {
+.chat-agent > .chat-attribution::before {
+  content: "F";
+  display: inline-grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  background: var(--accent-dim);
   color: var(--accent);
+  font: 750 16px var(--display);
+  border-radius: 7px;
+  margin-right: 8px;
+}
+.chat-agent > .chat-attribution {
+  margin-bottom: 8px;
+  color: var(--text);
 }
 .chat-foundry-line > .chat-msg-who,
 .chat-foundry-line .chat-msg-content {
@@ -9874,12 +9811,14 @@ a.thread-ref:hover {
   font-size: 11px;
   color: var(--text-dimmer);
 }
-/* Thread · Graph: underlined tabs on the band's edge, not a filled segment (concept-v4 .lens). */
+/* Thread views on the edge of the band. */
 .center-tab-row {
-  border-top: 1px solid var(--line);
-  padding-top: 1px;
+  margin: 8px 0 0;
+  padding: 7px 16px;
+  border-block: 1px solid var(--line);
 }
 .center-tab-row > .center-views.band-tabs {
+  margin-left: 0;
   padding: 0;
   gap: 2px;
   background: none;
@@ -9903,42 +9842,38 @@ a.thread-ref:hover {
   color: var(--text);
   font-weight: 400;
 }
-/* The composer: one rounded box on one line (concept-v4 .sbox/.cbox): destination, the message,
-   then attach, dictate, read aloud, Actions and Send. It grows with what's typed. */
+/* Destination, draft and action row each have the full width, including on phones. */
 .chat-input-bar {
-  margin: 6px 10px 8px;
-  padding: 8px 8px 8px 14px;
-  align-items: center;
+  flex-direction: column;
+  margin: 8px clamp(10px, 1.4vw, 17px) 17px;
+  padding: 10px 13px 11px;
+  align-items: stretch;
   gap: 8px;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--surface);
 }
 .chat-input-bar:focus-within {
-  border-color: hsl(var(--app-primary) / 0.6);
+  border-color: hsl(var(--app-primary) / 0.48);
 }
-.chat-input-bar .composer-row {
-  align-items: center;
-  gap: 8px;
-}
-.chat-input-bar .composer-row > .composer-destination {
-  align-self: center;
-  margin-top: 0;
-  padding: 3px 8px;
-  border-color: var(--line-strong);
-  font: 600 11.5px var(--font);
+.chat-input-bar .chat-input-main {
+  flex: auto;
 }
 .chat-input-bar .chat-input {
   field-sizing: content;
-  min-height: 25px;
-  max-height: 240px;
-  padding: 2px 0;
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  max-height: min(240px, 25dvh);
+  padding: 3px 0;
   border: 0;
   border-radius: 0;
   background: none;
-  font-size: 14px;
-  line-height: 21px;
+  font: 400 14px / 21px var(--font);
   resize: none;
+}
+.chat-input-bar .chat-input::placeholder {
+  color: var(--text-dim);
 }
 .chat-input-bar .chat-input:focus {
   border: 0;
@@ -9946,7 +9881,13 @@ a.thread-ref:hover {
 .chat-input-actions {
   flex-direction: row;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.chat-input-actions .tab-icon {
+  width: 17px;
+  height: 17px;
 }
 .chat-input-actions .chat-voice-btn {
   height: 26px;
@@ -9960,7 +9901,7 @@ a.thread-ref:hover {
   border-color: var(--line-strong);
 }
 .chat-input-actions .composer-actions-btn {
-  margin-left: 6px;
+  margin-left: auto;
   padding: 5px 10px;
   border-color: var(--line);
   font: 600 12.5px var(--font);
@@ -9994,65 +9935,38 @@ a.thread-ref:hover {
   text-decoration: underline dotted;
   cursor: pointer;
 }
-/* Each turn has a mono number in a 44 px gutter, its body indented beside it (concept-v4 .tn). */
-.chat-msg,
-.chat-user,
-.chat-agent {
+.chat-msg {
   position: relative;
-  padding-left: 54px;
+  line-height: 1.58;
 }
-.chat-msg-n {
-  position: absolute;
-  left: 6px;
-  top: 7px;
-  width: 40px;
-  font: 10.5px / 15.75px var(--mono);
+.chat-attribution time {
+  margin-left: 9px;
+  font: 450 12px var(--font);
   color: var(--text-dim);
+}
+.chat-msg.chat-user {
+  align-self: flex-end;
+  width: fit-content;
+  max-width: 88%;
+  padding: 12px 15px;
+  margin: 0 0 16px;
+  border-radius: 13px 13px 3px 13px;
+  background: var(--surface2);
+}
+.chat-user .chat-msg-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-dim);
+  margin-bottom: 3px;
 }
 .chat-msg-who .inspect-link {
-  margin-left: 6px;
-  font: 400 10.5px var(--mono);
+  font: 450 11.5px var(--font);
   color: var(--text-dim);
+  text-decoration: none;
 }
-/* What Foundry added to the turn, under your message (concept-v4 .injm). */
-.chat-foundry-added {
-  margin-top: 4px;
-  padding: 2px 8px;
-  border: 1px dashed hsl(var(--app-primary) / 0.5);
-  border-radius: 6px;
-  background: none;
-  color: var(--accent);
-  font: 500 11.5px var(--font);
-  cursor: pointer;
-}
-/* Without chimes the badge is only standing context: muted, no dagger. */
-.chat-foundry-added:not(.has-chimes) {
-  border-color: var(--text-dimmer);
-  color: var(--text-dim);
-}
-.chat-foundry-added .chat-foundry-standing {
-  color: var(--text-dim);
-}
-/* Context layers and the work log under an agent turn, as the mockup's pointer chips and log line. */
-.chat-agent .chat-layers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 4px 0;
-}
-.chat-agent .chat-layers-prefix {
-  display: none;
-}
-.chat-agent .chat-layer-chip {
-  padding: 1px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: none;
-  font: 11px / 18px var(--mono);
-  color: var(--text-dim);
-}
-.chat-agent .chat-layer-chip::before {
-  content: "† ";
+.chat-msg-who .inspect-link:hover {
+  color: var(--text);
 }
 .chat-agent .live-work-log > summary {
   font: 11px var(--mono);

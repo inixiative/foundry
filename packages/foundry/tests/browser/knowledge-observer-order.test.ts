@@ -345,6 +345,7 @@ test('malformed knowledge history shows an error and recovers on a later valid r
   try {
     f.knowledge.set('a', () => ({ status: 'durable', snapshot: null, history: [null] }));
     await f.page.goto(`${f.origin}/#thread=a`);
+    await f.page.locator('.rp-reference > summary').click();
     await f.store.load('a');
     await f.page.getByText('Malformed knowledge inspection response; refresh to recover').waitFor();
     f.knowledge.set('a', () => snapshot('a', 2));
@@ -365,6 +366,7 @@ test('older same-thread knowledge successes or failures never overwrite a later 
   try {
     f.knowledge.set('a', () => snapshot('a', 0));
     await f.page.goto(`${f.origin}/#thread=a`);
+    await f.page.locator('.rp-reference > summary').click();
     await f.page
       .locator('.panel-right')
       .getByText(/0 by controlled/)
@@ -476,6 +478,7 @@ test("A-to-B-to-A selection: a held response for the first A request cannot over
     f.knowledge.set('a', () => snapshot('a', 0));
     f.knowledge.set('b', () => snapshot('b', 7));
     await f.page.goto(`${f.origin}/#thread=a`);
+    await f.page.locator('.rp-reference > summary').click();
     await f.page
       .locator('.panel-right')
       .getByText(/0 by controlled/)

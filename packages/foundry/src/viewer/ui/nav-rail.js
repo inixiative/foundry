@@ -4,8 +4,7 @@
  * @partOf feature:viewer
  */
 /**
- * The left rail, two rows of tabs: Attention | Open | Projects, then Status (⌥, ⌥.
- * step through all four; Aron, 2026-11-14: "You can have those tabs be two rows").
+ * One selector for the registered left views. ⌥, and ⌥. step through them.
  *
  * Attention is the open top-level threads that need you, across projects: red (can't proceed) first,
  * then orange (a decision for you: a question, an approval, a request; or an answer you haven't
@@ -26,13 +25,14 @@
  * timescale"). Status is this machine and its resources (machine-status.js), a view of its own so
  * the thread views keep the rail's full height (Aron, 2026-11-14).
  */
-import { effectiveCategory, openListRoots, openRoots } from './attention.js';
+import { Attention, effectiveCategory, openListRoots, openRoots } from './attention.js';
 import { ExtensionBoundary, safeCall } from './error-boundary.js';
 import { disableExtension } from './extension-loader.js';
 import { IncomingRows } from './incoming.js';
 import { html } from './lib.js';
 import { MachineStatus } from './machine-status.js';
-import { panelFit, SizeControls } from './panel-sizes.js';
+import { PanelMenu } from './panel-menu.js';
+import { Chevron, panelFit, SizeControls } from './panel-sizes.js';
 import { ProjectSidebar } from './project-sidebar.js';
 import { Pane } from './rail-pane.js';
 import { openNewThread } from './run-picker.js';
@@ -41,6 +41,7 @@ import {
   activeProjectId,
   activeThreadId,
   attentionHold,
+  focusTab,
   leftSize,
   projectSidebarOpen,
   railView,
@@ -50,7 +51,6 @@ import {
 } from './store.js';
 import { ThreadNode } from './thread-tree.js';
 import {
-  leftTabRows,
   leftTabs,
   RIGHT_PANEL_FLAG_DEFAULTS,
   readTabInfo,
@@ -79,19 +79,31 @@ function renderTabBadge(tab, ctx) {
 }
 
 function RailToggle({ activeId, ctx }) {
-  const rows = leftTabRows();
-  return html`<div class="rail-toggle" role="tablist" aria-label="Left rail">
-    ${rows.map(
-      (row, i) =>
-        html`<div key=${i} class="rail-toggle-row">${row.map(
-          (tab) => html`<button key=${tab.id} role="tab" aria-selected=${activeId === tab.id}
-          class="rail-toggle-btn ${activeId === tab.id ? 'is-active' : ''}" data-rail-id=${tab.id}
-          title=${tab.key ? `${tab.label} (⌥${tab.key} · ⌥, ⌥.)` : `${tab.label} (⌥, ⌥.)`}
-          onClick=${() => {
-            railView.value = tab.id;
-          }}>${tab.label}${renderTabBadge(tab, ctx)}</button>`,
-        )}</div>`,
-    )}
+  const tabs = leftTabs();
+  const active = tabs.find((tab) => tab.id === activeId);
+  const trigger = ({
+    id,
+    place,
+    open,
+  }) => html`<button type="button" class="rail-toggle-btn is-active"
+    data-rail-id=${activeId} popovertarget=${id} aria-expanded=${open} onClick=${place}
+    title="Choose a view · ⌥, ⌥.">
+    <span>${active?.label}</span><${Chevron} toward=${open ? 'up' : 'down'} />
+  </button>`;
+  return html`<div class="rail-toggle">
+    <${PanelMenu} side="left" label="Thread lists" trigger=${trigger}>
+      ${(close) =>
+        tabs.map(
+          (tab) => html`<button key=${tab.id} type="button" class="rail-toggle-btn"
+        data-rail-id=${tab.id} aria-pressed=${tab.id === activeId}
+        onClick=${() => {
+          close();
+          focusTab(tab.id);
+        }}>
+        ${tab.label}${renderTabBadge(tab, ctx)}
+      </button>`,
+        )}
+    </${PanelMenu}>
   </div>`;
 }
 
@@ -106,8 +118,7 @@ function OpenRail() {
         html`<${ThreadNode} key=${n.id} thread=${n} selectedId=${selected} onSelect=${selectThread} />`,
     );
   return html`<div class="active-rail">
-    <${Pane} title="Yours" count=${yours.length} nodes=${yours} empty="No open threads of your own."
-      action=${html`<button type="button" class="rail-new-thread" onClick=${() => openNewThread()}>+ New thread</button>`}>${rows(yours)}</${Pane}>
+    <${Pane} title="Yours" count=${yours.length} nodes=${yours} empty="No open threads of your own.">${rows(yours)}</${Pane}>
     <${Pane} title="Shared" count=${shared.length} nodes=${shared} empty="No thread is shared with anyone." lead=${html`<${IncomingRows} />`}>${rows(shared)}</${Pane}>
   </div>`;
 }
@@ -120,8 +131,7 @@ function AttentionRail() {
     .sort((a, b) => (URGENCY[a.cat] ?? 2) - (URGENCY[b.cat] ?? 2))
     .map(({ node }) => node);
   return html`<div class="active-rail">
-    <${Pane} title="Needs you" count=${needs.length} nodes=${needs} empty="Nothing needs you. Open shows what's running."
-      action=${html`<button type="button" class="rail-new-thread" onClick=${() => openNewThread()}>+ New thread</button>`}>
+    <${Pane} title="Needs you" count=${needs.length} nodes=${needs} empty="Nothing needs you. Open shows what's running.">
       ${needs.map((n) => html`<${ThreadNode} key=${n.id} thread=${n} selectedId=${selected} onSelect=${selectThread} />`)}
     </${Pane}>
   </div>`;
@@ -137,7 +147,8 @@ registerBuiltinLeftTab({
 });
 registerBuiltinLeftTab({
   id: 'open',
-  label: 'Open',
+  label: 'Open threads',
+  badge: () => openListRoots().length,
   info: 'Every open thread across your projects',
   row: 0,
   wideShare: false,
@@ -224,6 +235,15 @@ export function NavRail({ onSpanSelect } = {}) {
   return html`<div class="nav-rail">
     <div class="rail-head-row">
       <${RailToggle} activeId=${activeId} ctx=${ctx} />
+      ${
+        activeId !== 'attention' &&
+        tabs.some((tab) => tab.id === 'attention') &&
+        html`<button type="button" class="rail-attention"
+        title="Attention" aria-label="Attention" onClick=${() => focusTab('attention')}><${Attention} nodes=${openRoots()} /></button>`
+      }
+      <button type="button" class="rail-new-thread" aria-label="New thread" title="New thread · ⌥N" onClick=${() => openNewThread()}>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M18 3a2 2 0 0 1 3 3L11 16l-4 1 1-4Z"/></svg>
+      </button>
       <${SectionList} slot="leftRail.controls" items=${LEFT_RAIL_CONTROLS} context=${ctx} />
     </div>
     ${body}
