@@ -136,11 +136,11 @@ test('the left column is navigation: pinned scopes, a scrolling project list, an
     expect(await column.locator('.proj-sidebar-count').innerText()).toBe('30');
 
     // Collapsing the project list keeps its count and the pinned scopes, and hands the space to the threads.
-    await column.getByRole('button', { name: /Projects/ }).click();
+    await column.getByRole('button', { name: 'Projects 30', exact: true }).click();
     expect(await column.locator('.proj-list > .proj-item:not(.proj-global)').count()).toBe(0);
     expect(await column.locator('.proj-list .nav-pinned .proj-item').count()).toBe(3);
     expect(await column.locator('.proj-sidebar-count').innerText()).toBe('30');
-    await column.getByRole('button', { name: /Projects/ }).click();
+    await column.getByRole('button', { name: 'Projects 30', exact: true }).click();
 
     // No runtime panels in the column: they live in Settings.
     expect(
