@@ -1,0 +1,26 @@
+{
+  "version": "0.169.0",
+  "transport": "outcome",
+  "status": 200,
+  "body": {
+    "turns": [
+      "foundry-tool-ok",
+      "accepted-private-answer"
+    ],
+    "launches": 1,
+    "statusChecks": 1,
+    "privateHome": true,
+    "paidKeys": [],
+    "sameSession": true
+  },
+  "recorded": {
+    "service": "codex",
+    "transport": "outcome",
+    "recordedAt": "2026-12-12T15:10:14.177Z",
+    "environment": "terminal",
+    "cli": "codex",
+    "metadata": {
+      "@inixiative/agent-session": "0.23.2"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "version": "2.1.339",
+  "transport": "process",
+  "status": 0,
+  "body": {
+    "kind": "process",
+    "argv": [
+      "claude",
+      "auth",
+      "status",
+      "--json"
+    ],
+    "cwd": "{{cwd}}",
+    "stdin": [],
+    "stdinEnded": false,
+    "frames": [
+      {
+        "after": 0,
+        "stream": "stdout",
+        "data": "{\"loggedIn\":true,\"authMethod\":\"claude.ai\"}",
+        "kept": true
+      }
+    ],
+    "exit": {
+      "after": 0,
+      "code": 0,
+      "killed": false
+    }
+  },
+  "recorded": {
+    "service": "claude",
+    "transport": "process",
+    "recordedAt": "2026-12-12T15:09:21.001Z",
+    "environment": "terminal",
+    "cli": "claude",
+    "durationMs": 87,
+    "metadata": {
+      "@inixiative/agent-session": "0.23.2"
+    }
+  }
+}

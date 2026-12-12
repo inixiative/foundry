@@ -1,0 +1,22 @@
+{
+  "version": "2.1.339",
+  "transport": "outcome",
+  "status": 200,
+  "body": {
+    "isCorrection": true,
+    "sharp": true,
+    "rules": 1,
+    "lintClean": true,
+    "aboutMerging": true
+  },
+  "recorded": {
+    "service": "claude",
+    "transport": "outcome",
+    "recordedAt": "2026-12-12T15:09:26.948Z",
+    "environment": "terminal",
+    "cli": "claude",
+    "metadata": {
+      "@inixiative/agent-session": "0.23.2"
+    }
+  }
+}

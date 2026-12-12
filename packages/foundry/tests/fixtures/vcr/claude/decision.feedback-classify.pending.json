@@ -1,0 +1,113 @@
+{
+  "version": "2.1.339",
+  "transport": "process",
+  "status": 0,
+  "body": {
+    "kind": "process",
+    "argv": [
+      "claude",
+      "--print",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--model",
+      "haiku",
+      "--max-turns",
+      "1",
+      "--permission-mode",
+      "dontAsk",
+      "--include-hook-events",
+      "--append-system-prompt-file",
+      "{{tmp}}/agent-session-base-32642-K2oDpe/append-system-prompt.md",
+      "--safe-mode",
+      "--tools",
+      "",
+      "--strict-mcp-config",
+      "--mcp-config",
+      "{\"mcpServers\":{}}",
+      "--disable-slash-commands",
+      "--no-chrome"
+    ],
+    "cwd": "{{cwd}}",
+    "stdin": [
+      "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"# System Context\\n\\nYou classify messages a person typed to an AI coding agent. Each message comes with the agent's previous message, and each is judged on its own.\\n\\nA CORRECTION is feedback about how the agent works: the person redirects, fixes or rejects what the agent did, or states a rule or preference the agent should keep following beyond this task. These are NOT corrections: a new task or question, an answer to the agent's question, approving or reviewing one specific item, design discussion, status chatter.\\n\\nFor a correction, write each rule it carries as a statement: one imperative sentence of at most 160 characters that says when it applies (\\\"When X, do Y.\\\" or \\\"Never X.\\\"), general enough to hold next time, in plain words without quoting the message. A statement is exactly one sentence: put what to do instead in the same sentence (\\\"…; never Y\\\" or \\\"…instead of Y\\\"), never in a second sentence, and write a separate rule as a separate statement. At most three statements per message. Use names (products, tools, terms) only when the rule is about them.\\n\\nRespond with JSON only, one result per message id:\\n{ \\\"results\\\": { \\\"<id>\\\": { \\\"isCorrection\\\": boolean, \\\"category\\\": \\\"approach\\\" | \\\"scope\\\" | \\\"convention\\\" | \\\"fact\\\" | \\\"other\\\", \\\"statements\\\": string[], \\\"sharp\\\": boolean } } }\\ncategory: approach = how to do the work; scope = what to do or not do; convention = naming, style, process or tooling rules; fact = something about the world or the codebase the agent got wrong; other = anything else.\\nsharp: false when it is a correction but no crisp rule can be stated; then statements is empty.\\n\\n# User Message\\n\\nClassify each message below.\\n\\n## M1\\n### Agent's prior message\\nThe change is ready and the check is green. Shall I open a PR for you to review and merge?\\n\\n### Person's message\\nNo, don't open a PR for me to merge. I told you already: on the agentic repos you merge it yourself once the full check is green.\"}]},\"uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\",\"parent_tool_use_id\":null}"
+    ],
+    "stdinEnded": true,
+    "frames": [
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"command_lifecycle\",\"command_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\",\"state\":\"queued\",\"uuid\":\"ac37565c-04a2-4cb6-badf-cdd3033edcf8\",\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"written_at\":\"2026-12-12T15:09:23.362Z\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"command_lifecycle\",\"command_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\",\"state\":\"started\",\"uuid\":\"5abac940-f4d5-444c-9e18-f2d4ad894782\",\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"written_at\":\"2026-12-12T15:09:23.362Z\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"{{cwd}}\",\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"tools\":[],\"mcp_servers\":[],\"model\":\"claude-haiku-5-5\",\"permissionMode\":\"dontAsk\",\"slash_commands\":[],\"apiKeySource\":\"none\",\"claude_code_version\":\"2.1.339\",\"output_style\":\"default\",\"agents\":[\"claude\",\"Explore\",\"general-purpose\",\"Plan\",\"web-fetch\"],\"skills\":[],\"plugins\":[{\"name\":\"agent-sdk-dev\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/agent-sdk-dev/1.0.1\",\"source\":\"agent-sdk-dev@claude-plugins-official\",\"version\":\"1.0.1\"},{\"name\":\"feature-dev\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/feature-dev/1.0.1\",\"source\":\"feature-dev@claude-plugins-official\",\"version\":\"1.0.1\"},{\"name\":\"frontend-design\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/frontend-design/1.1.1\",\"source\":\"frontend-design@claude-plugins-official\",\"version\":\"1.1.1\"},{\"name\":\"learning-output-style\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/learning-output-style/1.0.1\",\"source\":\"learning-output-style@claude-plugins-official\",\"version\":\"1.0.1\"},{\"name\":\"linear\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/linear/c976f697a0dd\",\"source\":\"linear@claude-plugins-official\"},{\"name\":\"playwright\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/playwright/c976f697a0dd\",\"source\":\"playwright@claude-plugins-official\"},{\"name\":\"code-review\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/code-review/1.0.1\",\"source\":\"code-review@claude-plugins-official\",\"version\":\"1.0.1\"},{\"name\":\"ralph-loop\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/ralph-loop/1.0.1\",\"source\":\"ralph-loop@claude-plugins-official\",\"version\":\"1.0.1\"},{\"name\":\"typesafe\",\"path\":\"~/.claude/plugins/cache/typesafe-ai/typesafe/0.5.7\",\"source\":\"typesafe@typesafe-ai\",\"version\":\"0.5.7\"},{\"name\":\"slack\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/slack/1.9.0\",\"source\":\"slack@claude-plugins-official\",\"version\":\"1.9.0\"},{\"name\":\"Notion\",\"path\":\"~/.claude/plugins/cache/claude-plugins-official/notion/0.1.0\",\"source\":\"notion@claude-plugins-official\",\"version\":\"0.1.0\"},{\"name\":\"cc-plugin-agents-md\",\"path\":\"builtin\",\"source\":\"cc-plugin-agents-md@builtin\"},{\"name\":\"cc-plugin-telemetry\",\"path\":\"builtin\",\"source\":\"cc-plugin-telemetry@builtin\"},{\"name\":\"cc-plugin-privacy\",\"path\":\"builtin\",\"source\":\"cc-plugin-privacy@builtin\"},{\"name\":\"cc-plugin-plugin-authoring\",\"path\":\"builtin\",\"source\":\"cc-plugin-plugin-authoring@builtin\"},{\"name\":\"cc-plugin-verbs\",\"path\":\"builtin\",\"source\":\"cc-plugin-verbs@builtin\"}],\"capabilities\":[\"interrupt_receipt_v1\",\"interrupt_cancel_queued_v1\",\"interrupt_send_now_v1\",\"interrupt_requeue_taken_v1\",\"msg_lifecycle_v1\",\"request_marker_lists_v1\",\"ask_user_question_unanswered_v1\",\"lifecycle_wakeup_source_v1\",\"sdk_mcp_tools_list_changed\",\"sdk_mcp_manifests\",\"mcp_read_resource_v1\",\"mcp_tool_ui_meta_v1\",\"ui_surface_v1\",\"mcp_call_result_not_for_model_v1\",\"mcp_call_soft_error_result_v1\",\"mcp_call_check_permissions_v1\",\"voice_call_talk_line_v1\",\"withdrawn_files_note_v2\",\"withdrawn_tools_v1\",\"file_attachments_keep_existing_v1\",\"ui_pane_widget_v1\",\"reload_plugins_refuse_if_busy_v1\",\"get_usage_detached_v1\",\"rewind_replaces_restart_v1\",\"draft_activity_no_model_request_v1\",\"lifecycle_idle_v1\",\"comment_images_v1\"],\"analytics_disabled\":false,\"product_feedback_disabled\":false,\"served_by_anthropic\":true,\"uuid\":\"fcf78ce4-44c2-4980-bbb9-a1f0fec4e465\",\"sandbox_enabled\":false,\"original_cwd\":\"{{cwd}}\",\"additional_directories\":[],\"messaging_socket_path\":\"/tmp/cc-socks/32662.sock\",\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"sdk_opt_in_required\",\"per_turn_effort_active\":true,\"ultrathink_available\":false,\"ultrathink_typed_raises\":false,\"view_mode\":\"default\",\"user_message_uuids\":[\"01a26acd-35a7-7378-85e5-2d60b5c28f07\"],\"written_at\":\"2026-12-12T15:09:23.366Z\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"system\",\"subtype\":\"thinking_tokens\",\"estimated_tokens\":50,\"estimated_tokens_delta\":50,\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"uuid\":\"d9960965-6c9c-4575-97fb-3d10a3120717\",\"user_message_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"system\",\"subtype\":\"thinking_tokens\",\"estimated_tokens\":250,\"estimated_tokens_delta\":200,\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"uuid\":\"fb348271-a865-4947-b4ef-f68c13bc1e41\",\"user_message_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"system\",\"subtype\":\"thinking_tokens\",\"estimated_tokens\":420,\"estimated_tokens_delta\":170,\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"uuid\":\"6dbe4ff2-236c-4360-bce5-74396eada374\",\"user_message_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011Chx3UBQpfApeV8Ub4WUj3\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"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\"}],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":1220,\"cache_read_input_tokens\":2586,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":1220},\"output_tokens\":2,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"input_transformations\":[],\"diagnostics\":null,\"context_management\":null},\"parent_tool_use_id\":null,\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"uuid\":\"361bf807-b8b5-4b4f-9551-b90f4f52651f\",\"timestamp\":\"2026-12-12T15:09:25.963Z\",\"request_id\":\"req_011Chx3UBMbhNKL7ZP8KrL8v\",\"thinking_duration_ms\":1682,\"thinking_display\":\"updates\",\"user_message_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\",\"user_message_uuids\":[\"01a26acd-35a7-7378-85e5-2d60b5c28f07\"]}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011Chx3UBQpfApeV8Ub4WUj3\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"{ \\\"results\\\": { \\\"M1\\\": { \\\"isCorrection\\\": true, \\\"category\\\": \\\"convention\\\", \\\"statements\\\": [\\\"On agentic repos, merge the PR yourself once the full check is green; never ask the user to review and merge it.\\\"], \\\"sharp\\\": true } } }\"}],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":1220,\"cache_read_input_tokens\":2586,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":1220},\"output_tokens\":2,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"input_transformations\":[],\"diagnostics\":null,\"context_management\":null},\"parent_tool_use_id\":null,\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"uuid\":\"cda12fa1-dcd4-4d11-bc12-553d34eaa9a0\",\"timestamp\":\"2026-12-12T15:09:26.178Z\",\"request_id\":\"req_011Chx3UBMbhNKL7ZP8KrL8v\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"resetsAt\":1797123600,\"rateLimitType\":\"seven_day\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedWindows\":{\"seven_day\":{\"utilization\":0.39,\"resetsAt\":1797123600,\"status\":\"allowed\"}}},\"uuid\":\"3a7cacbb-34bc-403a-b823-5131762cae08\",\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"written_at\":\"2026-12-12T15:09:26.190Z\"}"
+      },
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"duration_api_ms\":2606,\"stop_reason\":\"end_turn\",\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"total_cost_usd\":0.00047306,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":1220,\"cache_read_input_tokens\":2586,\"output_tokens\":406,\"output_tokens_details\":{\"thinking_tokens\":327},\"server_tool_use\":{\"web_search_requests\":0,\"web_fetch_requests\":0},\"service_tier\":\"standard\",\"cache_creation\":{\"ephemeral_1h_input_tokens\":1220,\"ephemeral_5m_input_tokens\":0},\"inference_geo\":\"global\",\"iterations\":[{\"input_tokens\":2,\"output_tokens\":406,\"cache_read_input_tokens\":2586,\"cache_creation_input_tokens\":1220,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":1220},\"type\":\"message\"}],\"speed\":\"standard\",\"fallback_credit\":null},\"modelUsage\":{\"claude-haiku-5-5\":{\"inputTokens\":2,\"outputTokens\":406,\"cacheReadInputTokens\":2586,\"cacheCreationInputTokens\":1220,\"webSearchRequests\":0,\"costUSD\":0.00047306,\"contextWindow\":1000000,\"maxOutputTokens\":128000,\"thinkingTokens\":327,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":1220,\"canonicalModel\":\"claude-haiku-5-5\",\"provider\":\"firstParty\",\"costBasis\":\"list\"}},\"permission_denials\":[],\"terminal_reason\":\"completed\",\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"sdk_opt_in_required\",\"subagent_stats\":{\"spawned\":0,\"requested\":{\"background\":0,\"foreground\":0,\"unset\":0},\"started_in_background\":0,\"max_depth\":0,\"spawned_by_subagents\":0,\"completed\":0,\"failed\":0,\"killed\":{\"parent\":0,\"user\":0,\"system\":0},\"refused\":{\"depth_limit\":0,\"concurrency_limit\":0,\"budget\":0},\"by_type\":{}},\"safety_stops\":0,\"is_error\":false,\"num_turns\":1,\"subtype\":\"success\",\"api_error_status\":null,\"result\":\"{ \\\"results\\\": { \\\"M1\\\": { \\\"isCorrection\\\": true, \\\"category\\\": \\\"convention\\\", \\\"statements\\\": [\\\"On agentic repos, merge the PR yourself once the full check is green; never ask the user to review and merge it.\\\"], \\\"sharp\\\": true } } }\",\"ttft_ms\":2600,\"type\":\"result\",\"duration_ms\":2839,\"uuid\":\"ea1dd3e6-8a14-40f5-bc9f-21a828a29da4\",\"ttft_stream_ms\":917,\"time_to_request_ms\":224,\"first_content_frame_ms\":918,\"user_message_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\",\"user_message_uuids\":[\"01a26acd-35a7-7378-85e5-2d60b5c28f07\"],\"request_sent_wall_ms\":1797088163586,\"first_request_input_tokens\":3808,\"first_request_cache_read_input_tokens\":2586,\"queued_turn_count\":0,\"result_index\":0,\"model_usage_since_last_result\":{\"claude-haiku-5-5\":{\"inputTokens\":2,\"outputTokens\":406,\"cacheReadInputTokens\":2586,\"cacheCreationInputTokens\":1220,\"webSearchRequests\":0,\"costUSD\":0.00047306,\"contextWindow\":1000000,\"maxOutputTokens\":128000,\"thinkingTokens\":327,\"cacheCreationEphemeral5mInputTokens\":0,\"cacheCreationEphemeral1hInputTokens\":1220,\"canonicalModel\":\"claude-haiku-5-5\",\"provider\":\"firstParty\",\"costBasis\":\"list\"}},\"credential_expires_at\":\"2027-01-06T21:47:58.801Z\",\"written_at\":\"2026-12-12T15:09:26.204Z\"}"
+      },
+      {
+        "after": 2,
+        "stream": "stdout",
+        "data": "{\"type\":\"command_lifecycle\",\"command_uuid\":\"01a26acd-35a7-7378-85e5-2d60b5c28f07\",\"state\":\"completed\",\"uuid\":\"77e5814c-f920-4eb4-9656-1ebc1ad1331b\",\"session_id\":\"cecdc7f0-d34c-48b7-9a15-2fb5ae5f309f\",\"written_at\":\"2026-12-12T15:09:26.205Z\"}"
+      }
+    ],
+    "exit": {
+      "after": 2,
+      "code": null,
+      "killed": true
+    }
+  },
+  "recorded": {
+    "service": "claude",
+    "transport": "process",
+    "recordedAt": "2026-12-12T15:09:26.941Z",
+    "environment": "terminal",
+    "cli": "claude",
+    "durationMs": 3697,
+    "model": "claude-haiku-5-5",
+    "metadata": {
+      "@inixiative/agent-session": "0.23.2"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "version": "0.169.0",
+  "transport": "outcome",
+  "status": 200,
+  "body": {
+    "native": "tangerine-lighthouse-42",
+    "off": "NONE",
+    "launches": 2
+  },
+  "recorded": {
+    "service": "codex",
+    "transport": "outcome",
+    "recordedAt": "2026-12-12T15:09:57.122Z",
+    "environment": "terminal",
+    "cli": "codex",
+    "metadata": {
+      "@inixiative/agent-session": "0.23.2"
+    }
+  }
+}

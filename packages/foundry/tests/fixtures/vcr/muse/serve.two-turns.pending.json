@@ -1,0 +1,57 @@
+{
+  "version": "1.4.28",
+  "transport": "process",
+  "status": 0,
+  "body": {
+    "kind": "process",
+    "argv": [
+      "muse",
+      "serve",
+      "--trust-workspace",
+      "--disable-sandbox"
+    ],
+    "cwd": "{{cwd}}",
+    "stdin": [
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"agent_session\",\"title\":\"agent-session\",\"version\":\"1\"},\"capabilities\":{\"experimentalApi\":true,\"userInputDialogs\":true}}}",
+      "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}"
+    ],
+    "stdinEnded": true,
+    "frames": [
+      {
+        "after": 1,
+        "stream": "stdout",
+        "data": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"experimentalApi\":true,\"grantedCapabilities\":[],\"museHome\":\"{{tmp}}/vcr-scenario-GowuKQ/muse-data/muse\",\"platformFamily\":\"unix\",\"platformOs\":\"macos\",\"sandboxAvailability\":\"available\",\"schema\":{\"compatibilityEpoch\":0,\"experimentalFingerprint\":\"sha256:1ba3f8029685a56a7c39c2154bc03a19806cf2849b9bf3896c0257baaf134ba4\",\"fingerprint\":\"sha256:ae5eb5f0dea7d3019da71f157f9e703120d4d43648fdd367bef9d15218e21ed5\",\"version\":1},\"serverInfo\":{\"name\":\"muse\",\"version\":\"1.4.28\"},\"sessionDurability\":\"durable\",\"userAgent\":\"muse-build/1.4.28 (serve; macos-aarch64; build 6e0a20b82fdab9e08ea5fa21cb894d1ef1d7e14c)\"}}",
+        "kept": true
+      },
+      {
+        "after": 3,
+        "stream": "stderr",
+        "data": "muse serve: exit reason recorded: signal SIGTERM from pid 32642",
+        "kept": true
+      },
+      {
+        "after": 3,
+        "stream": "stderr",
+        "data": "received SIGTERM; flushed session logs",
+        "kept": true
+      }
+    ],
+    "exit": {
+      "after": 3,
+      "code": null,
+      "killed": true
+    }
+  },
+  "recorded": {
+    "service": "muse",
+    "transport": "process",
+    "recordedAt": "2026-12-12T15:10:16.443Z",
+    "environment": "terminal",
+    "cli": "muse",
+    "durationMs": 445,
+    "model": "muse-wonder-1.0",
+    "metadata": {
+      "@inixiative/agent-session": "0.23.2"
+    }
+  }
+}
