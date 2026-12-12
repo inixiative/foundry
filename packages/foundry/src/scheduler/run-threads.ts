@@ -25,8 +25,8 @@ export function makeScheduleRunThreads(deps: {
     LocalSessionStore,
     | 'recentTurnIds'
     | 'turn'
-    | 'scheduledRunOf'
-    | 'restartContinuationOf'
+    | 'lastOwnerSeq'
+    | 'turnMessageSeq'
     | 'messages'
     | 'unsettledAdmissions'
   >;
@@ -59,17 +59,17 @@ export function makeScheduleRunThreads(deps: {
         ? 'prompt'
         : (status?.state ?? (broke ? 'failed' : undefined));
       const statusText = status?.text ?? thread.meta.done?.text;
-      // The owner's own turn: neither the schedule's prompt nor a restart's continuation.
+      // An automatic wake can follow a real reply. Keep the conversation engaged, but
+      // only the owner's own last turn can start the 30-minute watch.
+      const ownerSeq = deps.store.lastOwnerSeq(threadId);
       const ownerTurn =
-        !!lastTurnId &&
-        !deps.store.scheduledRunOf(lastTurnId) &&
-        !deps.store.restartContinuationOf(lastTurnId);
+        ownerSeq > 0 && lastTurnId && deps.store.turnMessageSeq(lastTurnId) === ownerSeq;
       const ownerTurnEnded = ownerTurn ? (lastTurn?.endedAt ?? lastTurn?.startedAt) : undefined;
       return {
         archived: archived(thread),
         ...(asking ? { asking } : {}),
         ...(statusText ? { statusText } : {}),
-        ...(ownerTurn ? { engaged: true } : {}),
+        ...(ownerSeq > 0 ? { engaged: true } : {}),
         watched:
           (deps.threadOpen?.(threadId) ?? false) ||
           (ownerTurnEnded !== undefined &&

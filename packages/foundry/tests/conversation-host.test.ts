@@ -265,12 +265,8 @@ async function host(
     return queue.pending().find((prompt) => prompt.meta?.conversationHeld)!;
   };
   /** The owner's message, accepted without waiting for its turn (the viewer's streaming send). */
-  const ownerSends = async (text: string) => {
-    const response = await viewer.app.request('/api/messages/send', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ threadId: 'main', message: text }),
-    });
+  const ownerSends = async (message: string, threadId = 'main') => {
+    const response = await route('/api/messages/send', { threadId, message });
     expect(response.status).toBe(202);
   };
   return {
@@ -1790,4 +1786,35 @@ test("schedules: the agent's own idea is a draft the owner is asked about; told 
     schedules: Array<{ schedule: { id: string; draft?: unknown } }>;
   };
   expect(schedules.find((view) => view.schedule.id === 'weekly')?.schedule.draft).toBeUndefined();
+});
+
+test('after a failed wake, the newest run and the run the owner replied to stay open', async () => {
+  const h = await host();
+  const store = h.viewer.localStore!;
+  const { scheduler } = h.viewer.records.schedules!;
+  await scheduler.save(
+    { id: 'digest', name: 'Digest', prompt: 'Summarize the day.', when: { every: '1h' } },
+    { kind: 'global' },
+  );
+  const run = async (reply = false) => {
+    const result = await scheduler.runNow('digest');
+    expect(result.outcome).toBe('started');
+    const thread = h.viewer.records.read(result.threadId!);
+    await until(() => !h.viewer.liveTurns(), 'scheduled turn settled');
+    if (reply) {
+      await h.ownerSends('Check my branch', thread.id);
+      await until(() => !h.viewer.liveTurns(), 'owner reply settled');
+    }
+    const wake = `wake-${thread.id}`;
+    store.startObservedTurn(thread, wake, 'job finished', 'background job');
+    store.endObservedTurn(thread, wake, 'job failed', 'failed');
+    return thread;
+  };
+  const stale = await run();
+  const replied = await run(true);
+  const newest = await run();
+  await scheduler.tick();
+  expect(stale.meta.status).toBe('archived');
+  expect(replied.meta.status).not.toBe('archived');
+  expect(newest.meta.status).not.toBe('archived');
 });

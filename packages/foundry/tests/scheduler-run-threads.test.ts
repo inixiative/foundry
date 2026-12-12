@@ -1,122 +1,130 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { ContextStack, Thread } from '@inixiative/foundry-core';
-import type { StoredTurn, UnsettledAdmission } from '../src/persistence/local-session-store';
+import { LocalSessionStore } from '../src/persistence/local-session-store';
 import { makeScheduleRunThreads } from '../src/scheduler/run-threads';
 
-const NOW = 1_800_000_000_000;
 const MIN = 60_000;
-const SCHEDULED = { scheduleId: 'digest', runId: `schedule:digest:${NOW}`, dueAt: NOW };
-const UNSETTLED: UnsettledAdmission = {
-  admissionId: 'adm',
-  turnId: 'a',
-  main: true,
-  admittedAt: NOW,
-};
+const stores: LocalSessionStore[] = [];
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+});
 
-type Journal = {
-  turns: StoredTurn[];
-  scheduled?: string[];
-  continuations?: string[];
-  unsettled?: number;
-};
-
-const runThreads = (journal: Journal, opts: { open?: boolean } = {}) => {
+function runThreads(open = false) {
+  const store = new LocalSessionStore(':memory:');
+  stores.push(store);
   const thread = new Thread('run-1', new ContextStack(), { description: '', cwd: '/tmp' });
-  thread.meta.scheduledBy = SCHEDULED;
+  const dueAt = Date.now();
+  thread.meta.scheduledBy = { scheduleId: 'digest', runId: `schedule:digest:${dueAt}`, dueAt };
+  store.beginTurn(thread, 'a', 'run digest', {
+    origin: { schedule: true, member: { id: 'schedule:digest' } },
+  });
+  let now = dueAt;
   const reads = makeScheduleRunThreads({
     threads: () => [thread],
     thread: (id) => (id === thread.id ? thread : undefined),
-    store: {
-      recentTurnIds: (_threadId, limit) =>
-        journal.turns
-          .map((turn) => turn.id)
-          .reverse()
-          .slice(0, limit),
-      turn: (id) => journal.turns.find((turn) => turn.id === id),
-      scheduledRunOf: (turnId) => (journal.scheduled?.includes(turnId) ? 'digest' : undefined),
-      restartContinuationOf: (turnId) =>
-        journal.continuations?.includes(turnId) ? 'paused-turn' : undefined,
-      messages: () => [],
-      unsettledAdmissions: () => Array.from({ length: journal.unsettled ?? 0 }, () => UNSETTLED),
-    },
-    threadOpen: () => opts.open ?? false,
-    now: () => NOW,
+    store,
+    threadOpen: () => open,
+    now: () => now,
   });
-  return { thread, reads };
-};
-
-const turn = (
-  id: string,
-  status: StoredTurn['status'],
-  endedAt = NOW - 2 * 60 * MIN,
-): StoredTurn => ({
-  id,
-  threadId: 'run-1',
-  status,
-  startedAt: endedAt - MIN,
-  endedAt,
-});
+  const complete = (id: string) => {
+    store.completeTurn(
+      thread,
+      id,
+      'done',
+      {},
+      {
+        id: `trace-${id}`,
+        messageId: id,
+        startedAt: dueAt,
+        root: {},
+        spans: [],
+        summary: { id: `trace-${id}` },
+      },
+    );
+  };
+  const read = (at = Date.now()) => {
+    now = at;
+    return reads.runThread(thread.id);
+  };
+  return { thread, store, complete, read };
+}
 
 describe('A run thread as the scheduler reads it', () => {
   test('a clean scheduled run asks nothing and is not watched', () => {
-    const { reads } = runThreads({ turns: [turn('a', 'completed')], scheduled: ['a'] });
-    expect(reads.runThread('run-1')).toEqual({ archived: false, watched: false });
+    const { complete, read } = runThreads();
+    complete('a');
+    expect(read()).toEqual({ archived: false, watched: false });
   });
 
   test('a run whose last turn failed, was interrupted or was lost reads as failed', () => {
-    for (const status of ['failed', 'interrupted'] as const) {
-      const { reads } = runThreads({ turns: [turn('a', status)], scheduled: ['a'] });
-      expect(reads.runThread('run-1')?.asking).toBe('failed');
-    }
-    const { reads } = runThreads({
-      turns: [turn('a', 'completed')],
-      scheduled: ['a'],
-      unsettled: 1,
-    });
-    expect(reads.runThread('run-1')?.asking).toBe('failed');
+    const failed = runThreads();
+    failed.store.failTurn(failed.thread, 'a', 'error');
+    expect(failed.read()?.asking).toBe('failed');
+    const interrupted = runThreads();
+    interrupted.complete('a');
+    interrupted.store.startObservedTurn(interrupted.thread, 'b', 'wake', 'job');
+    interrupted.store.recoverInterrupted();
+    expect(interrupted.store.turn('b')?.status).toBe('interrupted');
+    expect(interrupted.read()?.asking).toBe('failed');
+    const lost = runThreads();
+    lost.complete('a');
+    lost.store.unsettledAdmissions = () => [
+      { admissionId: 'adm', turnId: 'a', main: true, admittedAt: Date.now() },
+    ];
+    expect(lost.read()?.asking).toBe('failed');
   });
 
   test("the agent's own status wins over a broken turn, and its done text is the result", () => {
-    const failed = runThreads({ turns: [turn('a', 'failed')], scheduled: ['a'] });
-    failed.thread.meta.agentStatus = { state: 'needs-you', text: 'pick a branch', at: NOW };
-    expect(failed.reads.runThread('run-1')).toMatchObject({
-      asking: 'needs-you',
-      statusText: 'pick a branch',
-    });
-    const done = runThreads({ turns: [turn('a', 'completed')], scheduled: ['a'] });
-    done.thread.meta.done = { kind: 'milestone', text: '3 new issues triaged', at: NOW };
-    expect(done.reads.runThread('run-1')?.statusText).toBe('3 new issues triaged');
+    const failed = runThreads();
+    failed.store.failTurn(failed.thread, 'a', 'error');
+    failed.thread.meta.agentStatus = { state: 'needs-you', text: 'pick a branch', at: Date.now() };
+    expect(failed.read()).toMatchObject({ asking: 'needs-you', statusText: 'pick a branch' });
+    const done = runThreads();
+    done.complete('a');
+    done.thread.meta.done = { kind: 'milestone', text: '3 new issues triaged', at: Date.now() };
+    expect(done.read()?.statusText).toBe('3 new issues triaged');
   });
 
   test('a run open in a viewer is watched', () => {
-    const { reads } = runThreads(
-      { turns: [turn('a', 'completed')], scheduled: ['a'] },
-      { open: true },
-    );
-    expect(reads.runThread('run-1')?.watched).toBe(true);
+    const { complete, read } = runThreads(true);
+    complete('a');
+    expect(read()?.watched).toBe(true);
   });
 
-  test("the owner's own turn engages the run, and keeps it watched for 30 minutes after it ends", () => {
-    const recent = runThreads({
-      turns: [turn('a', 'completed'), turn('b', 'completed', NOW - 10 * MIN)],
-      scheduled: ['a'],
-    });
-    expect(recent.reads.runThread('run-1')).toMatchObject({ engaged: true, watched: true });
-    const old = runThreads({
-      turns: [turn('a', 'completed'), turn('b', 'completed', NOW - 31 * MIN)],
-      scheduled: ['a'],
-    });
-    expect(old.reads.runThread('run-1')).toMatchObject({ engaged: true, watched: false });
+  test("the owner's own turn engages the run and keeps it watched for 30 minutes", () => {
+    const { store, thread, complete, read } = runThreads();
+    complete('a');
+    store.beginTurn(thread, 'b', 'check the branch');
+    complete('b');
+    const ended = store.turn('b')!.endedAt!;
+    expect(read(ended + 30 * MIN - 1)).toMatchObject({ engaged: true, watched: true });
+    expect(read(ended + 30 * MIN)).toMatchObject({ engaged: true, watched: false });
   });
 
-  test("a restart's continuation is not the owner's turn", () => {
-    const { reads } = runThreads({
-      turns: [turn('a', 'completed'), turn('b', 'completed', NOW - MIN)],
-      scheduled: ['a'],
-      continuations: ['b'],
+  for (const replied of [false, true]) {
+    test(`a wake, restart or member post preserves owner engagement (${replied}) without renewing the watch`, () => {
+      const { store, thread, complete, read } = runThreads();
+      complete('a');
+      if (replied) {
+        store.beginTurn(thread, 'b', 'check the branch');
+        complete('b');
+      }
+      store.startObservedTurn(thread, 'c', 'background job finished', 'job');
+      store.endObservedTurn(thread, 'c', 'failed', 'failed');
+      const expected = { archived: false, watched: false, ...(replied ? { engaged: true } : {}) };
+      expect(read()).toEqual({ ...expected, asking: 'failed' });
+      thread.meta.agentStatus = { state: 'needs-you', text: 'pick a branch', at: Date.now() };
+      store.beginTurn(thread, 'd', 'continue', {
+        origin: { restart: true, member: { id: 'restart:c' } },
+      });
+      complete('d');
+      expect(read()).toEqual({ ...expected, asking: 'needs-you', statusText: 'pick a branch' });
+      store.beginTurn(thread, 'e', 'reply from a member', { origin: { member: { id: 'peer' } } });
+      complete('e');
+      expect(read()).toEqual({ ...expected, asking: 'needs-you', statusText: 'pick a branch' });
+      store.beginTurn(thread, 'f', 'use main');
+      complete('f');
+      expect(read()).toMatchObject({ engaged: true, watched: true });
     });
-    const run = reads.runThread('run-1');
-    expect(run?.engaged).toBeUndefined();
-    expect(run?.watched).toBe(false);
-  });
+  }
 });

@@ -413,6 +413,10 @@ test('T3 Code multi-block prompt with trailing runtime_info/pull_request_linking
   expect(await follow).toEqual({ stopReason: 'end_turn' });
 
   const userMessages = f.viewer.localStore!.messages(sessionId).filter((m) => m.actor === 'user');
+  expect(userMessages).toHaveLength(2);
+  expect(new Set(userMessages.map((message) => message.turnId)).size).toBe(2);
+  const store = f.viewer.localStore!;
+  expect(store.turnMessageSeq(userMessages[1]!.turnId)).toBe(store.lastOwnerSeq(sessionId));
   expect(userMessages.at(-1)?.content).toBe('Add a regression test');
   expect(userMessages.at(-1)?.meta).toEqual({
     hostInstructions: [{ tag: 'runtime_info', text: 'Running in T3 Code as Opus.' }],

@@ -188,10 +188,10 @@ export interface ScheduleRunThread {
   asking?: ScheduleRunAsk;
   /** Its `set_status` text (needs-you, blocked or done), when it set one. */
   statusText?: string;
-  /** Its last turn was the owner's own: he has replied in it, so it is his conversation now. */
+  /** The owner replied in this run, even if an automatic turn followed. */
   engaged?: boolean;
   /**
-   * In front of the owner: open in a viewer right now, or his own turn in it ended under 30 minutes
+   * In front of the owner: open in a viewer right now, or the last turn was his and ended under 30 minutes
    * ago. It is never archived from under him.
    */
   watched: boolean;
