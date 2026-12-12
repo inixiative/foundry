@@ -175,6 +175,14 @@
   border: 0;
   padding-inline: 0;
 }
+@media (min-width: 750px) and (max-width: 1000px) {
+  .an-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  }
+  .analytics-header .analytics-tabs {
+    margin-left: 0;
+  }
+}
 @media (max-width: 600px) {
   .analytics-header,
   .analytics-header + .analytics-body {

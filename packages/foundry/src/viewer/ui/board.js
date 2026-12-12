@@ -21,7 +21,7 @@
 
 import { listedInThreadViews, promotedRunIds } from './attention.js';
 import { FilterChips, passesChips } from './filter-chips.js';
-import { html, signal, useEffect, useState } from './lib.js';
+import { html, signal, useEffect, useRef, useState } from './lib.js';
 import { DeviceBadge, loadMachineProfile, machineProfile, otherMachine } from './machine-icons.js';
 import { settingsConfig } from './settings.js';
 import { STATES, StatusIcon } from './status-icons.js';
@@ -266,6 +266,10 @@ const QUIET = new Set(['idle', 'archived']);
 export function Board() {
   const chips = boardFilter.value;
   const [showQuiet, setShowQuiet] = useState(false);
+  const lanes = useRef(null);
+  useEffect(() => {
+    if (showQuiet) lanes.current.scrollLeft = lanes.current.scrollWidth;
+  }, [showQuiet]);
   // All · Yours · Shared (another party is a member), as the rail splits them.
   const [zone, setZone] = useState('all');
   useEffect(() => {
@@ -359,7 +363,7 @@ export function Board() {
       <${Incoming} />
     </header>
     <${Details} placed=${placed} />
-    <div class="board-columns">
+    <div class="board-columns" ref=${lanes}>
       ${columns.map((col) => {
         const cards = col.cat === 'quiet' ? quiet : placed.filter((p) => p.cat === col.cat);
         return html`<section key=${col.cat} class="board-column board-column--${col.cat}">

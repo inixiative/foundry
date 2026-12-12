@@ -259,31 +259,58 @@ button.health-cell:focus-visible {
 }
 .schedule-editor {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
-  font-size: 12.5px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 20px;
+  max-width: 800px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: 500 13px var(--font);
+}
+.schedule-editor h3 {
+  margin: 0;
+  font: 600 18px var(--display);
+}
+.schedule-editor
+  :is(h3, .schedule-prompt, .run-picker-row, .schedule-check, .schedule-actions, .schedule-error),
+.schedule-editor label:has(+ .schedule-prompt):first-of-type {
+  grid-column: 1 / -1;
 }
 .schedule-editor label {
   display: grid;
-  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   color: var(--text-dim);
 }
 .schedule-editor .schedule-check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
-.schedule-editor input:not([type="checkbox"]),
-.schedule-editor select,
-.schedule-editor textarea {
-  font: 13px var(--ui);
+.schedule-editor :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  font: 14px / 1.5 var(--font);
   color: var(--text);
-  background: hsl(var(--background));
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  padding: 4px 6px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+.schedule-editor textarea {
+  resize: vertical;
+}
+.schedule-editor .schedule-actions button {
+  padding: 7px 13px;
+  font-size: 13px;
+}
+@media (max-width: 560px) {
+  .schedule-editor {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+    gap: 12px;
+  }
 }
 .rail-toggle-badge {
   margin-left: 5px;

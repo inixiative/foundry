@@ -373,15 +373,16 @@ function ScheduleEditor({ view, onDone }) {
   };
 
   return html`<form class="schedule-editor" onSubmit=${save} aria-label=${prior ? `Edit ${prior.name}` : 'New schedule'}>
+    <h3>${prior ? 'Edit schedule' : 'New schedule'}</h3>
     <label>Name<input required maxlength="200" value=${form.name} onInput=${set('name')} placeholder="Morning triage" /></label>
     ${
       prior
         ? null
-        : html`<label>Id<input value=${form.id} onInput=${set('id')} placeholder=${slug(form.name || 'schedule')}
+        : html`<label>ID<input value=${form.id} onInput=${set('id')} placeholder=${slug(form.name || 'schedule')}
             pattern="[a-z0-9][a-z0-9-]{0,63}" title="lowercase letters, digits and dashes" /></label>`
     }
-    <label>Prompt<textarea required rows="4" value=${form.prompt} onInput=${set('prompt')}
-      placeholder="What each run is asked. It starts a new thread with no memory of this one."></textarea></label>
+    <label class="schedule-prompt">Prompt<textarea required rows="4" value=${form.prompt} onInput=${set('prompt')}
+      placeholder="Describe what the agent should do in each new thread."></textarea></label>
     <${WherePicker} where=${form.where} onChange=${(where) => setForm({ ...form, where })} />
     <label>When<select value=${form.kind} onChange=${set('kind')}>
       <option value="every">Every</option>

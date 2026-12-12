@@ -443,7 +443,7 @@ function ContextBar({ showContextFill = true } = {}) {
             runs.length
               ? html`<button type="button" class="band-pill band-run" data-run="pill" onClick=${openThreadRun}
                   title=${`${[worker, ...runs].filter(Boolean).join(' · ')}${launch?.effort ? '' : ' (default effort)'} · change for this thread`}>
-                  <${TabIcon} tab="settings" /><span>${runs.join(' · ')}</span><${Chevron} toward="down" /></button>`
+                  <${TabIcon} tab="settings" /><span>${worker && html`<span class="band-drop">${worker} · </span>`}${runs.join(' · ')}</span><${Chevron} toward="down" /></button>`
               : null
           }
           ${

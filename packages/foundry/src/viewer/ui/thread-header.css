@@ -154,6 +154,11 @@
   text-align: left;
   color: var(--text);
 }
+@container (max-width: 630px) {
+  .band-run .band-drop {
+    display: none;
+  }
+}
 @container (max-width: 415px) {
   .band-row {
     grid-template-columns: 77px minmax(0, 1fr);
