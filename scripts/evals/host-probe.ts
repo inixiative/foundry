@@ -23,7 +23,6 @@ interface SpareView {
   readonly name: string;
   readonly direct: boolean;
   held?: unknown;
-  orphan?: boolean;
   superseded?: boolean;
   retired?: boolean;
   done: boolean;
@@ -41,7 +40,6 @@ interface HostInternals {
   readonly _members: Set<MemberView>;
   readonly _spares: Map<string, SpareView>;
   readonly _awaitingSlot: SpareView[];
-  readonly _orphanedOut: boolean;
   readonly _config: Record<string, unknown>;
   readonly env: Readonly<Record<string, string>>;
   serving(): boolean;
@@ -113,12 +111,6 @@ export function watchHost(host: ClaudeInSessionDecisions, everyMs = 250) {
     if (m.spare && list.at(-1) !== m.spare) list.push(m.spare);
     seen.set(m, list);
   };
-  const add = view._members.add;
-  view._members.add = function (this: Set<MemberView>, m: MemberView) {
-    members.push(m);
-    queueMicrotask(() => note(m));
-    return add.call(this, m);
-  };
   const awaitingTokens = new Set<string>();
   const samples: Array<{
     at: number;
@@ -130,21 +122,30 @@ export function watchHost(host: ClaudeInSessionDecisions, everyMs = 250) {
   const sample = () => {
     for (const m of view._members) note(m);
     for (const s of view._awaitingSlot) awaitingTokens.add(s.token);
+    const { capacity } = host.snapshot();
+    if (!capacity) throw Error('host-probe: agent-session host reported no capacity');
     samples.push({
       at: Date.now(),
       members: view._members.size,
-      awaitingSlot: view._awaitingSlot.length,
-      orphans: [...view._spares.values()].filter((s) => s.orphan && !s.done).length,
+      awaitingSlot: capacity.awaitingSlot,
+      orphans: capacity.orphans,
       serving: host.serving(),
     });
+    return capacity;
   };
   sample();
+  const add = view._members.add;
+  view._members.add = function (this: Set<MemberView>, m: MemberView) {
+    members.push(m);
+    queueMicrotask(() => note(m));
+    return add.call(this, m);
+  };
   const timer = setInterval(sample, everyMs);
   return {
     stop() {
       clearInterval(timer);
-      sample();
       view._members.add = add;
+      const { orphanedOut } = sample();
       const calls: CallPath[] = members.map((m) => {
         note(m);
         const spares = seen.get(m) ?? [];
@@ -174,7 +175,7 @@ export function watchHost(host: ClaudeInSessionDecisions, everyMs = 250) {
         awaitingSlotSpawns: awaitingTokens.size,
         orphans: { start: first?.orphans ?? null, end: last?.orphans ?? null },
         serving: { start: first?.serving ?? null, end: last?.serving ?? null },
-        orphanedOut: view._orphanedOut,
+        orphanedOut,
         perCall: calls,
         samples,
       };
