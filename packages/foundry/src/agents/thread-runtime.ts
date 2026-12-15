@@ -606,6 +606,8 @@ export interface PhaseRecordInput {
     | 'worker-switch'
     /** One version of an artifact the agent made (`set_artifact`, tools/thread-record.ts). */
     | 'artifact'
+    /** A durable local Git commit of a dirty worktree captured right before an owner turn or steer (`git/worktree-checkpoint.ts`). */
+    | 'worktree-checkpoint'
     | FeedbackPhase
     | ConversationPhase;
   readonly record: Record<string, unknown>;

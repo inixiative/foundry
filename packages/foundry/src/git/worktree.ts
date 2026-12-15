@@ -5,6 +5,7 @@
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { runGit } from './run-git';
 
 // ---------------------------------------------------------------------------
 // Git worktree utilities — read-only detection of existing worktrees
@@ -32,21 +33,9 @@ export interface GitWorktree {
 // ---------------------------------------------------------------------------
 
 async function git(args: string[], cwd?: string): Promise<string> {
-  const proc = Bun.spawn(['git', ...args], {
-    cwd,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
-
-  const stdout = await new Response(proc.stdout).text();
-  const exitCode = await proc.exited;
-
-  if (exitCode !== 0) {
-    const stderr = await new Response(proc.stderr).text();
-    throw new Error(`git ${args[0]} failed (exit ${exitCode}): ${stderr.trim()}`);
-  }
-
-  return stdout.trim();
+  const res = await runGit(args, { cwd });
+  if (!res.ok) throw new Error(`git ${args[0]} failed: ${res.stderr.trim()}`);
+  return res.stdout.trim();
 }
 
 export function normalizePath(path: string): string {

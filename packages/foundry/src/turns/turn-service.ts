@@ -29,6 +29,7 @@ import { memberPostReception } from '../agents/chorus-reception';
 import { configureHarness, type ThreadFactory } from '../agents/thread-factory';
 import type { PauseAnswer } from '../daemon/restart-roll';
 import type { FeedbackService } from '../feedback/service';
+import { captureWorktreeCheckpoint, WORKTREE_CHECKPOINT_PHASE } from '../git';
 import type { ModelSuccession } from '../models/model-succession';
 import {
   isOpenTurn,
@@ -911,11 +912,25 @@ export class TurnService {
     const steer = running.steer;
     if (!steer) return queued('the running turn hasn’t reached its runtime yet');
     if (!steer.push) return queued(steer.reason);
-    if (running.nativeSettled) return queued('the running turn is finishing');
-    if (running.cancelRequested) return queued('the running turn is stopping');
-    const sending = steer
-      .push(text)
-      .catch((error) => ({ outcome: 'ignored' as const, reason: (error as Error).message }));
+    const refusal = (): string | null =>
+      running.nativeSettled
+        ? 'the running turn is finishing'
+        : running.cancelRequested
+          ? 'the running turn is stopping'
+          : state.cancelRequested
+            ? 'turn cancelled'
+            : null;
+    const beforeSteer = refusal();
+    if (beforeSteer) return queued(beforeSteer);
+    const thread = this.deps.directory.get(threadId);
+    const sending = (async () => {
+      if (thread) await this.checkpointWorktree(thread, turnId);
+      const afterCheckpoint = refusal();
+      if (afterCheckpoint) return { outcome: 'ignored' as const, reason: afterCheckpoint };
+      return steer
+        .push(text)
+        .catch((error) => ({ outcome: 'ignored' as const, reason: (error as Error).message }));
+    })();
     state.steering = sending;
     const outcome = await sending.finally(() => {
       state.steering = undefined;
@@ -1300,6 +1315,50 @@ export class TurnService {
     }
   }
 
+  /**
+   * Snapshot a dirty worktree into a durable local Git commit (`worktree-checkpoint` phase) right
+   * before an owner turn or steer runs, so Prospector has verbatim state `A` for pre-commit
+   * corrections. Non-fatal: git timeouts or errors never block the turn.
+   */
+  private async checkpointWorktree(thread: Thread, turnId: string): Promise<void> {
+    const localStore = this.deps.localStore;
+    const cwd = thread.meta.cwd;
+    if (!localStore || !cwd) return;
+    try {
+      // Never overwrite or unpin an existing checkpoint already journalled for this turn (e.g. a
+      // queued steer that was ignored and later ran).
+      if (
+        localStore.phaseHistory(thread.id, { phase: WORKTREE_CHECKPOINT_PHASE, turnId, limit: 1 })
+          .length > 0
+      )
+        return;
+      const prior = localStore.phaseHistory(thread.id, {
+        phase: WORKTREE_CHECKPOINT_PHASE,
+        limit: 1,
+      })[0]?.record;
+      const previous =
+        prior && typeof prior.tree === 'string'
+          ? { head: typeof prior.head === 'string' ? prior.head : null, tree: prior.tree }
+          : null;
+      const checkpoint = await captureWorktreeCheckpoint({
+        cwd,
+        threadId: thread.id,
+        turnId,
+        previous,
+      });
+      if (!checkpoint) return;
+      localStore.appendPhase(thread, {
+        id: `${WORKTREE_CHECKPOINT_PHASE}:${turnId}`,
+        turnId,
+        dispatchId: null,
+        phase: WORKTREE_CHECKPOINT_PHASE,
+        record: { ...checkpoint },
+      });
+    } catch (error) {
+      console.warn(`[Turns] ${thread.id}: worktree checkpoint skipped:`, error);
+    }
+  }
+
   // The turn is independent of any connection: with nobody watching it still runs and attempts
   // to persist its outcome. "done" means execution returned, not necessarily that its journal
   // commit succeeded.
@@ -1340,6 +1399,10 @@ export class TurnService {
         delete thread.meta.agentStatus;
         this.deps.localStore?.saveThread(thread);
         this.deps.streams.threadsChanged(threadId);
+      }
+      if (ownerTyped) {
+        await this.checkpointWorktree(thread, turnId);
+        if (state.cancelRequested) throw Error(CANCELLED_BEFORE_START);
       }
       const result = await harness.send(
         { id: turnId, payload },

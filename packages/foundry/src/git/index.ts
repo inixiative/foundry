@@ -17,3 +17,8 @@ export {
   worktreeMode,
   worktreeSlot,
 } from './worktree';
+export {
+  captureWorktreeCheckpoint,
+  WORKTREE_CHECKPOINT_PHASE,
+  type WorktreeCheckpoint,
+} from './worktree-checkpoint';

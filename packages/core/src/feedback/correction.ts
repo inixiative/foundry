@@ -21,12 +21,12 @@ export type CorrectionSignal = 'repeat' | 'explicit' | 'interruption' | 'opener'
 
 /** One turn of a transcript, whatever harness wrote it. */
 export interface TranscriptTurn {
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'feedback';
   /** The harness's record id for the turn. */
   id?: string;
   /** ISO time, or '' when the record has none. */
   timestamp: string;
-  /** What the person typed (user) or the agent's prose (assistant). */
+  /** What the person typed (user), the agent's prose (assistant), or explicit feedback (feedback). */
   text: string;
   /** The person interrupted the agent just before this turn. */
   interrupted?: boolean;
@@ -34,6 +34,8 @@ export interface TranscriptTurn {
   sourceRef?: string;
   /** Commit SHAs a tool result printed in this turn (`snapshotTurns` with `commits`). */
   commits?: string[];
+  /** What the agent said that this feedback refers to (overrides positional `before`). */
+  before?: string;
 }
 
 export interface CorrectionEvent {
@@ -103,6 +105,8 @@ const WEIGHT: Record<CorrectionSignal, number> = {
   explicit: 0.6,
   interruption: 0.5,
 };
+/** Score floor for explicit `/feedback` and `intervention` captures, which are corrections by definition. */
+const EXPLICIT_FEEDBACK_SCORE = 0.9;
 /** The agent ended on a question, so a bare "no" answers it rather than corrects it. */
 const ASKED = /\?\s*[)*`]*\s*$/;
 const INTERRUPTED = /^\s*\[Request interrupted by user/;
@@ -193,6 +197,38 @@ export function extractCorrections(
       if (turn.text.trim()) before = turn.text;
       continue;
     }
+    if (turn.role === 'feedback') {
+      const text = turn.text.trim();
+      if (!text) continue;
+      const contextBefore = turn.before || before;
+      const raw = detectCorrection(text, contextBefore);
+      const signals = MEANING.filter((s) => s === 'explicit' || raw.signals.includes(s));
+      const score = Math.max(EXPLICIT_FEEDBACK_SCORE, raw.score);
+      if (score < minScore) continue;
+      const key = text.toLowerCase().replace(/\s+/g, ' ').trim();
+      const at = Date.parse(turn.timestamp);
+      const sent = recent.get(key);
+      if (sent !== undefined && Number.isFinite(at) && at - sent < 600_000) continue;
+      recent.set(key, at);
+      const scrubbedBefore = scrubSecrets(contextBefore);
+      const scrubbedText = scrubSecrets(text);
+      const scrubbedAsk = scrubSecrets(ask);
+      secretsScrubbed += scrubbedBefore.hits + scrubbedText.hits + scrubbedAsk.hits;
+      const event = {
+        ...(turn.id ? { messageId: turn.id } : {}),
+        ...(turn.sourceRef ? { sourceRef: turn.sourceRef } : {}),
+        timestamp: turn.timestamp,
+        before: scrubbedBefore.text.slice(-2000),
+        ...(scrubbedAsk.text ? { ask: scrubbedAsk.text.slice(0, 4000) } : {}),
+        correction: scrubbedText.text.slice(0, 4000),
+        signal: 'explicit' as const,
+        signals,
+        ...(raw.phrase ? { phrase: raw.phrase } : {}),
+        score,
+      };
+      corrections.push({ id: correctionId(sessionId, event), sessionId, ...event });
+      continue;
+    }
     if (turn.interrupted || INTERRUPTED.test(turn.text)) pendingInterruption = true;
     const text = turn.text.replace(INTERRUPTED_MARKER, '');
     if (!text.trim()) continue;
@@ -202,10 +238,10 @@ export function extractCorrections(
     ask = text.trim();
     const key = text.toLowerCase().replace(/\s+/g, ' ').trim();
     const at = Date.parse(turn.timestamp);
+    if (!detection.hit || !detection.signal || detection.score < minScore) continue;
     const sent = recent.get(key);
     recent.set(key, at);
     if (sent !== undefined && Number.isFinite(at) && at - sent < 600_000) continue;
-    if (!detection.hit || !detection.signal || detection.score < minScore) continue;
     // Scrub before truncating, so a cut can't leave part of a secret unmatched.
     const scrubbedBefore = scrubSecrets(before);
     const scrubbedText = scrubSecrets(text.trim());

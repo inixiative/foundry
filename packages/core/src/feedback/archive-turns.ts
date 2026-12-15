@@ -44,7 +44,56 @@ export interface SnapshotTurnsOptions {
   readonly commits?: boolean;
 }
 
-/** The transcript as turns: what the person typed, the agent's prose, and interruptions. */
+/** Parse an explicit `/feedback` or `intervention` `feedback-capture` phase event into a turn. */
+function feedbackCaptureTurn(
+  entry: ArchiveSnapshot['entries'][number],
+  timestamp: string,
+): TranscriptTurn | null {
+  if (entry.kind !== 'event' || !entry.text.startsWith('{')) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(entry.text);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const envelope = parsed as { phase?: unknown; record?: unknown };
+  if (
+    envelope.phase !== 'feedback-capture' ||
+    !envelope.record ||
+    typeof envelope.record !== 'object'
+  )
+    return null;
+  const record = envelope.record as {
+    origin?: unknown;
+    quote?: unknown;
+    statement?: unknown;
+    before?: unknown;
+  };
+  if (record.origin !== 'explicit' && record.origin !== 'intervention') return null;
+  // `explicit` (/feedback) stores the full scrubbed message in `statement`; `intervention` keeps the
+  // person's raw words in `quote` (while `statement` may be a classifier rewrite).
+  const preferred =
+    record.origin === 'explicit'
+      ? [record.statement, record.quote]
+      : [record.quote, record.statement];
+  const text = preferred
+    .find((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    ?.trim();
+  if (!text) return null;
+  const before =
+    typeof record.before === 'string' && record.before.trim() ? record.before : undefined;
+  return {
+    role: 'feedback',
+    id: entry.id,
+    text,
+    timestamp,
+    sourceRef: entry.sourceRef,
+    ...(before ? { before } : {}),
+  };
+}
+
+/** The transcript as turns: what the person typed, explicit feedback captures, the agent's prose, and interruptions. */
 export function snapshotTurns(
   snapshot: Pick<ArchiveSnapshot, 'entries'>,
   options: SnapshotTurnsOptions = {},
@@ -55,7 +104,10 @@ export function snapshotTurns(
     if (entry.kind === 'assistant') turns.push({ role: 'assistant', text: entry.text, timestamp });
     else if ((entry.kind === 'user' || entry.kind === 'event') && INTERRUPTED.test(entry.text))
       turns.push({ role: 'user', text: '', timestamp, interrupted: true });
-    else if (entry.kind === 'user') {
+    else if (entry.kind === 'event') {
+      const feedback = feedbackCaptureTurn(entry, timestamp);
+      if (feedback) turns.push(feedback);
+    } else if (entry.kind === 'user') {
       const text = typedPrompt(entry.text);
       if (text)
         turns.push({ role: 'user', id: entry.id, text, timestamp, sourceRef: entry.sourceRef });
