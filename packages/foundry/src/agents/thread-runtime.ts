@@ -31,7 +31,7 @@ import {
   type ThreadMeta,
   type ToolCallObservation,
 } from '@inixiative/foundry-core';
-import type { ConversationMember } from '@inixiative/signet';
+import type { ConversationMember } from '@inixiative/integrations/contracts';
 import { wardenCallId } from '../archives/reduced-middleware';
 import {
   defaultStages,

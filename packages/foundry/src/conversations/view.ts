@@ -9,7 +9,7 @@ import {
   type ThreadEntry,
   type ThreadViewResult,
   threadTextLimit,
-} from '@inixiative/signet';
+} from '@inixiative/integrations/contracts';
 import { memberPostReception } from '../agents/chorus-reception';
 import type { JournalEntry } from '../persistence/local-session-store';
 import { memberReads } from './membership';

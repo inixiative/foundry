@@ -4,8 +4,8 @@
  * @partOf integration:kingdom
  */
 import { isAbsolute } from 'node:path';
+import { conversationResourceKind } from '@inixiative/integrations/contracts';
 import {
-  conversationResourceKind,
   kingdomUrl,
   readPrivateJson,
   SignetClient,

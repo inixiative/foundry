@@ -12,7 +12,8 @@ import {
   InterventionLog,
   Thread,
 } from '@inixiative/foundry-core';
-import type { ConversationPermission, HostedSignet, RecipientAudience } from '@inixiative/signet';
+import type { ConversationPermission } from '@inixiative/integrations/contracts';
+import type { HostedSignet, RecipientAudience } from '@inixiative/signet';
 import type { LocalSessionStore } from '../src/persistence/local-session-store';
 import { pairKingdomIntegration } from '../src/providers/kingdom-pairing';
 import {

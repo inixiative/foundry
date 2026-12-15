@@ -10,7 +10,7 @@ import type {
   OwnershipScope,
   ToolResult,
 } from '@inixiative/foundry-core';
-import { floorModeSchema, threadTextLimit } from '@inixiative/signet';
+import { floorModeSchema, threadTextLimit } from '@inixiative/integrations/contracts';
 import { z } from 'zod';
 
 /** What the main agent's conversation tools reach: the thread's conversation wrapper. */

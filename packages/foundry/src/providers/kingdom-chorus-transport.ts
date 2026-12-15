@@ -5,15 +5,17 @@
  */
 import { existsSync } from 'node:fs';
 import {
-  type AccessRequestInput,
   type ChorusOperation,
   type ChorusRefusal,
   chorusRefusalSchema,
+  chorusRelayedOperations,
   chorusResourceKind,
+  type RelayedOperationResultOf,
+} from '@inixiative/integrations/contracts';
+import {
+  type AccessRequestInput,
   kingdomUrl,
   type ParsedSignetDescription,
-  type RelayedOperationResult,
-  relayedOperationResultSchemas,
   SignetClient,
   SignetHttpError,
   type SignetRequestOptions,
@@ -285,7 +287,7 @@ export function createKingdomChorusTransport(
       },
       { signal, timeoutMs },
     );
-    const parsed = relayedOperationResultSchemas[operation].safeParse(executed.result);
+    const parsed = chorusRelayedOperations[operation].result.safeParse(executed.result);
     if (!parsed.success) {
       return {
         ok: false,
@@ -293,7 +295,7 @@ export function createKingdomChorusTransport(
         message: `Chorus's ${operation} answer via Kingdom is not the contract's result`,
       };
     }
-    return { ok: true, result: parsed.data as RelayedOperationResult<O> };
+    return { ok: true, result: parsed.data as RelayedOperationResultOf<O> };
   };
 
   const transport: ChorusTransport = async (operation, call, timeoutMs) => {

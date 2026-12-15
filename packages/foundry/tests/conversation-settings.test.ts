@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ContextStack, Thread } from '@inixiative/foundry-core';
-import type { ThreadEntry } from '@inixiative/signet';
+import type { ThreadEntry } from '@inixiative/integrations/contracts';
 import { resolveConversationSettings } from '../src/conversations/settings';
 import { DEFAULT_CONVERSATION_SETTINGS } from '../src/conversations/types';
 import { capView, visibleTo } from '../src/conversations/view';

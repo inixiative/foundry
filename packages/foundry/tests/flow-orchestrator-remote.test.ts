@@ -10,7 +10,7 @@ import {
   type LLMProvider,
   SignalBus,
 } from '@inixiative/foundry-core';
-import type { ChorusOperation } from '@inixiative/signet';
+import type { ChorusOperation } from '@inixiative/integrations/contracts';
 import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
 import { Librarian } from '../src/agents/librarian';
 import { Warden } from '../src/agents/warden';

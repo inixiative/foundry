@@ -4,7 +4,11 @@
  * @partOf feature:viewer, feature:conversations
  */
 import { join } from 'node:path';
-import { conversationOutboundSchema, floorModeSchema, threadTextLimit } from '@inixiative/signet';
+import {
+  conversationOutboundSchema,
+  floorModeSchema,
+  threadTextLimit,
+} from '@inixiative/integrations/contracts';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { REPOSITORY_SETTINGS_FILE } from '../../agents/region-roster';

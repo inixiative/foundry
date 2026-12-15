@@ -7,7 +7,7 @@ import {
   type ConversationActLevel,
   type ConversationPermission,
   conversationActLevel,
-} from '@inixiative/signet';
+} from '@inixiative/integrations/contracts';
 import { memberDelivery, memberReads } from './membership';
 import type { ConversationSettings } from './types';
 

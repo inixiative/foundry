@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import {
   type ConversationPermission,
-  collectSignet,
   conversationPermissionSchema,
+} from '@inixiative/integrations/contracts';
+import {
+  collectSignet,
   generateSignetKey,
   type OwnerRef,
   registerInstallation,

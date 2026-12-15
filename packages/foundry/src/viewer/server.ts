@@ -17,7 +17,7 @@ import type {
   ToolRegistry,
 } from '@inixiative/foundry-core';
 import { newId, threadTitle } from '@inixiative/foundry-core';
-import { conversationActLevel } from '@inixiative/signet';
+import { conversationActLevel } from '@inixiative/integrations/contracts';
 import type { Server } from 'bun';
 import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';

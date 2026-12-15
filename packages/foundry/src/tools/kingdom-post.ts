@@ -13,10 +13,10 @@ import type {
 } from '@inixiative/foundry-core';
 import {
   foundryIdSchema,
-  SignetHttpError,
   threadIdSchema,
   threadTextLimit,
-} from '@inixiative/signet';
+} from '@inixiative/integrations/contracts';
+import { SignetHttpError } from '@inixiative/signet';
 import { z } from 'zod';
 import type { HeldRecord } from '../conversations/types';
 import {

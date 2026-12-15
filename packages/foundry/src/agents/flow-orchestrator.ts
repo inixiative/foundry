@@ -57,7 +57,7 @@ import {
   type Signal,
   type SignalBus,
 } from '@inixiative/foundry-core';
-import { chorusOperationTimeoutMs } from '@inixiative/signet';
+import { chorusOperationTimeoutMs } from '@inixiative/integrations/contracts';
 import {
   type ClassifiedSummary,
   classifiedSummary,

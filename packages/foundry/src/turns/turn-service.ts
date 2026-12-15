@@ -23,8 +23,8 @@ import {
   newId,
   type SerializedQueue,
 } from '@inixiative/foundry-core';
+import type { ConversationMember } from '@inixiative/integrations/contracts';
 import { SecretScratchError } from '@inixiative/secret-scratch';
-import type { ConversationMember } from '@inixiative/signet';
 import { memberPostReception } from '../agents/chorus-reception';
 import { configureHarness, type ThreadFactory } from '../agents/thread-factory';
 import type { PauseAnswer } from '../daemon/restart-roll';

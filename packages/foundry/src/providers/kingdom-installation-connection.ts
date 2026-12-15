@@ -6,8 +6,13 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { chorusResourceKind, type ThreadEntry } from '@inixiative/integrations/contracts';
 import {
-  chorusResourceKind,
+  ThreadHostExtension,
+  type ThreadHostExtensionOptions,
+  type ThreadSubscription,
+} from '@inixiative/integrations/providers/foundry/threadHostExtension';
+import {
   type HeldSignet,
   type HostedSignet,
   type HostedSignetRequest,
@@ -20,8 +25,6 @@ import {
   installationSignets,
   kingdomUrl,
   signetCredentialFile,
-  type ThreadEntry,
-  type ThreadSubscription,
   type ViewerHandlers,
 } from '@inixiative/signet';
 import { z } from 'zod';
@@ -165,7 +168,7 @@ export interface KingdomInstallationOptions {
    * Conversations this Foundry hosts (docs/reference/CONVERSATIONS.md §4): the handlers Kingdom's
    * relayed frames reach, bound before the sockets start (`serveThreads`).
    */
-  host?: Pick<InstallationSocketOptions, 'operations' | 'onThreadSubscriptionEnded'>;
+  host?: ThreadHostExtensionOptions;
   /** This Foundry's viewer, served to whoever a paired Kingdom lets open it (`serveViewer`). */
   viewer?: ViewerHandlers;
   /** Kingdom URLs that may not open the viewer, read when a socket starts. */
@@ -197,6 +200,7 @@ export class KingdomInstallationConnection {
   readonly url: string;
   private integrations = new Map<string, z.output<typeof kingdomIntegrationSchema>>();
   private socket: InstallationSocket | null = null;
+  private threadHost: ThreadHostExtension | null = null;
   private snapshot: { at: number; signetIds: Set<string> } | null = null;
   private latest: InstallationSnapshot | null = null;
   private held: HeldSignet[] = [];
@@ -259,11 +263,11 @@ export class KingdomInstallationConnection {
   }
   /** The members' live views this host is pushing through this Kingdom. */
   threadSubscriptions(): HeldThreadSubscription[] {
-    const socket = this.socket;
-    if (!socket) return [];
-    return socket.threadSubscriptions().map((subscription) => ({
+    const threadHost = this.threadHost;
+    if (!threadHost) return [];
+    return threadHost.threadSubscriptions().map((subscription) => ({
       ...subscription,
-      append: (entry) => socket.appendThread(subscription.subscriptionId, entry),
+      append: (entry) => threadHost.appendThread(subscription.subscriptionId, entry),
     }));
   }
   all() {
@@ -288,18 +292,20 @@ export class KingdomInstallationConnection {
   async start(): Promise<void> {
     if (!this.socket && !this.revoked) {
       const { keyFile } = await kingdomInstallation(this.options.configDir, this.url);
+      this.threadHost = this.options.host ? new ThreadHostExtension(this.options.host) : null;
       this.socket = new InstallationSocket({
         url: this.url,
         keyFile,
         sessionCount: this.options.sessionCount,
         ...this.options.socket,
-        ...this.options.host,
+        ...(this.threadHost ? { extensions: [this.threadHost] } : {}),
         viewer: this.options.viewer,
         viewerServing: !this.options.viewerRefused?.().includes(this.url),
         onSnapshot: (snapshot) => this.receive(snapshot),
         onRevoked: () => {
           this.revoked = true;
           this.socket = null;
+          this.threadHost = null;
           this.firstContact.resolve();
           this.changed();
         },
@@ -314,6 +320,7 @@ export class KingdomInstallationConnection {
   stop(): void {
     this.socket?.close();
     this.socket = null;
+    this.threadHost = null;
     this.snapshot = null;
   }
   /** Start or stop answering this Kingdom's requests for the viewer. */
@@ -487,7 +494,7 @@ export class KingdomInstallationConnections {
    * a socket already open takes them on its next connect).
    */
   serveThreads(
-    host: Pick<InstallationSocketOptions, 'operations' | 'onThreadSubscriptionEnded'>,
+    host: ThreadHostExtensionOptions,
     onHosted: (hosted: readonly HostedSignet[], dropped: ReadonlySet<string>) => void,
   ) {
     this.options.host = host;

@@ -17,17 +17,21 @@ import {
   type ConversationOutbound,
   type ConversationPermission,
   conversationActLevel,
-  type HostedSignet,
-  type InstallationSocketOptions,
-  type OperationRequestFrame,
-  type RelayedOperationOutcome,
-  relayedOperationRefusal,
-  relayedOperationResult,
+  type RelayedOperationOutcomeOf,
+  type RelayedOperationRequestFrame,
   type ThreadEntry,
   type ThreadOperation,
   type ThreadRefusal,
-  type ThreadSubscription,
   threadTextLimit,
+} from '@inixiative/integrations/contracts';
+import type {
+  ThreadHostExtensionOptions,
+  ThreadSubscription,
+} from '@inixiative/integrations/providers/foundry/threadHostExtension';
+import {
+  type HostedSignet,
+  relayedOperationRefusal,
+  relayedOperationResult,
 } from '@inixiative/signet';
 import { memberPostReception } from '../agents/chorus-reception';
 import type { JournalEntry, LocalSessionStore } from '../persistence/local-session-store';
@@ -239,16 +243,16 @@ export class ConversationService implements ConversationWrapper {
   // -----------------------------------------------------------------------
 
   /** The handlers the Installation socket calls, one per relayed operation (signet 0.23 `operations`). */
-  host(): Pick<InstallationSocketOptions, 'operations' | 'onThreadSubscriptionEnded'> {
+  host(): ThreadHostExtensionOptions {
     return {
-      operations: {
+      handlers: {
         'thread.prompt': (frame) => this.admit(frame),
         'thread.read': (frame) => this.read(frame),
         'thread.floor': (frame) => this.floor(frame),
         'prompt.resolve': (frame) => this.resolvePrompt(frame),
         'thread.subscribe': (frame) => this.subscribe(frame),
       },
-      onThreadSubscriptionEnded: (subscription, reason) => this.ended(subscription, reason),
+      onSubscriptionEnded: (subscription, reason) => this.ended(subscription, reason),
     };
   }
 
@@ -258,7 +262,9 @@ export class ConversationService implements ConversationWrapper {
    * then the post is recorded and, for `turn`, accepted on the thread's turn path in the same
    * transaction. Floor and depth are judged here, at admission, never later.
    */
-  admit(frame: OperationRequestFrame<'thread.prompt'>): RelayedOperationOutcome<'thread.prompt'> {
+  admit(
+    frame: RelayedOperationRequestFrame<'thread.prompt'>,
+  ): RelayedOperationOutcomeOf<'thread.prompt'> {
     const { input, signetId, permissions } = frame;
     const thread = this.deps.thread(frame.threadId);
     const closed = this.closedReason(thread);
@@ -303,7 +309,7 @@ export class ConversationService implements ConversationWrapper {
       executionId?: string;
       acceptedRevision?: number;
     },
-  ): RelayedOperationOutcome<'thread.prompt'> {
+  ): RelayedOperationOutcomeOf<'thread.prompt'> {
     const me = post.member;
     const key = memberKey(me);
     const outside = me.kind === 'signet' && !this.isOwnerSignet(me.id);
@@ -467,7 +473,9 @@ export class ConversationService implements ConversationWrapper {
   }
 
   /** `thread.read`: the member's view after `afterSeq`, oldest first, cut at the read cap (§4.7). */
-  read(frame: OperationRequestFrame<'thread.read'>): RelayedOperationOutcome<'thread.read'> {
+  read(
+    frame: RelayedOperationRequestFrame<'thread.read'>,
+  ): RelayedOperationOutcomeOf<'thread.read'> {
     const thread = this.deps.thread(frame.threadId);
     if (!thread) return relayedOperationRefusal('unknown_thread');
     this.noteRevision(frame.signetId, frame.acceptedRevision, thread.id, frame.permissions);
@@ -493,8 +501,8 @@ export class ConversationService implements ConversationWrapper {
    * before this runs and holds what is pushed meanwhile; the view's `journalSeq` is where both start.
    */
   subscribe(
-    frame: OperationRequestFrame<'thread.subscribe'>,
-  ): RelayedOperationOutcome<'thread.subscribe'> {
+    frame: RelayedOperationRequestFrame<'thread.subscribe'>,
+  ): RelayedOperationOutcomeOf<'thread.subscribe'> {
     const thread = this.deps.thread(frame.threadId);
     if (!thread) return relayedOperationRefusal('unknown_thread');
     this.noteRevision(frame.signetId, frame.acceptedRevision, thread.id, frame.permissions);
@@ -578,7 +586,9 @@ export class ConversationService implements ConversationWrapper {
   }
 
   /** `thread.floor`: ask for the conch, pass it, or release it, decided in one transaction (§4.3). */
-  floor(frame: OperationRequestFrame<'thread.floor'>): RelayedOperationOutcome<'thread.floor'> {
+  floor(
+    frame: RelayedOperationRequestFrame<'thread.floor'>,
+  ): RelayedOperationOutcomeOf<'thread.floor'> {
     const thread = this.deps.thread(frame.threadId);
     const closed = this.closedReason(thread);
     if (closed || !thread) return relayedOperationRefusal(closed ?? 'unknown_thread');
@@ -652,8 +662,8 @@ export class ConversationService implements ConversationWrapper {
    * ask, or a held send, which is validated the way the viewer's answer is.
    */
   resolvePrompt(
-    frame: OperationRequestFrame<'prompt.resolve'>,
-  ): RelayedOperationOutcome<'prompt.resolve'> {
+    frame: RelayedOperationRequestFrame<'prompt.resolve'>,
+  ): RelayedOperationOutcomeOf<'prompt.resolve'> {
     const { threadId } = frame;
     const { promptId, answer } = frame.input;
     if (!this.deps.thread(threadId)) return relayedOperationRefusal('unknown_thread');

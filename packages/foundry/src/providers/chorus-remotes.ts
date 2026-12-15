@@ -3,7 +3,7 @@
  * @kind service
  * @partOf feature:wardens
  */
-import type { ChorusProjectActivityResult } from '@inixiative/signet';
+import type { ChorusProjectActivityResult } from '@inixiative/integrations/contracts';
 import type { DevRemoteSettings } from '../viewer/config';
 import { makeUnrefInterval } from '../ws/unref-interval';
 import { type ChorusRemote, createChorusRemote } from './chorus-client';

@@ -15,9 +15,9 @@ import {
   type ConversationPermission,
   conversationActLevel,
   conversationPermissionSchema,
-  type HostedSignet,
-  type OperationRequestFrame,
-} from '@inixiative/signet';
+  type RelayedOperationRequestFrame,
+} from '@inixiative/integrations/contracts';
+import type { HostedSignet } from '@inixiative/signet';
 import { ProjectRegistry } from '../src/agents/project';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
@@ -208,7 +208,7 @@ function fixture(opts: {
       permissions: permissions ?? permissionsOf(now, thread.id),
       operation: 'thread.prompt',
       input: { postId: Bun.randomUUIDv7(), text },
-    } satisfies OperationRequestFrame<'thread.prompt'>);
+    } satisfies RelayedOperationRequestFrame<'thread.prompt'>);
   };
   /** Kingdom relays a read from the member now: the host learns what it holds from the frame. */
   const seen = () => {
@@ -451,7 +451,7 @@ test('an archived thread comes back on a post: rebuilt with its id, journal and 
     permissions: permissionsOf(member, f.thread.id),
     operation: 'thread.prompt',
     input: { postId: Bun.randomUUIDv7(), text: 'the role opened' },
-  } satisfies OperationRequestFrame<'thread.prompt'>);
+  } satisfies RelayedOperationRequestFrame<'thread.prompt'>);
   expect(outcome.ok).toBe(true);
   expect(reopened).toEqual([f.thread.id]);
   const live = directory.get(f.thread.id)!;
@@ -497,7 +497,7 @@ test('an archived thread that cannot be rebuilt stays closed to posts, and recor
     permissions: permissionsOf(member, f.thread.id),
     operation: 'thread.prompt',
     input: { postId: Bun.randomUUIDv7(), text: 'hello?' },
-  } satisfies OperationRequestFrame<'thread.prompt'>);
+  } satisfies RelayedOperationRequestFrame<'thread.prompt'>);
   expect(outcome).toMatchObject({ ok: false, refusal: 'thread_closed' });
   expect(f.store.journalSeq(f.thread.id)).toBe(before);
 });

@@ -4,7 +4,7 @@
  * @partOf feature:wardens
  */
 import type { NativeSteer, PromptBlock, Thread } from '@inixiative/foundry-core';
-import { chorusDomainCountLimit } from '@inixiative/signet';
+import { chorusDomainCountLimit } from '@inixiative/integrations/contracts';
 import { foundryOperation } from '../turns/tool-gate';
 import type { ChorusSettings } from '../viewer/config';
 import type { CheckInEvidence } from './chorus-moment';

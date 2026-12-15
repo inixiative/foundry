@@ -11,10 +11,10 @@ import {
   conversationOutboundSchema,
   conversationPermissionSchema,
   floorModeSchema,
-  type RequestAudience,
   type ThreadCommission,
   threadTextLimit,
-} from '@inixiative/signet';
+} from '@inixiative/integrations/contracts';
+import type { RequestAudience } from '@inixiative/signet';
 import { z } from 'zod';
 
 /**

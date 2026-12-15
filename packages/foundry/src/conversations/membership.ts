@@ -6,6 +6,8 @@
 import {
   type ConversationPermission,
   conversationResourceKind,
+} from '@inixiative/integrations/contracts';
+import {
   type HostedSignet,
   type OperationScope,
   permitsOperation,

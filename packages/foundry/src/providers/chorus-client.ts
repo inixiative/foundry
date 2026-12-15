@@ -7,10 +7,10 @@ import {
   type ChorusOperation,
   type ChorusRefusal,
   chorusOperationTimeoutMs,
-  type RelayedOperationInput,
-  type RelayedOperationResult,
-  relayedOperationInputSchemas,
-} from '@inixiative/signet';
+  type RelayedOperationInputOf,
+  type RelayedOperationResultOf,
+  relayedOperations,
+} from '@inixiative/integrations/contracts';
 
 /**
  * A call that never brought back a Chorus outcome: no token to send it with, no answer in time, the
@@ -25,7 +25,7 @@ export interface ChorusFailure {
 
 /** What one Chorus call ended with: the host's result or refusal, or why it brought back neither. */
 export type ChorusCallOutcome<O extends ChorusOperation> =
-  | { readonly ok: true; readonly result: RelayedOperationResult<O> }
+  | { readonly ok: true; readonly result: RelayedOperationResultOf<O> }
   | { readonly ok: false; readonly refusal: ChorusRefusal; readonly message?: string }
   | ChorusFailure;
 
@@ -35,7 +35,7 @@ export type ChorusCallOutcome<O extends ChorusOperation> =
  */
 export type ChorusTransport = <O extends ChorusOperation>(
   operation: O,
-  call: { readonly projectId: string; readonly input: RelayedOperationInput<O> },
+  call: { readonly projectId: string; readonly input: RelayedOperationInputOf<O> },
   timeoutMs: number,
 ) => Promise<ChorusCallOutcome<O>>;
 
@@ -47,7 +47,7 @@ export interface ChorusRemote {
   readonly endpoint: string;
   call<O extends ChorusOperation>(
     operation: O,
-    input: RelayedOperationInput<O>,
+    input: RelayedOperationInputOf<O>,
   ): Promise<ChorusCallOutcome<O>>;
 }
 
@@ -68,7 +68,7 @@ export function createChorusRemote(options: {
     projectId: options.projectId,
     endpoint: options.endpoint,
     async call(operation, input) {
-      const parsed = relayedOperationInputSchemas[operation].safeParse(input);
+      const parsed = relayedOperations[operation].input.safeParse(input);
       if (!parsed.success)
         return {
           ok: false,

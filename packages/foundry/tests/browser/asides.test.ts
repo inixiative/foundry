@@ -12,7 +12,7 @@ import {
   InterventionLog,
   Thread,
 } from '@inixiative/foundry-core';
-import type { OperationRequestFrame } from '@inixiative/signet';
+import type { RelayedOperationRequestFrame } from '@inixiative/integrations/contracts';
 import { ConfigStore, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
 
@@ -56,7 +56,7 @@ test('asides: post from /aside, unread count, promote once and say why the secon
     permissions: [],
     operation: 'thread.prompt',
     input: { postId: Bun.randomUUIDv7(), text: 'The role you wanted opened.' },
-  } satisfies OperationRequestFrame<'thread.prompt'>);
+  } satisfies RelayedOperationRequestFrame<'thread.prompt'>);
   expect(admitted.ok).toBe(true);
   const server = Bun.serve({
     hostname: '127.0.0.1',

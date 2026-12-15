@@ -17,8 +17,8 @@ import {
   chorusMaxDeadlineMs,
   chorusMomentLimit,
   chorusToolObservationSchema,
-  type RelayedOperationInput,
-} from '@inixiative/signet';
+  type RelayedOperationInputOf,
+} from '@inixiative/integrations/contracts';
 import { z } from 'zod';
 import { type ClassifyResult, parseWardenPointer } from '../classify';
 import type { ChorusCallOutcome, ChorusRemote } from '../providers/chorus-client';
@@ -251,7 +251,7 @@ function advice(
       ...sharedInput(group.members, moment.threadState),
       deadlineMs: deadline(timeoutMs),
       ...(group.earlier ? { earlier: chorusEarlierMessagesSchema.parse(group.earlier) } : {}),
-    } as RelayedOperationInput<AdviceOperation>;
+    } as RelayedOperationInputOf<AdviceOperation>;
     return {
       evidence: evidenceOf('advice', remote, operation, input),
       answer: remote.call(operation, input),
@@ -312,7 +312,7 @@ function guard(
     readonly deadlineMs: number;
   },
 ): (domain: string, opts: GuardOpts) => Promise<GuardResult> {
-  const input: RelayedOperationInput<'chorus.guard'> = {
+  const input: RelayedOperationInputOf<'chorus.guard'> = {
     observations: turn.activity.observations.slice(0, chorusDomainCountLimit).map(observationOf),
     ...sharedInput(turn.members, turn.threadState),
     deadlineMs: deadline(turn.deadlineMs),

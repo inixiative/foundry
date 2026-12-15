@@ -3,7 +3,7 @@
  * @kind client
  * @partOf feature:wardens
  */
-import { operationResponseFrameSchema } from '@inixiative/signet';
+import { relayedOperationOutcomeSchema } from '@inixiative/integrations/contracts';
 import type { ChorusCallOutcome, ChorusTransport } from './chorus-client';
 
 const errorOf = (body: unknown): string | undefined =>
@@ -62,18 +62,14 @@ export function directChorusTransport(
         failure: 'rejected',
         message: `Chorus answered ${response.status}${errorOf(body) ? ` (${errorOf(body)})` : ''}`,
       };
-    const frame = operationResponseFrameSchema(operation).safeParse({
-      action: 'operation.response',
-      requestId: crypto.randomUUID(),
-      outcome: body,
-    });
-    if (!frame.success)
+    const outcome = relayedOperationOutcomeSchema(operation).safeParse(body);
+    if (!outcome.success)
       return {
         ok: false,
         failure: 'invalid-response',
         message: `Chorus's ${operation} answer is not the contract's outcome`,
       };
-    // why: the frame's refusal codes are the operation's own, all of them Chorus refusals.
-    return frame.data.outcome as ChorusCallOutcome<typeof operation>;
+    // why: the schema's refusal codes are the operation's own, all of them Chorus refusals.
+    return outcome.data as ChorusCallOutcome<typeof operation>;
   };
 }

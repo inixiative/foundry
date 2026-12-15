@@ -8,7 +8,7 @@ import {
   type PromptBlock,
   Thread,
 } from '@inixiative/foundry-core';
-import type { ChorusToolObservation } from '@inixiative/signet';
+import type { ChorusToolObservation } from '@inixiative/integrations/contracts';
 import { Librarian } from '../src/agents/librarian';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
