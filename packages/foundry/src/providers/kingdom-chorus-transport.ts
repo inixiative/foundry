@@ -4,6 +4,7 @@
  * @partOf feature:wardens, integration:kingdom
  */
 import { existsSync } from 'node:fs';
+import { separatedKey } from '@inixiative/field-map';
 import {
   type ChorusOperation,
   type ChorusRefusal,
@@ -159,7 +160,7 @@ export function createKingdomChorusTransport(
       if (cached) return cached;
     }
     const gen = generation;
-    const key = `${gen}\u0000${handle.signetId}`;
+    const key = separatedKey(String(gen), handle.signetId);
     const pending = forceRefresh ? undefined : inFlightDescribes.get(key);
     if (pending) return pending;
 

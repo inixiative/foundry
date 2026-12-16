@@ -1,0 +1,2 @@
+# git diff/ls-files/update-index -z use NUL-delimited path streams
+packages/foundry/src/git/worktree-checkpoint.ts	raw-nul-separator

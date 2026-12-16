@@ -3,6 +3,7 @@
  * @kind service
  * @partOf feature:wardens
  */
+import { separatedKey } from '@inixiative/field-map';
 import type { ChorusProjectActivityResult } from '@inixiative/integrations/contracts';
 import type { DevRemoteSettings } from '../viewer/config';
 import { makeUnrefInterval } from '../ws/unref-interval';
@@ -81,7 +82,7 @@ export function chorusRemotes(options: {
   const remote = (projectId: string): ChorusRemote | undefined => {
     const setting = options.devSetting(projectId);
     if (setting) {
-      const key = `dev\u0000${setting.url}\u0000${setting.tokenKey}\u0000${projectId}`;
+      const key = separatedKey('dev', setting.url, setting.tokenKey, projectId);
       const known = remotes.get(key);
       if (known) return known.remote;
       const made = createChorusRemote({
@@ -95,7 +96,7 @@ export function chorusRemotes(options: {
 
     const hosted = options.hostedProject?.(projectId);
     if (!hosted) return undefined;
-    const key = `kingdom\u0000${hosted.key}\u0000${hosted.kingdomProjectId}`;
+    const key = separatedKey('kingdom', hosted.key, hosted.kingdomProjectId);
     const known = remotes.get(key);
     if (known) return known.remote;
     const transportHandle = createKingdomChorusTransport({

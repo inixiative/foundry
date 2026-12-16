@@ -3,6 +3,7 @@
  * @kind service
  * @partOf feature:threadTree
  */
+import { separatedKey } from '@inixiative/field-map';
 import type { EventStream, NativeEvidence, ThreadMeta } from '@inixiative/foundry-core';
 import { sha256Hex } from '@inixiative/foundry-core';
 import type { LocalSessionStore } from '../persistence/local-session-store';
@@ -89,7 +90,7 @@ interface Run {
 
 const TASK_EXCERPT = 2_000;
 const sha = sha256Hex;
-const idOf = (...parts: string[]) => sha(parts.join('\0')).slice(0, 24);
+const idOf = (...parts: string[]) => sha(separatedKey(...parts)).slice(0, 24);
 
 export class SubagentRecorder {
   /** Runs by the spawning tool call (`<root>:<tool use id>`) and by native task id. */

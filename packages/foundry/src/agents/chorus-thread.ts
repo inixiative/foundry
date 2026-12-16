@@ -8,6 +8,7 @@
 // disposed when its caller is done. chorus-advise sends one message through it; the project Warden
 // host composes its roster from it, so the host holds exactly what a thread of the project sends.
 
+import { separatedKey } from '@inixiative/field-map';
 import { ContextStack, type LLMMessage, type LLMProvider, newId } from '@inixiative/foundry-core';
 import type { StageEffort } from '../classify';
 import type { Roster } from '../providers/project-warden-hosts';
@@ -173,7 +174,7 @@ export async function composeProjectRoster(
       const { spec } = primedRequest(messages, callOpts, key);
       const lane = stage ? `${stage.model ?? ''}|${stage.effort ?? ''}` : '';
       // Advice and guard compose one system for a region Warden: the first is the one held.
-      const at = `${lane}\0${spec.hash ?? spec.key}`;
+      const at = separatedKey(lane, spec.hash ?? spec.key);
       if (!held.has(at)) held.set(at, { domain, spec, ...(stage ? { stage } : {}) });
     },
   });

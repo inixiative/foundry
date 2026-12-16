@@ -3,6 +3,7 @@
  * @kind service
  * @partOf feature:threadTree
  */
+import { separatedKey } from '@inixiative/field-map';
 import type { EventStream, NativeEvidence, ThreadMeta } from '@inixiative/foundry-core';
 import { sha256Hex } from '@inixiative/foundry-core';
 import type { LocalSessionStore } from '../persistence/local-session-store';
@@ -79,7 +80,7 @@ const FAILED = new Set([
 ]);
 /** The turns that run live on the thread: a Claude wake. Muse's own turns are only journalled. */
 const LIVE_KINDS = new Set(['claude-wake']);
-const idOf = (...parts: string[]) => sha256Hex(parts.join('\0')).slice(0, 24);
+const idOf = (...parts: string[]) => sha256Hex(separatedKey(...parts)).slice(0, 24);
 
 /**
  * Turns a thread's native session starts on its own, with no send from Foundry: Claude Code's wakes on a

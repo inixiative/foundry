@@ -3,6 +3,7 @@
  * @kind service
  * @partOf feature:scheduler
  */
+import { separatedKey } from '@inixiative/field-map';
 import type { ActionQueue } from '@inixiative/foundry-core';
 import type { ScheduleBook } from './types';
 
@@ -107,4 +108,4 @@ interface Want {
 }
 
 /** A rewritten draft is a new question: the old prompt is withdrawn and the new one asked. */
-const askKey = (want: Want) => `${want.threadId}\u0000${want.name}\u0000${want.version}`;
+const askKey = (want: Want) => separatedKey(want.threadId, want.name, want.version);

@@ -396,7 +396,7 @@ export function hierarchyFingerprint(
     try {
       info = statSync(path);
     } catch {
-      stamps.push(`${path}\0-`);
+      stamps.push(JSON.stringify([path, '-']));
       continue;
     }
     // ctime too: a chmod that makes a path readable again changes nothing else.
@@ -404,7 +404,7 @@ export function hierarchyFingerprint(
     // A future timestamp (clock skew) is not a write during the read.
     if (readStartedAt !== undefined && changed >= readStartedAt && changed <= now + 1_000)
       return '';
-    stamps.push(`${path}\0${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`);
+    stamps.push(JSON.stringify([path, info.ino, info.size, info.mtimeMs, info.ctimeMs]));
   }
   return stamps.join('\n');
 }
@@ -956,26 +956,27 @@ export function dedupeHierarchySlots<F extends HierarchyFile>(
   slots: readonly (readonly F[])[],
   options: HierarchyDedupeOptions = {},
 ): { slots: F[][]; duplicates: HierarchySlotDuplicate[] } {
-  // The slot rides on the node id through dedupe (a cut file is a spread copy) and is split off after.
-  const SEP = '\u0000';
+  // The slot rides on a synthetic node tag through dedupe (a cut file is a spread copy) and is looked up after.
+  const origins = new Map<string, { slot: number; node: string }>();
   const tagged = slots.flatMap((files, slot) =>
-    files.map((file) => ({ ...file, node: `${slot}${SEP}${file.node}` })),
+    files.map((file, index) => {
+      const tag = `${slot}:${index}`;
+      origins.set(tag, { slot, node: file.node });
+      return { ...file, node: tag };
+    }),
   );
-  const split = (node: string) => {
-    const at = node.indexOf(SEP);
-    return { slot: Number(node.slice(0, at)), node: node.slice(at + 1) };
-  };
+  const originOf = (tag: string) => origins.get(tag) ?? { slot: 0, node: tag };
   const { files, duplicates } = dedupeHierarchy(tagged, options);
   const out: F[][] = slots.map(() => []);
   for (const file of files) {
-    const { slot, node } = split(file.node);
+    const { slot, node } = originOf(file.node);
     out[slot]!.push({ ...file, node } as F);
   }
   return {
     slots: out,
     duplicates: duplicates.map((duplicate) => {
-      const lost = split(duplicate.node);
-      const kept = split(duplicate.keptNode);
+      const lost = originOf(duplicate.node);
+      const kept = originOf(duplicate.keptNode);
       return {
         ...duplicate,
         node: lost.node,

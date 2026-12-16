@@ -64,7 +64,7 @@ function fold(children) {
   for (const child of children) {
     const key = child.children.length
       ? `pid:${child.pid}`
-      : `${child.role}\0${child.label}\0${child.model ?? ''}`;
+      : JSON.stringify([child.role, child.label, child.model ?? '']);
     groups.set(key, [...(groups.get(key) ?? []), child]);
   }
   return [...groups.values()]
@@ -74,7 +74,7 @@ function fold(children) {
         : [
             {
               ...members[0],
-              key: `kind:${members[0].role}\0${members[0].label}\0${members[0].model ?? ''}`,
+              key: `kind:${JSON.stringify([members[0].role, members[0].label, members[0].model ?? ''])}`,
               count: members.length,
               members,
               treeRssMb: members.reduce((mb, p) => mb + p.treeRssMb, 0),

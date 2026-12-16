@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { join, resolve } from 'node:path';
+import { separatedKey } from '@inixiative/field-map';
 import { resolveDecisionModel } from '@inixiative/foundry-core';
 import { stampFoundryRun } from './archives/run-stamp';
 import { AGENT_CLIS, ensureAgentClisOnPath } from './daemon/agent-clis';
@@ -771,7 +772,7 @@ const remotes = chorusRemotes({
       // resource for this project (never suppress local Wardens for capacity-only `kingdomProject` links).
       if (!kingdomConnections?.get(id)?.hasChorusGrant(link.projectId)) return undefined;
       return {
-        key: `${id}\u0000${integration.url}\u0000${integration.signetId}`,
+        key: separatedKey(id, integration.url, integration.signetId),
         endpoint: `kingdom:${new URL(integration.url).host}`,
         kingdomProjectId: link.projectId,
         signets: () => resolveKingdomSignets(integration),

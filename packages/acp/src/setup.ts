@@ -192,7 +192,9 @@ export async function runSetup(args: string[]): Promise<number> {
     const current =
       installed?.readable &&
       !elsewhere &&
-      (!program || installed.program.join('\0') === program.join('\0')) &&
+      (!program ||
+        (installed.program.length === program.length &&
+          installed.program.every((arg, i) => arg === program[i]))) &&
       (await daemonLoaded());
     let held: ReturnType<typeof readHold>;
     if (elsewhere && !values.reinstall) {

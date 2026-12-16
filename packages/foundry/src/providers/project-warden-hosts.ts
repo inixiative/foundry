@@ -8,6 +8,7 @@ import {
   type PrimedEvent,
   type PrimeSpec,
 } from '@inixiative/agent-session';
+import { separatedKey } from '@inixiative/field-map';
 import type { EventStream } from '@inixiative/foundry-core';
 import { processTreeRssMb } from './process-table';
 import type { LoginQuotaPause } from './provider-limits';
@@ -159,7 +160,7 @@ interface ProjectEntry {
 /** A roster's identity: the composed text of each Warden it holds (spec hash) and its standby. */
 const rosterKey = (roster: Roster) =>
   roster
-    .map((e) => `${e.spec.hash ?? e.spec.key}\0${e.standby}`)
+    .map((e) => separatedKey(e.spec.hash ?? e.spec.key, String(e.standby)))
     .sort()
     .join('\n');
 

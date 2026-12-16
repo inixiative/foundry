@@ -8,6 +8,7 @@ import type {
   PipedSubprocess,
   PrimeSpec,
 } from '@inixiative/agent-session';
+import { separatedKey } from '@inixiative/field-map';
 import { type CompletionOpts, type LLMMessage, sha256Hex } from '@inixiative/foundry-core';
 import type { ProjectWardenHosts } from './project-warden-hosts';
 import { formatMessagesForNativeSession } from './session-backed';
@@ -52,7 +53,7 @@ export function primedRequest(
       key: `${sessionKey}#${hash(instructions).slice(0, 16)}`,
       instructions,
       context,
-      hash: hash(`${instructions}\0${context}`),
+      hash: hash(separatedKey(instructions, context)),
     },
     input,
   };

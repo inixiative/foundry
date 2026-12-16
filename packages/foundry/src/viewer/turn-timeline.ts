@@ -3,6 +3,7 @@
  * @kind service
  * @partOf feature:threads, feature:viewer
  */
+import { separatedKey } from '@inixiative/field-map';
 import {
   ADVICE_RESULTS,
   type AdviceOutcome,
@@ -230,7 +231,7 @@ function pointerKey(region: string, said: readonly string[]): string | null {
   if (!said.length) return null;
   const pointer = parseWardenPointer(said);
   const what = pointer.relevant && pointer.pointer ? pointer.pointer : said.join('\n');
-  return `${region}\u0000${what.trim().toLowerCase()}`;
+  return separatedKey(region, what.trim().toLowerCase());
 }
 
 function chorusRegion(
@@ -393,8 +394,8 @@ export function turnTimeline(detail: TurnDetail, sources: TurnTimelineSources = 
   if (injection) {
     const session = isObject(injection.sessionDelivery) ? injection.sessionDelivery : null;
     const sent = new Set(
-      (Array.isArray(session?.sent) ? session.sent.filter(isObject) : []).map(
-        (p) => `${p.id}\u0000${p.hash}`,
+      (Array.isArray(session?.sent) ? session.sent.filter(isObject) : []).map((p) =>
+        separatedKey(String(p.id), String(p.hash)),
       ),
     );
     const standing = Array.isArray(injection.standingParts)
@@ -439,7 +440,7 @@ export function turnTimeline(detail: TurnDetail, sources: TurnTimelineSources = 
       parts: standing.map((p) => {
         const id = str(p.id) ?? '',
           hash = str(p.hash) ?? '';
-        return { id, hash, outcome: sent.has(`${id}\u0000${hash}`) ? 'sent' : 'held' };
+        return { id, hash, outcome: sent.has(separatedKey(id, hash)) ? 'sent' : 'held' };
       }),
       chimes,
     });

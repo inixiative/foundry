@@ -11,6 +11,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Graph } from '@inixiative/atlas';
+import { separatedKey } from '@inixiative/field-map';
 import { READ_TOOLS, toolInputPaths, WRITE_TOOLS } from '@inixiative/foundry-core';
 import { fetchAtlasGraph } from '../atlas-graph';
 import type { LocalSessionStore } from '../persistence/local-session-store';
@@ -48,7 +49,7 @@ const pathCaches = new WeakMap<TurnReads, Map<string, { mark: string; paths: Pat
 export function threadPaths(store: TurnReads, threadId: string, root: string): Paths {
   const cache = pathCaches.get(store) ?? new Map();
   pathCaches.set(store, cache);
-  const key = `${root}\0${threadId}`;
+  const key = separatedKey(root, threadId);
   const mark = store.archiveRecordsMark(threadId);
   const hit = cache.get(key);
   if (hit?.mark === mark) return hit.paths;

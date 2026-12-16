@@ -55,7 +55,7 @@ export function buildChecklist({ turns, children = [], needsYou = false }) {
         next.set(item.text, { status: item.status, when, order });
         if (item.status === 'in_progress') {
           const texts = activeAt.get(turn.turnId) ?? [];
-          texts.push(`${list.source}\u0000${item.text}`);
+          texts.push({ source: list.source, text: item.text });
           activeAt.set(turn.turnId, texts);
         }
       });
@@ -79,9 +79,10 @@ export function buildChecklist({ turns, children = [], needsYou = false }) {
 
   const loose = [];
   for (const child of children) {
-    const key = child.parentTurnId ? activeAt.get(child.parentTurnId)?.[0] : undefined;
-    const [source, text] = key ? key.split('\u0000') : [];
-    const step = goals.find((g) => g.source === source)?.steps.find((s) => s.text === text);
+    const active = child.parentTurnId ? activeAt.get(child.parentTurnId)?.[0] : undefined;
+    const step = active
+      ? goals.find((g) => g.source === active.source)?.steps.find((s) => s.text === active.text)
+      : undefined;
     const node = { threadId: child.threadId, name: child.name, state: child.state };
     if (step) step.children.push(node);
     else loose.push(node);
