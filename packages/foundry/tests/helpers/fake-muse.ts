@@ -3,7 +3,12 @@
 // A scripted Muse Session Protocol host behind the SDK's own Connection. Requests from the client
 // are answered by per-method handlers; notifications are pushed as the real host frames them.
 
-import type { MuseConnect, MuseInitializeResult, MuseLaunch } from '@inixiative/agent-session';
+import {
+  MUSE_SDK_VERSION,
+  type MuseConnect,
+  type MuseInitializeResult,
+  type MuseLaunch,
+} from '@inixiative/agent-session';
 import { Connection, type DuplexTransport } from '@muse-code/sdk';
 
 export type Params = Record<string, unknown>;
@@ -29,8 +34,8 @@ export const SESSION_ID = '01a199f8-0d1d-75d1-8393-5758fcc647cf';
 export const TURN_ID = '01a199f8-1089-7000-bd67-6245cffc78e8';
 
 export const INITIALIZE: MuseInitializeResult = {
-  serverInfo: { name: 'muse', version: '1.4.25' },
-  userAgent: 'muse-build/1.4.25 (serve; macos-aarch64)',
+  serverInfo: { name: 'muse', version: MUSE_SDK_VERSION },
+  userAgent: `muse-build/${MUSE_SDK_VERSION} (serve; macos-aarch64)`,
   museHome: '/home/user/.local/share/muse',
   platformFamily: 'unix',
   platformOs: 'macos',
