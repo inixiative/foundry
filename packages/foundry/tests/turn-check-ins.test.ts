@@ -9,13 +9,13 @@ import {
   Thread,
 } from '@inixiative/foundry-core';
 import type { ChorusToolObservation } from '@inixiative/integrations/contracts';
+import { createChorusRemote } from '@inixiative/integrations/providers/chorus/services/createChorusRemote';
+import { makeDirectChorusTransport } from '@inixiative/integrations/providers/chorus/services/makeDirectChorusTransport';
 import { Librarian } from '../src/agents/librarian';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
 import { TurnCheckIns } from '../src/agents/turn-check-ins';
 import { createFoundryMcp } from '../src/mcp/server';
-import { createChorusRemote } from '../src/providers/chorus-client';
-import { directChorusTransport } from '../src/providers/chorus-direct-transport';
 import { type ChorusSettings, starterConfig, validateChorusSettings } from '../src/viewer/config';
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -290,7 +290,7 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
   const remote = createChorusRemote({
     projectId: 'P',
     endpoint: host.url.origin,
-    transport: directChorusTransport(host.url.origin, async () => 'local-test'),
+    transport: makeDirectChorusTransport({ baseUrl: host.url.origin }, async () => 'local-test'),
   });
   const config = starterConfig('controlled', 'controlled');
   config.projects = {

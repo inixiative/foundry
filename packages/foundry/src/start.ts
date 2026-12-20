@@ -22,12 +22,12 @@ import {
 import { createDecisionProvider } from './providers/decision-provider';
 import { harnessSettingSources } from './providers/harness-settings';
 import { KingdomAuthentication } from './providers/kingdom-authentication';
-import { makeKingdomSignetHandleResolver } from './providers/kingdom-chorus-transport';
 import {
   type KingdomInstallationConnections,
   kingdomIntegrationId,
   selectKingdomIntegration,
 } from './providers/kingdom-installation-connection';
+import { makeKingdomSignetClientsFetcher } from './providers/kingdom-signet-clients';
 import { projectCapacity } from './providers/kingdom-subscription-authentication';
 import { LoginPoolAuthentication, LoginRunLog } from './providers/login-pool';
 import { LoginSetup } from './providers/login-setup';
@@ -753,7 +753,7 @@ const eventStream = new EventStream();
 // with a Chorus grant routes through Kingdom's InstallationSocket relay. Read live so toggling dev
 // mode or granting/revoking Chorus takes effect on the next Warden call.
 let kingdomConnections: KingdomInstallationConnections | undefined;
-const resolveKingdomSignets = makeKingdomSignetHandleResolver({
+const fetchKingdomSignetClients = makeKingdomSignetClientsFetcher({
   configDir: FOUNDRY_DIR,
   connections: () => kingdomConnections,
 });
@@ -775,7 +775,7 @@ const remotes = chorusRemotes({
         key: separatedKey(id, integration.url, integration.signetId),
         endpoint: `kingdom:${new URL(integration.url).host}`,
         kingdomProjectId: link.projectId,
-        signets: () => resolveKingdomSignets(integration),
+        fetchSignets: () => fetchKingdomSignetClients(integration),
       };
     } catch {
       return undefined;

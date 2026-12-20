@@ -19,9 +19,10 @@ import {
   chorusToolObservationSchema,
   type RelayedOperationInputOf,
 } from '@inixiative/integrations/contracts';
+import type { ChorusCallOutcome } from '@inixiative/integrations/providers/chorus/chorusCallOutcome';
+import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import { z } from 'zod';
 import { type ClassifyResult, parseWardenPointer } from '../classify';
-import type { ChorusCallOutcome, ChorusRemote } from '../providers/chorus-client';
 import type {
   AdviseOpts,
   AdviseResult,
@@ -143,8 +144,9 @@ function unanswered(
     const cause = outcome.refusal === 'chorus_warming' ? 'not-held' : 'not-admitted';
     return { notSent: { cause, reason: reason.slice(0, 500) } };
   }
-  if (outcome.failure === 'timeout' || outcome.failure === 'invalid-response')
-    return { error: outcome.message, failure: outcome.failure };
+  if (outcome.failure === 'timeout') return { error: outcome.message, failure: 'timeout' };
+  if (outcome.failure === 'invalid_response')
+    return { error: outcome.message, failure: 'invalid-response' };
   return { notSent: { cause: 'not-admitted', reason: outcome.message.slice(0, 500) } };
 }
 

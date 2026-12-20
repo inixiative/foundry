@@ -58,13 +58,13 @@ import {
   type SignalBus,
 } from '@inixiative/foundry-core';
 import { chorusOperationTimeoutMs } from '@inixiative/integrations/contracts';
+import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import {
   type ClassifiedSummary,
   classifiedSummary,
   type DebugReasonReading,
   type WardenPointer,
 } from '../classify';
-import type { ChorusRemote } from '../providers/chorus-client';
 import { DECISION_DEADLINE_MS, QUOTA_PAUSED_REFUSAL } from '../providers/decision-budget';
 import { type CheckInEvidence, chorusMoment } from './chorus-moment';
 import type { Librarian } from './librarian';

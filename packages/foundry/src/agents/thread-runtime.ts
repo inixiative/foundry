@@ -32,6 +32,7 @@ import {
   type ToolCallObservation,
 } from '@inixiative/foundry-core';
 import type { ConversationMember } from '@inixiative/integrations/contracts';
+import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import { wardenCallId } from '../archives/reduced-middleware';
 import {
   defaultStages,
@@ -47,7 +48,6 @@ import type { ConversationPhase, ConversationWrapper } from '../conversations/ty
 import type { FeedbackPhase } from '../feedback/types';
 import { workerHostsFoundryTools } from '../models/registry';
 import { roleComposition, scopeOfRole } from '../prompts/instruction-settings';
-import type { ChorusRemote } from '../providers/chorus-client';
 import type { SessionAdapter } from '../providers/session-adapter';
 import { hasWorkContent, needsNameCheck, needsPlan } from '../tools/thread-record';
 import {

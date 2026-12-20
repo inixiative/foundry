@@ -11,14 +11,12 @@ import {
   SignalBus,
 } from '@inixiative/foundry-core';
 import type { ChorusOperation } from '@inixiative/integrations/contracts';
+import type { ChorusCallOutcome } from '@inixiative/integrations/providers/chorus/chorusCallOutcome';
+import type { ChorusTransport } from '@inixiative/integrations/providers/chorus/chorusTransport';
+import { createChorusRemote } from '@inixiative/integrations/providers/chorus/services/createChorusRemote';
 import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
 import { Librarian } from '../src/agents/librarian';
 import { Warden } from '../src/agents/warden';
-import {
-  type ChorusCallOutcome,
-  type ChorusTransport,
-  createChorusRemote,
-} from '../src/providers/chorus-client';
 
 const CALL_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -254,8 +252,8 @@ describe('dev mode: one Chorus call per moment', () => {
   it('no token or no host is not sent, never a failure', async () => {
     const { orchestrator } = setup(() => ({
       ok: false,
-      failure: 'no-token',
-      message: 'no Chorus dev token in the keychain or environment',
+      failure: 'no_token',
+      message: 'no Chorus token',
     }));
     const plan = await orchestrator.preMessage('one');
     expect(plan.contributions.map((c) => c.outcome)).toEqual([

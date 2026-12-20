@@ -5,11 +5,12 @@
  */
 import { separatedKey } from '@inixiative/field-map';
 import type { ChorusProjectActivityResult } from '@inixiative/integrations/contracts';
+import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
+import { createChorusRemote } from '@inixiative/integrations/providers/chorus/services/createChorusRemote';
+import { makeDirectChorusTransport } from '@inixiative/integrations/providers/chorus/services/makeDirectChorusTransport';
+import { makeKingdomChorusTransport } from '@inixiative/integrations/providers/chorus/services/makeKingdomChorusTransport';
 import type { DevRemoteSettings } from '../viewer/config';
 import { makeUnrefInterval } from '../ws/unref-interval';
-import { type ChorusRemote, createChorusRemote } from './chorus-client';
-import { directChorusTransport } from './chorus-direct-transport';
-import { createKingdomChorusTransport, type SignetAccessHandle } from './kingdom-chorus-transport';
 import type { ProjectHostState } from './project-warden-hosts';
 
 /** A failed call in words, keeping a refusal's code (`unknown_project: No chorus project p`). */
@@ -53,15 +54,15 @@ export interface HostedProjectTarget {
   readonly key: string;
   readonly endpoint: string;
   readonly kingdomProjectId: string;
-  readonly signets: () => Promise<readonly SignetAccessHandle[]>;
+  readonly fetchSignets: Parameters<typeof makeKingdomChorusTransport>[0]['fetchSignets'];
 }
 
 /**
  * Remote Choruses for every project, read from live settings on every ask:
  * - In dev mode (`__devMode` + `__chorus`, R-2026-11-25-05), calls go straight to the local Chorus
- *   URL via `directChorusTransport`, no Kingdom.
+ *   URL via `makeDirectChorusTransport`, no Kingdom.
  * - Otherwise, when a project is linked to a paired Kingdom (`projects.<id>.kingdomProject`), calls
- *   go through Kingdom's relay via `createKingdomChorusTransport`.
+ *   go through Kingdom's relay via `makeKingdomChorusTransport`.
  * Each project's host state comes from `chorus.projectActivity`: `touch` when a thread of it starts,
  * then `status` on every poll (`poll`) and on demand (`check`), which reads without keeping it warm.
  */
@@ -88,7 +89,9 @@ export function chorusRemotes(options: {
       const made = createChorusRemote({
         projectId,
         endpoint: setting.url,
-        transport: directChorusTransport(setting.url, () => options.readToken(setting.tokenKey)),
+        transport: makeDirectChorusTransport({ baseUrl: setting.url }, () =>
+          options.readToken(setting.tokenKey),
+        ),
       });
       remotes.set(key, { remote: made });
       return made;
@@ -99,9 +102,9 @@ export function chorusRemotes(options: {
     const key = separatedKey('kingdom', hosted.key, hosted.kingdomProjectId);
     const known = remotes.get(key);
     if (known) return known.remote;
-    const transportHandle = createKingdomChorusTransport({
+    const transportHandle = makeKingdomChorusTransport({
       endpoint: hosted.endpoint,
-      signets: hosted.signets,
+      fetchSignets: hosted.fetchSignets,
     });
     const made = createChorusRemote({
       projectId: hosted.kingdomProjectId,
