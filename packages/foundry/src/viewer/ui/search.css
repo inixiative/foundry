@@ -83,8 +83,7 @@
   gap: 10px;
   align-content: start;
 }
-.search-preview h3,
-.search-reading h3 {
+.search-preview h3 {
   margin: 0;
   font-size: 15px;
 }
@@ -92,8 +91,7 @@
   margin: 0;
   font-size: 13px;
 }
-.search-preview pre,
-.search-reading pre {
+.search-preview pre {
   margin: 0;
   white-space: pre-wrap;
   font: 12.5px / 1.5 var(--mono);
@@ -124,15 +122,6 @@
 .sp-dim {
   color: var(--text-dim);
 }
-.search-reading {
-  min-height: 0;
-  overflow: auto;
-  display: grid;
-  gap: 10px;
-  align-content: start;
-  max-width: 900px;
-}
-.search-reading > .proj-btn,
 .search-preview > .proj-btn {
   justify-self: start;
 }

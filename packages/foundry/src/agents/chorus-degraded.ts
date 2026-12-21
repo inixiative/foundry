@@ -119,7 +119,7 @@ export type ChorusRetry =
       /** The row's trigger point; `agent-action` for a guard call. */
       readonly trigger: AdviceTrigger | 'agent-action';
       readonly call: UnansweredChorusCall;
-      /** A whole-chorus call: the Wardens the row's other retries name, read from those, never from this one. */
+      /** A whole-chorus call: the Wardens the moment's other retries name, read from those, never from this one. */
       readonly namedByOtherRetries?: readonly string[];
       /** A guard call's tool activity as the journal holds it, so the retry's rows name the same calls. */
       readonly observations?: readonly ToolObservation[];
@@ -283,17 +283,34 @@ export function journalActivity(
 
 /**
  * The retries Retry starts for a turn: for each open row, each unanswered call asked again as it was
- * sent, and one call naming its degraded Wardens on its own moment. A Warden one of the row's retries
- * names is read from that retry, as at the moment itself (`FlowOrchestrator._answers`). A row whose
- * moment the journal does not hold is reported, not guessed.
+ * sent, and one call naming its degraded Wardens on its own moment. A Warden one of the moment's
+ * retries names is read from that retry, as at the moment itself (`FlowOrchestrator._answers`); the
+ * moment's retries are those of every open row that goes back to the same first row, since a Retry
+ * whose calls go unanswered again leaves one row per call. A row whose moment the journal does not
+ * hold is reported, not guessed.
  */
 export function chorusRetries(source: RetrySource): {
   retries: ChorusRetry[];
   unavailable: Array<{ rowId: string; reason: string }>;
 } {
-  const health = turnChorus(chorusRows(source.phases));
+  const rows = chorusRows(source.phases);
+  const health = turnChorus(rows);
   const retries: ChorusRetry[] = [];
   const unavailable: Array<{ rowId: string; reason: string }> = [];
+  const retryOf = new Map(rows.flatMap((row) => (row.retryOf ? [[row.id, row.retryOf]] : [])));
+  const firstRowOf = (rowId: string): string => {
+    const earlier = retryOf.get(rowId);
+    return earlier ? firstRowOf(earlier) : rowId;
+  };
+  const namedAtMoment = new Map<string, Set<string>>();
+  for (const rowId of health?.open ?? []) {
+    const row = rows.find((r) => r.id === rowId)!;
+    const named = namedAtMoment.get(firstRowOf(rowId)) ?? new Set<string>();
+    for (const call of row.unanswered ?? [])
+      for (const domain of call.domains ?? []) named.add(domain);
+    for (const warden of row.degraded ?? []) named.add(warden.domain);
+    namedAtMoment.set(firstRowOf(rowId), named);
+  }
   for (const rowId of health?.open ?? []) {
     const notice = health!.notices.find((n) => n.rowId === rowId)!;
     const record = source.phases.find((p) => p.id === rowId)!.record;
@@ -304,7 +321,7 @@ export function chorusRetries(source: RetrySource): {
     const observations = activity && 'observations' in activity ? activity.observations : undefined;
     const unanswered = (record.unanswered ?? []) as UnansweredChorusCall[];
     const domains = [...new Set(notice.degraded.map((d) => d.domain))];
-    const named = [...new Set([...unanswered.flatMap((call) => call.domains ?? []), ...domains])];
+    const named = [...namedAtMoment.get(firstRowOf(rowId))!];
     for (const call of unanswered)
       retries.push({
         kind: 'resend',

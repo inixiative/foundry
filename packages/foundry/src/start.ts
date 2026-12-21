@@ -154,7 +154,7 @@ function hasEntries(record: Record<string, unknown> | undefined): boolean {
 
 /**
  * A runnable config: an executor to run turns and a project for this directory. Nothing else is
- * seeded: layers, sources and decision roles are opt-in, so a fresh install's threads are unwrapped.
+ * seeded: layers and sources are opt-in, so a fresh install's threads are unwrapped.
  */
 function ensureRunnableLocalConfig(config: FoundryConfig): boolean {
   let changed = false;

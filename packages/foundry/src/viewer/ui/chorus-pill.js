@@ -6,7 +6,7 @@
 /**
  * The thread header's Chorus pill, beside the participant counts: a four-pointed star (the chorus
  * symbol), a status dot, the Wardens held of expected (3/5), and one word (Ready, Loading, Degraded,
- * Not connected, Paused, Resting), from the project's hosted Chorus host as it is pushed live
+ * Not connected, Resting), from the project's hosted Chorus host as it is pushed live
  * (`useChorusStatus`). It reads Ready from the first held Warden. Hovering shows the host's count,
  * how many are reloading, and its state, and who serves the chorus. While the viewer's own socket is
  * down nothing it shows is current, so it says Not connected. Nothing shows for a thread whose
@@ -26,7 +26,7 @@ const LABEL = {
 };
 
 /** The host's Wardens held of expected, and how many are reloading (down, when it failed); empty with none or resting. */
-const layerCount = ({ progress, state }) => {
+const hostCount = ({ progress, state }) => {
   if (!progress?.total || state === 'idle') return '';
   const missing = progress.total - progress.done;
   if (!missing) return `${progress.done}/${progress.total}`;
@@ -34,14 +34,13 @@ const layerCount = ({ progress, state }) => {
   return `${progress.done}/${progress.total} · ${missing} ${why}`;
 };
 
-const layerRow = (host) => {
-  const count = layerCount(host);
-  return html`<span key=${host.key} class="band-pop-row"><b>Wardens</b><span>${count ? html`<span class="band-chorus-layer-count">${count}</span> ` : null}${host.summary}</span><i>${LABEL[host.state] ?? host.state}</i></span>`;
+const hostRow = (host) => {
+  const count = hostCount(host);
+  return html`<span class="band-pop-row"><b>Wardens</b><span>${count ? html`<span class="band-chorus-layer-count">${count}</span> ` : null}${host.summary}</span><i>${LABEL[host.state] ?? host.state}</i></span>`;
 };
 
-const statusOf = ({ viewerConnected, paused, state }) => {
+const statusOf = ({ viewerConnected, state }) => {
   if (!viewerConnected) return { tone: 'problem', label: 'Not connected', state: 'failed' };
-  if (paused && state === 'idle') return { tone: 'attention', label: 'Paused', state: 'paused' };
   return { tone: STRIP_DOT[state], label: LABEL[state], state };
 };
 
@@ -49,8 +48,7 @@ export function ChorusPill({ projectId }) {
   const chorus = useChorusStatus(projectId);
   if (!chorus) return null;
   const { tone, label, state } = statusOf(chorus);
-  const counted = chorus.expected > 0 && state !== 'idle' && state !== 'paused';
-  const hosts = chorus.hosts;
+  const counted = chorus.expected > 0 && state !== 'idle';
   return html`<span class="band-pill band-chorus band-pop" tabindex="0" data-chorus=${state}
       aria-label=${`Chorus ${label}${counted ? `, ${chorus.held} of ${chorus.expected} Wardens held` : ''}`}>
     <span class="system-strip-dot band-chorus-dot" data-tone=${tone} aria-hidden="true"></span>Chorus ${counted ? html`<span class="band-chorus-count">${chorus.held}/${chorus.expected}</span>` : null}${label}
@@ -62,8 +60,8 @@ export function ChorusPill({ projectId }) {
           : html`<span class="band-pop-row"><b>Viewer</b><span>lost its connection to Foundry; reconnecting</span><i>offline</i></span>`
       }
       ${
-        hosts.length
-          ? hosts.map(layerRow)
+        chorus.host
+          ? hostRow(chorus.host)
           : html`<span class="band-pop-row"><b>Wardens</b><span>Not started yet; they start when someone works in the project.</span><i>Resting</i></span>`
       }
       ${chorus.remote ? html`<span class="band-pop-row"><b>Served by</b><span>${chorus.remote}</span><i>via Kingdom</i></span>` : null}

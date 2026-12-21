@@ -105,7 +105,6 @@ test('subscription setup cannot finish without a Claude login, and says why at t
     await page.goto(origin);
     await wizard.getByRole('button', { name: 'Get Started' }).click();
     await wizard.getByRole('button', { name: 'Next' }).click();
-    await wizard.getByRole('button', { name: 'Next' }).click();
     await wizard
       .locator('.wizard-error', { hasText: 'Your main threads run on your Claude login' })
       .waitFor();

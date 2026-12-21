@@ -15,7 +15,7 @@ export const SYSTEM_PATH = [
 ];
 export const AGENT_CLIS = ['claude', 'codex', 'muse', 'agy', 'gemini'] as const;
 /**
- * The CLIs the daemon cannot run without (Foundry's default workers and decisions). Muse Code,
+ * The CLIs the daemon cannot run without (Foundry's default workers). Muse Code,
  * Antigravity and Gemini CLI are opt-in, so a machine without them still installs the daemon; where
  * they are installed, the daemon's PATH reaches them.
  */

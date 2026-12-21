@@ -97,7 +97,7 @@ The thread record holds the exact model it runs on (`ThreadMeta.model`: `{ id, a
 
 ## Existing settings
 
-There is no decision login and no decision model setting (removed 2026-12-21 with Foundry's Wardens: `subscriptionOnly`, `defaults.decisionProvider` and `defaults.decisionModel` are not settings; nothing in Foundry ran on them). The saved settings file is not rewritten. Settings that cannot be enforced are refused: a worker that is not a subscription harness, an executor on another provider, and a main-thread model the worker does not run.
+There is no decision login and no decision model setting (removed 2026-12-21 with Foundry's Wardens: `subscriptionOnly`, `defaults.decisionProvider` and `defaults.decisionModel` are not settings; nothing in Foundry ran on them). A settings file that still holds those keys loads, and the keys are ignored; a `native-profile` login that `subscriptionOnly.decisionSourceId` named is an ordinary login of its runtime's pool now. The saved settings file is not rewritten. Settings that cannot be enforced are refused: a worker that is not a subscription harness, an executor on another provider, and a main-thread model the worker does not run.
 
 The default model is only the default. An executor (`agents[id].model`), a project (`projects[id].defaults.model`) and a thread (the launch settings a host or the viewer chooses) may each run any model its subscription worker runs, as its registry entry lists them (`workerModelRequirement`); a model of another provider is refused.
 

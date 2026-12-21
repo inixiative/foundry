@@ -426,6 +426,57 @@ test('one Retry of an unanswered whole-chorus call beside a failed named Warden 
   expect(named.contributions.map((c) => c.domain)).toEqual(['locks']);
 });
 
+test('a second Retry, after one whose two calls went unanswered again, reads the lagging Warden once', async () => {
+  const o = await laggingLocks();
+  o.chorus.speak.locks = ['Look over here: lock primitive (docs/locks.md) — use it'];
+  o.chorus.refuseNext(2);
+  const plan = await o.flow.preMessage('three', o.turn('m3'));
+  const unansweredRow = (id: string, unanswered: readonly unknown[], retryOf?: string) => ({
+    id,
+    phase: 'advice',
+    record: {
+      trigger: 'user-message',
+      moment: 'three',
+      unanswered,
+      ...(retryOf ? { retryOf } : {}),
+    },
+  });
+  const phases = [unansweredRow('row3', plan.unanswered)];
+  const resends = () =>
+    chorusRetries({ turnId: 'm3', nativeHistory: [], phases }).retries.map((retry) => {
+      if (retry.kind !== 'resend') throw Error('expected a resend');
+      return retry;
+    });
+
+  // The first Retry: both calls go unanswered again, and each leaves a row of its own.
+  o.chorus.refuseNext(2);
+  const first = resends();
+  const refused = await Promise.all(
+    first.map((retry) =>
+      o.flow.resendAdvice('user-message', retry.call, 'm3', retry.namedByOtherRetries),
+    ),
+  );
+  refused.forEach((report, i) => {
+    phases.push(unansweredRow(`retry1-${i}`, report.unanswered, first[i]!.of));
+  });
+
+  // The second Retry: the whole chorus's row and the named call's row are the same moment's.
+  const second = resends();
+  expect(second.map((retry) => [retry.of, retry.namedByOtherRetries])).toEqual([
+    ['retry1-0', ['locks']],
+    ['retry1-1', undefined],
+  ]);
+  const reports = await Promise.all(
+    second.map((retry) =>
+      o.flow.resendAdvice('user-message', retry.call, 'm3', retry.namedByOtherRetries),
+    ),
+  );
+  expect(reports.map((report) => report.contributions.map((c) => c.domain))).toEqual([
+    ['schema', 'queues'],
+    ['locks'],
+  ]);
+});
+
 test('a Retry of a turn many messages back reads no Warden that later messages caught up', async () => {
   const o = orchestrator(['schema', 'locks']);
   const turn = (messageId: string) => ({ messageId, threadId: 't' });

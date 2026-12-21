@@ -23,10 +23,6 @@ export interface ChorusHostState {
   readonly wardensDown?: readonly string[];
   /** The roster revision the host serves. */
   readonly rosterRevision?: string;
-  /** Asks in a row that failed. */
-  readonly failures: number;
-  /** Touches so far: each a thread of the project starting work. */
-  readonly generation: number;
   /** Where the host is reached: `kingdom:<host>`. */
   readonly remote: string;
 }
@@ -57,24 +53,18 @@ export function projectChorusStatus(
 }
 
 /** The host state Chorus reports for one project. */
-const hostState = (
-  activity: ChorusProjectActivityResult,
-  endpoint: string,
-  generation: number,
-): ChorusHostState => ({
+const hostState = (activity: ChorusProjectActivityResult, endpoint: string): ChorusHostState => ({
   // A degraded host serves; its down Wardens say what it can't (`wardensDown`).
   status: activity.status === 'degraded' ? 'serving' : activity.status,
   ...(activity.reason ? { reason: activity.reason } : {}),
   expected: activity.expectedWardens,
   held: activity.heldWardens,
-  failures: 0,
   ...(activity.wardensDown.length ? { wardensDown: [...activity.wardensDown] } : {}),
   ...(activity.rosterRevision ? { rosterRevision: activity.rosterRevision } : {}),
-  generation,
   remote: endpoint,
 });
 
-/** Whether two reports say the same thing (a failure count rising is not news). */
+/** Whether two reports say the same thing. */
 const sameHostState = (a: ChorusHostState, b: ChorusHostState) =>
   a.status === b.status &&
   a.reason === b.reason &&
@@ -108,7 +98,6 @@ export function chorusRemotes(options: {
     { readonly remote: ChorusRemote; readonly invalidate: () => void }
   >();
   const hosts = new Map<string, ChorusHostState>();
-  let generation = 0;
 
   const remoteOrReason = (projectId: string): ChorusRemoteOrReason => {
     const hosted = options.hostedProject(projectId);
@@ -144,8 +133,7 @@ export function chorusRemotes(options: {
     const outcome = await chorus.call('chorus.projectActivity', { activity });
     const before = hosts.get(projectId);
     if (outcome.ok) {
-      if (activity === 'touch') generation += 1;
-      record(projectId, hostState(outcome.result, chorus.endpoint, generation));
+      record(projectId, hostState(outcome.result, chorus.endpoint));
       return;
     }
     const reason = unansweredCallReason(outcome);
@@ -154,11 +142,9 @@ export function chorusRemotes(options: {
     record(projectId, {
       expected: 0,
       held: 0,
-      generation,
       remote: chorus.endpoint,
       status: 'failed',
       reason,
-      failures: (before?.failures ?? 0) + 1,
     });
   };
 

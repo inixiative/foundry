@@ -296,7 +296,7 @@ export interface ThreadRuntime {
 
 /**
  * One immutable phase record for the owned journal: the exact input supplied at a call boundary
- * (route, advice, guard-request) or a later outcome row that references it (guard-outcome). Turn and
+ * (advice, guard-request) or a later outcome row that references it (guard-outcome). Turn and
  * dispatch identity come from the live dispatch when known; otherwise they are null and the record
  * says so. Recording an input is not evidence of native receipt.
  */

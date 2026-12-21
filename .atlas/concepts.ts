@@ -13,7 +13,7 @@ export const CONCEPTS: ConceptRegistry = {
   'feature:wardens': { docs: ['FLOW.md', 'subscription-decisions.md'] }, // the project's hosted Chorus: remotes, moments, triggers, reception, catch-up
   'feature:toolGate': { docs: ['FLOW.md'] }, // the user's structural tool rules: the only thing that can deny a tool call
   'feature:feedback': { docs: ['FEEDBACK-LOOP.md'] }, // explicit feedback, lifecycle, routing, repeats, correction detection
-  'feature:evals': {}, // Warden eval machinery: probes, charter runs, reports, experiment gate (docs live in Oracle)
+  'feature:evals': {}, // eval machinery: probes and the experiment gate (docs live in Oracle)
   'feature:composition': { docs: ['usage-and-context.md'] }, // the instruction ladder: standing instructions, composed role slots
   'feature:usage': { docs: ['usage-and-context.md'] }, // token counts, usage attribution, analytics, native context budgets
   'feature:auditLog': { docs: ['THREAD-TREE.md'] }, // the one audit log (spec B)

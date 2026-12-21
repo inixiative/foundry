@@ -103,10 +103,8 @@ describe('chorusRemotes', () => {
           status: 'serving',
           expected: 3,
           held: 2,
-          failures: 0,
           wardensDown: ['security'],
           rosterRevision: 'r1',
-          generation: 1,
           remote: 'kingdom:k1.test',
         },
       ],
@@ -133,7 +131,6 @@ describe('chorusRemotes', () => {
     expect(first.activities()).toEqual(['touch', 'status', 'status']);
     // Same report three times: one onHost.
     expect(hosts).toHaveLength(1);
-    expect(remotes.snapshot().p1?.generation).toBe(1);
     // The project now reaches another Chorus: its last state is not this one's, so no ask.
     live.target = second.target;
     await remotes.check('p1');
@@ -152,7 +149,7 @@ describe('chorusRemotes', () => {
     expect(hosts).toEqual([]);
     await remotes.check('p1', true);
     expect(hosts).toEqual([
-      expect.objectContaining({ status: 'failed', failures: 1, remote: 'kingdom:k1.test' }),
+      expect.objectContaining({ status: 'failed', remote: 'kingdom:k1.test' }),
     ]);
     const before = k.activities().length;
     const stop = remotes.poll(20);

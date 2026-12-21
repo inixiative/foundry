@@ -230,11 +230,6 @@
     "description": "What the agent does in a turn: `executor`."
   },
   {
-    "path": "agents.*.domain",
-    "scope": "foundry",
-    "description": "Domain this agent operates in (e.g., \"docs\", \"security\", \"cross-thread\")."
-  },
-  {
     "path": "agents.*.description",
     "scope": "foundry",
     "description": "Human-readable description of this agent's role and responsibilities. File path relative to project root (e.g., \".foundry/agents/executor.md\"). Explains: what this agent does, which layers it reads/writes, who it delegates to, why."
@@ -342,7 +337,7 @@
   {
     "path": "layers.*.domain",
     "scope": "foundry",
-    "description": "The domain this layer holds knowledge for. A Warden owns no configured layer: its knowledge comes from its region."
+    "description": "The domain this layer holds knowledge for. A Warden owns no configured layer."
   },
   {
     "path": "layers.*.description",

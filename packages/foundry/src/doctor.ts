@@ -42,7 +42,7 @@ async function main() {
     args = flags.filter((arg) => arg !== '--offline');
   if (args.includes('--help')) {
     console.log(
-      "Usage: bun run doctor [configuration-directory] [--offline]\n       bun run doctor --chorus [project-id]\nReads existing settings.json and checks local setup without starting agents or provider requests. Asks each paired Kingdom which Signets it lists, sends one request to the local Archive and asks Muse Code whether it is signed in (muse usage, no model turn); --offline skips them.\n--chorus asks the running daemon (VIEWER_PORT, default 4500) for every chorus's Layer 1 and Layer 2 health, each remote Chorus asked fresh, and exits 1 when one is failed or degraded or the daemon does not answer.",
+      "Usage: bun run doctor [configuration-directory] [--offline]\n       bun run doctor --chorus [project-id]\nReads existing settings.json and checks local setup without starting agents or provider requests. Asks each paired Kingdom which Signets it lists, sends one request to the local Archive and asks Muse Code whether it is signed in (muse usage, no model turn); --offline skips them.\n--chorus asks the running daemon (VIEWER_PORT, default 4500) for every project's hosted Chorus host health, each hosted Chorus asked fresh, and exits 1 when one is failed or degraded or the daemon does not answer.",
     );
     return;
   }

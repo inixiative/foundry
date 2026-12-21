@@ -2973,18 +2973,6 @@ body {
   letter-spacing: normal;
   margin-bottom: 6px;
 }
-.settings-guidance {
-  margin-bottom: 16px;
-}
-.settings-guidance summary {
-  cursor: pointer;
-  font-weight: 500;
-  padding-block: 6px;
-}
-.chorus-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-}
 .provider-account {
   display: flex;
   flex-wrap: wrap;
@@ -3045,35 +3033,6 @@ body {
   overflow-x: auto;
   white-space: pre-wrap;
   margin: 4px 0 8px;
-}
-
-.chorus-table {
-  width: 100%;
-  overflow-wrap: normal;
-  border-collapse: collapse;
-  font-size: 12px;
-  margin: 4px 0 12px;
-}
-
-.chorus-table th,
-.chorus-table td {
-  text-align: left;
-  vertical-align: top;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-.settings-table.chorus-table th {
-  white-space: nowrap;
-  font: 500 12px var(--font);
-  text-transform: none;
-  letter-spacing: normal;
-}
-
-.chorus-table .chorus-path {
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  word-break: break-all;
 }
 
 .settings-tabs {
@@ -4358,33 +4317,6 @@ body {
   border-radius: 2px;
 }
 
-.wizard-provider-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 12px;
-}
-
-.wizard-tab {
-  font-family: var(--font);
-  font-size: 11px;
-  padding: 4px 12px;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.wizard-tab:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-.wizard-tab.active {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: var(--accent);
-}
-
 .wizard-actions {
   display: flex;
   gap: 10px;
@@ -4709,41 +4641,8 @@ body {
   padding-left: 16px;
 }
 .warden-participant .participant-snippets li,
-.participant-rationale span,
-.warden-role {
+.participant-rationale span {
   overflow-wrap: anywhere;
-}
-.participant-segment .detail-json {
-  max-width: 100%;
-}
-.knowledge-domain {
-  margin: 4px 0;
-}
-.learning-entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 10px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-}
-.learning-entry-when {
-  color: var(--text-dimmer);
-}
-.learning-entry-domain {
-  font-weight: 600;
-}
-.learning-entry-reason {
-  flex-basis: 100%;
-  color: var(--text-dim);
-  overflow-wrap: anywhere;
-}
-.learning-entry-reason[data-state="absent"] {
-  font-style: italic;
-}
-.knowledge-explanation[data-state="absent"] span {
-  font-style: italic;
 }
 .live-work {
   margin: 8px 0;

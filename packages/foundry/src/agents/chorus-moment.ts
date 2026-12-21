@@ -87,6 +87,7 @@ export interface ClassifiedSummary {
 /** One Warden's answer, read off an answered advice call. */
 export interface ChorusContribution {
   readonly domain: string;
+  /** How its answer ended: answered (spoke, no comment, or omitted by the budget), failed, or not sent. */
   readonly outcome: AdviceOutcome;
   readonly reason?: string;
   readonly layers: string[];
@@ -94,6 +95,7 @@ export interface ChorusContribution {
   readonly confidence: number;
   /** The charter's pointer read off the snippets (`Look over here: …`). */
   readonly pointer?: WardenPointer;
+  /** Its staged run, as Chorus reported it. */
   readonly classified?: ClassifiedSummary;
 }
 

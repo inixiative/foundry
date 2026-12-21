@@ -13,8 +13,6 @@ const host = (over: Partial<ChorusHostState> = {}): ChorusHostState =>
     status: 'serving',
     expected: 3,
     held: 3,
-    failures: 0,
-    generation: 1,
     remote: 'kingdom:k.example',
     ...over,
   }) as ChorusHostState;
@@ -63,7 +61,7 @@ describe('chorusHostsHealth', () => {
   test('a failed host is failed, its reason kept', () => {
     const health = chorusHostsHealth(
       [project()],
-      { p: host({ status: 'failed', held: 0, failures: 2, reason: 'ECONNREFUSED' }) },
+      { p: host({ status: 'failed', held: 0, reason: 'ECONNREFUSED' }) },
       now,
     );
     expect(health.projects[0]).toMatchObject({

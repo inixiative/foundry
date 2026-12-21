@@ -804,7 +804,7 @@ async function configureDocsLayer(config: FoundryConfig) {
 // Starter config builder
 // ---------------------------------------------------------------------------
 
-/** One executor and nothing else: threads are unwrapped until layers or decision roles are added. */
+/** One executor and nothing else: threads are unwrapped until layers are added. */
 function buildStarterConfig(providerId: ProviderId | string, model: string): FoundryConfig {
   const config = starterConfig(providerId, model);
   config.agents = defaultAgents();

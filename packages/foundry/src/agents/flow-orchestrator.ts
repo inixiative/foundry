@@ -33,7 +33,6 @@
 // ---------------------------------------------------------------------------
 
 import {
-  type AdviceOutcome,
   adviceSpoke,
   type ContextStack,
   computeHash,
@@ -52,8 +51,8 @@ import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/cho
 import {
   type AdviceCall,
   type CheckInEvidence,
+  type ChorusContribution,
   type ChorusGuardOutcome,
-  type ClassifiedSummary,
   chorusMoment,
   type GuardFinding,
   type UnansweredChorusCall,
@@ -61,7 +60,6 @@ import {
 import type { Librarian } from './librarian';
 import { activityTools, type TurnActivity } from './tool-activity';
 import { type EarlierMessages, WardenCatchUp } from './warden-catch-up';
-import type { WardenPointer } from './warden-pointer';
 import type { AdviceTrigger, TriggerPoint } from './warden-triggers';
 import { clipMomentText } from './work-items';
 
@@ -81,21 +79,10 @@ export interface ContributionProvenance {
   readonly elapsedMs: number;
 }
 
-/** One Warden's recorded answer at a moment, read off an answered chorus call. */
-export interface WardenContribution {
-  readonly domain: string;
-  /** How its answer ended: answered (spoke, no comment, or omitted by the budget), failed, or not sent. */
-  readonly outcome: AdviceOutcome;
+/** One Warden's recorded answer at a moment: its answer, and the call it came back on. */
+export interface WardenContribution extends ChorusContribution {
   /** The trigger point it was asked at. */
   readonly trigger: TriggerPoint;
-  readonly reason?: string;
-  readonly layers: string[];
-  readonly snippets: string[];
-  readonly confidence: number;
-  /** The charter's pointer read off the snippets (`Look over here: …`). */
-  readonly pointer?: WardenPointer;
-  /** Its staged run, as Chorus reported it. */
-  readonly classified?: ClassifiedSummary;
   readonly provenance: ContributionProvenance;
   /** The call it was asked in, exactly as sent. Not evidence of native receipt. */
   readonly request: ParticipantRequest;
@@ -697,14 +684,11 @@ export class FlowOrchestrator {
     trigger: AdviceTrigger,
     input: PlanInput,
     asked: ReadonlyArray<{ readonly call: MomentCall; readonly adviceCall: Promise<AdviceCall> }>,
-    namedByOtherRetries: readonly string[] = [],
+    namedElsewhere: readonly string[] = [],
   ): Promise<MomentAnswers> {
     const startedAt = Date.now();
     const known = [...this.catchUp.known.keys()];
-    const named = new Set([
-      ...asked.flatMap(({ call }) => call.domains ?? []),
-      ...namedByOtherRetries,
-    ]);
+    const named = new Set([...asked.flatMap(({ call }) => call.domains ?? []), ...namedElsewhere]);
     const settled = await Promise.all(
       asked.map(async ({ call, adviceCall }) => ({ call, adviceCall: await adviceCall })),
     );

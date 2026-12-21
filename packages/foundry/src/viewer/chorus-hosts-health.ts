@@ -18,7 +18,7 @@ export interface ChorusHostHealth {
   readonly rosterRevision?: string;
 }
 
-export interface ProjectWardenHealth {
+export interface ProjectChorusHealth {
   readonly projectId: string;
   readonly label: string;
   readonly on: boolean;
@@ -36,7 +36,7 @@ export interface ProjectWardenHealth {
 export interface ChorusHostsHealth {
   readonly ok: boolean;
   readonly checkedAt: string;
-  readonly projects: readonly ProjectWardenHealth[];
+  readonly projects: readonly ProjectChorusHealth[];
 }
 
 const isHealthy = (state: SystemActivity['state']) => state !== 'failed' && state !== 'degraded';
@@ -50,13 +50,13 @@ const notOpen = (label: string): ChorusHostHealth => ({
   expected: 0,
 });
 
-/** Every project's Warden health: whether it has Wardens, and its hosted Chorus host as last reported. */
+/** Every project's chorus health: whether it has Wardens, and its hosted Chorus host as last reported. */
 export function chorusHostsHealth(
   projects: ReadonlyArray<{ projectId: string; label: string; status: ProjectChorusStatus }>,
   hosts: Readonly<Record<string, ChorusHostState>> | undefined,
   now = new Date(),
 ): ChorusHostsHealth {
-  const health = projects.map(({ projectId, label, status }): ProjectWardenHealth => {
+  const health = projects.map(({ projectId, label, status }): ProjectChorusHealth => {
     const base = {
       projectId,
       label,

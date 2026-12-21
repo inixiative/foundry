@@ -14,8 +14,6 @@ const host = (over: Partial<ChorusHostState>): ChorusHostState =>
     status: 'starting',
     expected: 75,
     held: 0,
-    failures: 0,
-    generation: 1,
     remote: 'kingdom:k.example',
     ...over,
   }) as ChorusHostState;

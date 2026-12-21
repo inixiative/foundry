@@ -1,7 +1,7 @@
 /**
  * @atlas
  * @kind helper
- * @partOf feature:wardens
+ * @partOf feature:setup
  */
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';

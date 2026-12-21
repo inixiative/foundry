@@ -16,10 +16,8 @@ import { STRIP_DOT } from './system-strip.js';
 export function ChorusBadges({ projectId }) {
   const status = useChorusStatus(projectId);
   if (!status) return null;
-  const { state, hosts, remote } = status;
-  const title = [...hosts.map((host) => host.summary), remote ? `Served by ${remote}` : null]
-    .filter(Boolean)
-    .join('\n');
+  const { state, host, remote } = status;
+  const title = [host?.summary, remote ? `Served by ${remote}` : null].filter(Boolean).join('\n');
   return html`<span class="system-strip-dot sidebar-chorus-dot" data-tone=${STRIP_DOT[state]}
     role="img" aria-label=${`Chorus ${state}`} title=${title || 'Chorus resting'}></span>`;
 }

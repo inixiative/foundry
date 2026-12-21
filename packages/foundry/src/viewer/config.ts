@@ -517,8 +517,6 @@ export interface AgentSettingsConfig {
   id: string;
   /** What the agent does in a turn: `executor`. */
   kind: AgentKind;
-  /** Domain this agent operates in (e.g., "docs", "security", "cross-thread"). */
-  domain?: string;
   /**
    * Human-readable description of this agent's role and responsibilities.
    * File path relative to project root (e.g., ".foundry/agents/executor.md").
@@ -561,10 +559,10 @@ export type AgentChunk = 'instructions';
 /**
  * A project agent composed with a global one. Its instructions (`prompt`) are appended to the
  * parent's under a heading; `override: ["instructions"]` replaces the parent's instead. Identity
- * (kind, role, domain) is the parent's; other fields override, lists patch.
+ * (kind) is the parent's; other fields override, lists patch.
  */
 export interface AgentExtension
-  extends Omit<Partial<AgentSettingsConfig>, 'id' | 'kind' | 'domain' | 'browser'> {
+  extends Omit<Partial<AgentSettingsConfig>, 'id' | 'kind' | 'browser'> {
   /** Global agent id. */
   extends: string;
   override?: AgentChunk[];
@@ -1453,7 +1451,7 @@ export class ConfigStore {
       const file = Bun.file(path);
       if (await file.exists()) {
         const text = await file.text();
-        // Routes load before every read; checking settings walks every project's regions.
+        // Routes load before every read, so an unchanged file is not parsed and checked again.
         if (this._loaded && text === this._loadedText) return this._config;
         // Merge saved over defaults into a candidate; validate before it becomes live.
         // An invalid persisted policy fails loudly, keeps the last working live

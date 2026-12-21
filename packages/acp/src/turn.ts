@@ -149,7 +149,7 @@ export class TurnProjection {
     return callId ? this.calls.get(callId) : undefined;
   }
 
-  /** A `flow:<threadId>` turn: its sealed route/advice rows complete the context item; Warden notes become comments. */
+  /** A `flow:<threadId>` turn: its sealed advice rows complete the context item; Warden notes become comments. */
   flowTurn(turn: unknown): void {
     if (this.settled) return;
     if ((turn as { turnId?: unknown } | null)?.turnId !== this.turnId) return;

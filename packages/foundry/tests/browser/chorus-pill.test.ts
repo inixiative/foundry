@@ -28,8 +28,6 @@ const host = (patch: Partial<ChorusHostState>): ChorusHostState => ({
   status: 'serving',
   expected: 4,
   held: 4,
-  failures: 0,
-  generation: 1,
   remote: 'kingdom:api.kingdom.test',
   ...patch,
 });

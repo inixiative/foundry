@@ -137,7 +137,6 @@ export default defineConfig({
 
     // foundry: the hosted Chorus
     { include: `${FOUNDRY}/providers/chorus-remotes.ts`, partOf: 'feature:wardens' },
-    { include: `${FOUNDRY}/readiness.ts`, partOf: 'feature:wardens' },
 
     // foundry: feedback and evals
     { include: `${FOUNDRY}/feedback/**`, partOf: 'feature:feedback' },
@@ -222,7 +221,10 @@ export default defineConfig({
     { include: `${FOUNDRY}/mcp/**`, partOf: 'feature:mcpBridge' },
     { include: `${FOUNDRY}/archives/**`, partOf: 'integration:archive' },
     { include: `${FOUNDRY}/archives/reduced-middleware.ts`, partOf: 'feature:threadTree' },
-    { include: [`${FOUNDRY}/{setup,doctor}.ts`, `${FOUNDRY}/setup/**`], partOf: 'feature:setup' },
+    {
+      include: [`${FOUNDRY}/{setup,doctor,readiness}.ts`, `${FOUNDRY}/setup/**`],
+      partOf: 'feature:setup',
+    },
     {
       include: [
         `${FOUNDRY}/daemon/**`,

@@ -60,7 +60,7 @@ A Foundry thread runs one executor: the native session (Claude Code, Codex or Mu
 thread's worker and model. An executor adds no instructions of its own; a main thread's come from its
 thread role's role files (`.foundry/roles/thread/<role>/instructions.md`). Middleware around it comes
 from a project's region Wardens, turned on per project (`"chorus": { "enabled": true }`), which run on
-the cheap decision model.
+the project's hosted Chorus.
 
 ---
 

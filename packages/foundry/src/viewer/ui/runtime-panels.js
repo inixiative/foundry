@@ -77,7 +77,7 @@ export function AgentsSection() {
   const total = instances.length + uninstantiated.length;
   return html`
     <${SectionIntro} onAdd=${() => setSelected('+')} addLabel="New agent">
-      Agents: the executor that does the work; Wardens come from a project's topics. The selected thread's agents come first, then agents defined but not yet running.
+      Agents: the executor that does the work; Wardens run on the project's hosted Chorus. The selected thread's agents come first, then agents defined but not yet running.
     </${SectionIntro}>
     <div class="agent-list runtime-list">
       ${instances.map(
@@ -97,7 +97,7 @@ export function AgentsSection() {
         </button>
       `,
       )}
-      ${total === 0 ? html`<div class="settings-empty">No agents beyond the executor. Threads are unwrapped by default; add a decision role to route, advise or check its work.</div>` : null}
+      ${total === 0 ? html`<div class="settings-empty">No agents beyond the executor. Threads are unwrapped by default.</div>` : null}
     </div>
     ${
       selected === '+'
