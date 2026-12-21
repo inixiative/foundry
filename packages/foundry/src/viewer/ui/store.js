@@ -2519,7 +2519,8 @@ export async function chorusAction(threadId, turnId, action) {
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
     );
     const body = await res.json();
-    if (!res.ok && !body.unavailable?.length) throw new Error(body.error ?? `HTTP ${res.status}`);
+    if (!res.ok && !body.busy?.length && !body.unavailable?.length)
+      throw new Error(body.error ?? `HTTP ${res.status}`);
     if (action === 'retry') {
       const missing = body.unavailable ?? [];
       showToast(
