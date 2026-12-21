@@ -97,6 +97,9 @@ test('the Kingdom page pairs through the review code and shows the connection on
     const row = page.locator('.kingdom-row');
     await row.filter({ hasText: 'Connected' }).waitFor();
     const head = await row.locator('.signet-card-head').innerText();
+    expect(await row.locator('section[aria-label="Look"]').innerText()).toContain(
+      'Granted nothing yet',
+    );
     expect(head).toContain('Acme Robotics');
     expect(head).toContain(new URL(kingdom.url).host);
     const facts = (await row.locator('.signet-facts dd').allInnerTexts()).map((t: string) =>

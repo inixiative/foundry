@@ -22,6 +22,7 @@ import {
   installationDirectory,
   installationPaths,
   kingdomUrl,
+  type SignetGrant,
   type ViewerHandlers,
 } from '@inixiative/signet';
 import { z } from 'zod';
@@ -199,6 +200,10 @@ export class KingdomInstallationConnection {
   /** The Signets this Foundry holds an enrollment for at this Kingdom, as of the last snapshot. */
   get signets(): readonly HeldSignet[] {
     return this.held;
+  }
+  /** What Kingdom's latest snapshot says this Signet reaches; nothing until a snapshot arrives. */
+  grantsOf(signetId: string): readonly SignetGrant[] {
+    return this.latest?.signets.find((signet) => signet.signetId === signetId)?.resources ?? [];
   }
   /** Whether Kingdom's latest snapshot grants this Foundry a Chorus resource for `projectId`. */
   hasChorusGrant(projectId: string): boolean {
@@ -410,6 +415,14 @@ export class KingdomInstallationConnections {
     return this.all().find((connection) =>
       connection.all().some((integration) => kingdomIntegrationId(integration) === id),
     );
+  }
+  /** What the Signet of the paired Kingdom with this id reaches, as Kingdom last listed it. */
+  grants(id: string): readonly SignetGrant[] {
+    const connection = this.get(id);
+    const integration = connection
+      ?.all()
+      .find((candidate) => kingdomIntegrationId(candidate) === id);
+    return integration ? (connection?.grantsOf(integration.signetId) ?? []) : [];
   }
   /** Whether Kingdom currently lists the Signet of the paired Kingdom with this id. */
   connected(id: string) {

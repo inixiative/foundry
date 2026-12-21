@@ -24,6 +24,28 @@ const STATUS_TEXT = {
   revoked: 'Revoked in Kingdom',
 };
 
+const grantName = (grant) =>
+  grant.kind === 'project' ? 'Project' : [grant.provider, grant.kind].filter(Boolean).join(' · ');
+
+const grantReach = (grant) => {
+  if (grant.localProjects.length) return grant.localProjects.join(', ');
+  if (grant.kingdomProjectId) return 'A Kingdom project not linked on this machine';
+  return grant.everyResource ? 'Every resource of this kind' : 'One resource';
+};
+
+/** What one paired owner lets this Foundry use: each grant, the local project it serves and its operations. */
+function KingdomGrants({ grants }) {
+  if (!grants.length)
+    return html`<p class="settings-desc">Granted nothing yet. Grant it resources in Kingdom.</p>`;
+  return html`<ul class="signet-grants" aria-label="Grants">${grants.map(
+    (grant) => html`<li key=${grant.id}>
+      <strong>${grantName(grant)}</strong>
+      <span class="settings-desc">${grantReach(grant)}</span>
+      <span class="settings-desc" title=${grant.operations.join(', ')}>${grant.full ? 'Everything it offers' : `${grant.operations.length} operations`}</span>
+    </li>`,
+  )}</ul>`;
+}
+
 /** Where to open Kingdom: a paired Kingdom's web address, else its API's /dashboard redirect. */
 const kingdomHome = (state) => {
   const described = state?.integrations?.find((k) => k.holder?.webUrl);
@@ -162,7 +184,7 @@ function SignetCards({
             <dt>You</dt><dd>${you ? html`${you.name ?? ''} <span class="settings-desc">${you.email}</span>` : html`<span class="settings-desc">Not described</span>`}</dd>
             <dt>Approved by</dt><dd>${holder?.issuedBy ? html`${holder.issuedBy.name ?? ''} <span class="settings-desc">${holder.issuedBy.email}</span>` : html`<span class="settings-desc">—</span>`}</dd>
           </dl>
-          <${ComingSoon} inline=${true} what="Each grant: its resource, actions and anchor." />
+          <${KingdomGrants} grants=${k.grants ?? []} />
         </section>
         <section aria-label="Manage">
           <h4>Manage</h4>

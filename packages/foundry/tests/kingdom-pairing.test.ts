@@ -35,6 +35,7 @@ type KingdomState = {
     opensViewer: boolean;
     status: string;
     holder: unknown;
+    grants: unknown[];
   }[];
   installations: { url: string; connected: boolean; revoked: boolean }[];
 };
@@ -114,6 +115,7 @@ test('the viewer pairs as an Installation, shows the review code, connects on ap
         status: 'connected',
         // This mock Kingdom does not describe its holders.
         holder: null,
+        grants: [],
       },
     ]);
     expect(connected.installations).toEqual([

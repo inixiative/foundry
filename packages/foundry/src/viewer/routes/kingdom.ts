@@ -8,6 +8,7 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { type FoundryConversationSettings, joiningDefault } from '../../conversations/types';
 import { defaultKingdomUrl, installationNameOf } from '../../providers/kingdom-cli';
+import { kingdomGrantView } from '../../providers/kingdom-grant-view';
 import type { KingdomHolders } from '../../providers/kingdom-holder';
 import {
   type KingdomInstallationConnection,
@@ -198,6 +199,9 @@ export function registerKingdomRoutes(
                 ? ('connected' as const)
                 : ('unavailable' as const),
           holder: described.holder,
+          grants: connections
+            .grants(id)
+            .map((grant) => kingdomGrantView(grant, config.projects ?? {})),
         };
       }),
     );
