@@ -4,8 +4,8 @@
  * @partOf feature:wardens
  */
 import { computeHash } from '@inixiative/foundry-core';
-import { ALL_OF_CAVEAT, CHOOSE_ONE_CAVEAT } from '../classify/pointer';
 import { SCOPE_BRIEF_LAYER } from './scope-roles';
+import { ALL_OF_CAVEAT, CHOOSE_ONE_CAVEAT } from './warden-pointer';
 
 /**
  * The reception charter: how the main thread reads a chime. The counterpart of the Warden charter,

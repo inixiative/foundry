@@ -44,7 +44,7 @@ function nativeCliStatus(nativeClis: ReadinessNativeCli[]): string[] {
     '## Native runtime CLIs',
     "Located by the resolver `bun run setup`, `bun run doctor` and the daemon installer share (on PATH, else the newest working install, app bundles such as /Applications/Codex.app included). One found off PATH is already on this running Foundry's PATH.",
     ...nativeClis.map((native) => {
-      const runs = native.provider ?? 'decisions';
+      const runs = native.provider;
       return native.binary
         ? `- ${native.cli} (${runs}): ${native.binary}${native.version ? ` ${native.version}` : ''}`
         : `- ${native.cli} (${runs}): NOT FOUND${native.used ? ', and this Foundry launches it' : ''}`;

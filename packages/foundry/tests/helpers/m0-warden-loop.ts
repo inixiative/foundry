@@ -20,11 +20,12 @@ import {
 } from '@inixiative/foundry-core';
 import { ProjectRegistry } from '../../src/agents/project';
 import { buildAgents, ThreadFactory } from '../../src/agents/thread-factory';
-import { type LearningConfig, ThreadRuntimeManager } from '../../src/agents/thread-runtime';
+import { ThreadRuntimeManager } from '../../src/agents/thread-runtime';
 import type { SessionAdapter } from '../../src/providers/session-adapter';
 import { SessionBackedProvider } from '../../src/providers/session-backed';
 import { ConfigStore, type FoundryConfig, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
+import { fakeChorus } from './fake-chorus';
 
 export const domains = ['architecture', 'testing'] as const;
 export type Domain = (typeof domains)[number];
@@ -38,14 +39,6 @@ export const interpretation = (thread: string, d: Domain) =>
   d === 'architecture'
     ? `ARCH_${thread}: preserve display_name alias while adding preferred_name; expand before contract.`
     : `TEST_${thread}: retain a display_name projection regression when preferred_name is populated.`;
-export const privateReason = (thread: string, d: Domain) => `PRIVATE_${thread}_${d}_RATIONALE`;
-export const noComment = 'NO_COMMENT';
-export const learned = (thread: string, d: Domain) =>
-  JSON.stringify({
-    knowledge: interpretation(thread, d),
-    facts: [interpretation(thread, d)],
-    reason: privateReason(thread, d),
-  });
 
 export interface Call {
   phase: 'pre' | 'guard' | 'post' | 'central';
@@ -86,8 +79,6 @@ export async function until(predicate: () => boolean, label: string, ms = 1500) 
   }
 }
 export interface ScenarioOptions {
-  learning?: LearningConfig;
-  review?: (call: Call) => string | Promise<string>;
   failExecutor?: boolean;
   /** Run the executor on a native session through this adapter (warm-cache delivery) instead of the controlled provider. */
   session?: () => SessionAdapter;
@@ -95,8 +86,8 @@ export interface ScenarioOptions {
   configure?: (config: FoundryConfig) => void;
 }
 
-/** No model calls. Production factory, tool loop, HTTP dispatch, runtime and SQLite;
- * only reviewer/central model answers and the finite fixture migration tool are controlled. */
+/** No model calls. Production factory, tool loop, HTTP dispatch, runtime and SQLite; the
+ * central model's answers, a hosted Chorus and the finite fixture migration tool are controlled. */
 export async function m0Scenario(options: ScenarioOptions = {}) {
   // The test temp dir, not the checkout: a scenario's projects compose their instruction ladder from
   // every directory above them, and a checkout may sit under other CLAUDE.md files.
@@ -117,7 +108,7 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
     for (const id of ['P', 'Q']) {
       const path = join(dir, id);
       await mkdir(path, { recursive: true });
-      config.projects[id] = { id, path };
+      config.projects[id] = { id, path, chorus: { enabled: true } };
       projects.register({ id, path, label: id, tags: [], runtime: 'claude-code' });
     }
     config.agents = {
@@ -236,52 +227,33 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
           defaultModel: 'controlled',
         })
       : controlled;
-    const llm: LLMProvider = {
-      id: 'controlled-domain',
-      async complete(messages, opts = {}) {
-        const id = opts.threadId ?? '';
-        const domain = domains.find((d) => id.endsWith(`:domain:${d}`));
-        // The guard shares the Warden's advice session; its phase shows in the protocol it carries.
-        const phase = id.includes(':review:')
-          ? 'post'
-          : messages.some((m) => m.content.includes('## Response protocol (guard phase'))
-            ? 'guard'
-            : 'pre';
-        const call = copyCall(phase, messages, opts, domain);
-        let content: string;
-        if (!domain) throw Error('Unowned Warden request');
-        else if (phase === 'guard') content = noComment;
-        else if (phase === 'pre')
-          content = JSON.stringify({
-            layers: [domain],
-            snippets: [`${domain} guidance: ${domainKnowledge(domain)}`],
-            confidence: 1,
-          });
-        else if (options.review) content = await options.review(call);
-        else
-          content = messages.some((m) => m.content.includes('MIGRATION_APPLIED'))
-            ? learned(call.thread, domain)
-            : noComment;
-        call.response = content;
-        return { model: 'controlled', content };
-      },
-    };
+    // The hosted Chorus: each Warden points at its own guidance and asks for its layer on a message;
+    // the guard is all clear.
+    const chorus = fakeChorus([...domains]);
+    for (const d of domains) {
+      chorus.speakOn['chorus.advise'] = {
+        ...chorus.speakOn['chorus.advise'],
+        [d]: [`${d} guidance: ${domainKnowledge(d)}`],
+      };
+      chorus.layers[d] = [d];
+    }
+    const call = chorus.remote.call.bind(chorus.remote);
+    chorus.remote.call = (async (operation, input) => {
+      calls.push({
+        phase: operation === 'chorus.guard' ? 'guard' : 'pre',
+        thread: 'chorus',
+        messages: [{ role: 'user', content: JSON.stringify({ operation, input }) }],
+        options: {},
+      });
+      return call(operation, input);
+    }) as typeof chorus.remote.call;
     const events = new EventStream();
     const manager = new ThreadRuntimeManager({
       config,
-      llm,
       eventStream: events,
       log() {},
       warn() {},
-      learning: { timeoutMs: 10, hardTimeoutMs: 1000, ...options.learning },
-      codeWardens: domains.map((d) => ({
-        domain: d,
-        layerId: d,
-        // The migration tool is the turn's one guardable call: one guard over the turn, per Warden.
-        guardTriggers: ['migration_evaluate'],
-        advisePrompt: `${instructions(d)} Advise with JSON layers/snippets/confidence.`,
-        reviewPrompt: `${instructions(d)} You are the ${d} reviewer. Review actual completion evidence and replace only your thread interpretation with JSON knowledge/facts/reason.`,
-      })),
+      chorusRemote: () => chorus.remote,
     });
     const detach = manager.addSignalSink((signal, owner) => {
       signals.push({ thread: owner.threadId ?? 'missing', signal: structuredClone(signal) });
@@ -333,18 +305,7 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
     for (const close of closers.reverse()) close();
     throw error;
   }
-  const inspect = () => ({
-    calls,
-    signals,
-    turns,
-    checkpoints,
-    knowledge: Object.fromEntries(
-      ['a', 'b', 'outside'].map((id) => [id, active.localStore!.knowledge(id) ?? null]),
-    ),
-    learning: Object.fromEntries(
-      ['a', 'b', 'outside'].map((id) => [id, active.localStore!.learningHistory(id)]),
-    ),
-  });
+  const inspect = () => ({ calls, signals, turns, checkpoints });
   return {
     dir,
     calls,
@@ -377,22 +338,6 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
       turns.push(record);
       return record;
     },
-    async settled(thread = 'a') {
-      await bounded(active.manager.get(thread)!.learningSettled(), `learning ${thread}`);
-    },
-    async committed(thread: string, domain: Domain) {
-      await until(
-        () =>
-          signals.some(
-            (s) =>
-              s.thread === thread &&
-              s.signal.kind === 'warden_learning' &&
-              (s.signal.content as any).domain === domain &&
-              (s.signal.content as any).decision === 'learned',
-          ),
-        `owned commit ${thread}/${domain}`,
-      );
-    },
     async checkpoint(label: string) {
       checkpoints.push({ label, at: Date.now() });
       await Bun.write(join(dir, 'evidence.json'), JSON.stringify(inspect(), null, 2));
@@ -405,9 +350,6 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
     },
     async close() {
       for (const release of releases) release();
-      await Promise.allSettled(
-        ['a', 'b', 'outside'].map((id) => active.manager.get(id)?.learningSettled()),
-      );
       await this.checkpoint('final before cleanup');
       for (const close of closers.reverse()) close();
       await Bun.write(

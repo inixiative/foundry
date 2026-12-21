@@ -20,15 +20,9 @@ import {
   type VersionLog,
   validateMemorySelection,
 } from '@inixiative/foundry-core';
-import { configuredWardens } from '../agents/configured-wardens';
-import { type LearningSettings, validateLearningSettings } from '../agents/learning-config';
 import { THREAD_STATE_LAYER_ID } from '../agents/librarian';
-import { isRoleLayerId } from '../agents/role-layers';
-import { isThreadKnowledgeLayerId } from '../agents/warden';
-import { WARDEN_BRIEF_NODE } from '../agents/warden-brief';
 import type { GuardMode } from '../agents/warden-triggers';
 import { AuditLog, type SourceVersion, settingsRow } from '../audit/audit-log';
-import { type StageConfig, validateStages } from '../classify';
 import {
   type ConversationSettingsInput,
   type FoundryConversationSettings,
@@ -53,7 +47,7 @@ import {
   resolveInstructionLadder,
   validateCompositionSettings,
 } from '../prompts/instruction-settings';
-import { isIdName, roleIdIn, roleNameIn, roleNamespace } from '../prompts/role-namespace';
+import { roleIdIn, roleNamespace } from '../prompts/role-namespace';
 import {
   type KingdomAccessSource,
   validateKingdomAccess,
@@ -185,84 +179,6 @@ const validMachineIcon = (icon: unknown): icon is { glyph: MachineGlyph; color: 
   (icon as { color: number }).color >= 0 &&
   (icon as { color: number }).color <= 11;
 
-/** A dev-mode host: its base URL and the keychain entry name holding its bearer token. */
-export interface DevRemoteSettings {
-  /** The host's base URL (http or https), e.g. `http://localhost:4900`. */
-  url: string;
-  /** The keychain entry (or environment variable) holding its bearer token, default `CHORUS_DEV_TOKEN`; Chorus's starts `CHORUS_`. Never the token. */
-  tokenKey?: string;
-}
-
-/** The keychain entry a dev-mode host's token is read from when `tokenKey` is not set. */
-export const DEV_TOKEN_KEY_DEFAULT = 'CHORUS_DEV_TOKEN';
-
-/** The prefix dev mode's Chorus token key must carry: the token it names is sent, so never another credential. */
-const DEV_TOKEN_KEY_PREFIX = 'CHORUS_';
-
-/**
- * Whether dev mode is on for a project (its own `__devMode`, else this machine's), or for this
- * machine without one. Not `booleanProjectSetting`: a repository's file never sets dev mode.
- */
-export function devModeOn(config: FoundryConfig, projectId?: string): boolean {
-  const own = projectId === undefined ? undefined : config.projects?.[projectId]?.__devMode;
-  return (own ?? config.__devMode) === true;
-}
-
-/** Whether dev mode is on anywhere: this machine's, or any project's own. */
-export function devModeAnywhere(config: FoundryConfig): boolean {
-  return (
-    config.__devMode === true ||
-    Object.values(config.projects ?? {}).some((project) => project.__devMode === true)
-  );
-}
-
-/** A dev-mode host as set, on or off: its URL without a trailing slash, its token key resolved. */
-export function devHostSetting(
-  config: FoundryConfig,
-  key: '__chorus' | '__oracle',
-): Required<DevRemoteSettings> | undefined {
-  const remote = config[key];
-  if (!remote) return undefined;
-  return {
-    url: remote.url.replace(/\/+$/, ''),
-    tokenKey: remote.tokenKey ?? DEV_TOKEN_KEY_DEFAULT,
-  };
-}
-
-/** Dev mode's Chorus host while dev mode is on (for the project, when one is named). */
-export function devHost(
-  config: FoundryConfig,
-  projectId?: string,
-): Required<DevRemoteSettings> | undefined {
-  return devModeOn(config, projectId) ? devHostSetting(config, '__chorus') : undefined;
-}
-
-function validateDevRemote(key: '__chorus' | '__oracle', remote: unknown): void {
-  if (remote === undefined) return;
-  if (typeof remote !== 'object' || remote === null || Array.isArray(remote))
-    throw Error(`${key} must be { url, tokenKey? }`);
-  const { url, tokenKey, ...rest } = remote as Record<string, unknown>;
-  const extra = Object.keys(rest)[0];
-  if (extra !== undefined) throw Error(`${key}.${extra} is not a setting (url, tokenKey)`);
-  let parsed: URL | undefined;
-  try {
-    parsed = typeof url === 'string' ? new URL(url) : undefined;
-  } catch {
-    parsed = undefined;
-  }
-  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:'))
-    throw Error(`${key}.url must be an http or https URL`);
-  if (tokenKey === undefined) return;
-  if (
-    typeof tokenKey !== 'string' ||
-    !isKeychainName(tokenKey) ||
-    (key === '__chorus' && !tokenKey.startsWith(DEV_TOKEN_KEY_PREFIX))
-  )
-    throw Error(
-      `${key}.tokenKey must name a keychain entry${key === '__chorus' ? ` starting ${DEV_TOKEN_KEY_PREFIX}` : ''} (letters, digits, dot, dash or underscore, at most 100), never the token`,
-    );
-}
-
 export interface FoundryConfig {
   /** Opt in to API-key providers (paid tokens). Absent or false: subscription-only, and no API provider is constructed. */
   apiTokens?: boolean;
@@ -292,27 +208,12 @@ export interface FoundryConfig {
   subscriptionPools?: LoginPoolsSettings;
   /** Kingdom subscription pools this Foundry draws main-thread logins from: one per owner's Signet (URL, credential file, pool selection). */
   kingdomInference?: KingdomInferenceSource[];
-  /**
-   * Dev mode (R-2026-11-25-05): the `__` settings below take effect only while it is on. Anyone may
-   * turn it on. Machine only: never in a repository.
-   */
-  __devMode?: boolean;
-  /**
-   * Dev mode's local Chorus host: while dev mode is on, every chorus-on project's Warden calls go to
-   * it directly, no Kingdom. `tokenKey` names the keychain entry holding its bearer token (default
-   * `CHORUS_DEV_TOKEN`); the token itself never goes in settings.
-   */
-  __chorus?: DevRemoteSettings;
-  /** Dev mode's local Oracle host: only its health is checked, from the Dev settings section. */
-  __oracle?: DevRemoteSettings;
   /** Project-scoped integration grants. Independent of inference resource selection. Restart to apply. */
   kingdomAccess?: KingdomAccessSource[];
   /** Which Kingdom owner's pool (and spread or selection) a given thread draws its login from, by thread id. */
   kingdomInferenceAssignments?: Record<string, KingdomInferenceAssignment>;
   /** Explicit thread-to-source UUID assignments, applied on Foundry startup. */
   nativeAuthenticationSelections?: Record<string, string>;
-  /** Background domain review phase; does not override decision or executor profiles. */
-  learning?: LearningSettings;
   /** The feedback lifecycle: capture, tuning prompts and the role-file changes they apply (docs/FEEDBACK-LOOP.md). */
   feedback?: FeedbackSettings;
   /** `$$word` secrets lifted into the thread's scratch pad, and paths no agent reads (FEAT-005). On by default. */
@@ -320,8 +221,8 @@ export interface FoundryConfig {
   /** The local journal (docs/THREAD-TREE.md spec A). */
   journal?: JournalSettings;
   /**
-   * How often the Wardens' guard fires: `per-turn` (default), once over a turn's whole tool activity
-   * when the turn's tool activity ends; or `per-call`, on each tool call (Aron, 2026-10-15).
+   * How often the chorus's guard is asked: `per-turn` (default), once over a turn's whole tool
+   * activity when the turn's tool activity ends; or `per-call`, on each tool call (Aron, 2026-10-15).
    */
   guard?: GuardMode;
   /**
@@ -485,12 +386,6 @@ export interface ProjectSettingsConfig {
   layers?: Record<string, LayerSettingsOverride>;
   /** Project-specific sources (merged over global sources). */
   sources?: Record<string, DataSourceConfig>;
-  /**
-   * Dev mode for this project alone, over this machine's `__devMode` (R-2026-11-25-05): `true` sends
-   * this project's Warden calls to this machine's `__chorus` host while the rest stay local, `false`
-   * keeps them local while dev mode is on elsewhere. Machine only: never in a repository.
-   */
-  __devMode?: boolean;
   /** Whether this project is enabled. Default: true. */
   enabled?: boolean;
   /**
@@ -499,13 +394,10 @@ export interface ProjectSettingsConfig {
    */
   status?: 'archived';
   /**
-   * This project's Wardens: each knows one topic of the project and reminds its threads what
-   * already exists and where it's written down. Merged over the `chorus` of the repository's Chorus
-   * working copy (`~/.chorus/projects/<owner>/<repo>/project.json`, kept by the Chorus host
-   * from the region store), these settings winning. Wardens run only when `enabled`
-   * is true; absent, the project has no Wardens and topics present are reported as off. In
-   * a resolved project view this is normalized (`enabled` effective, `layers` absolute); see
-   * docs/usage-and-context.md, "Chorus".
+   * This project's Wardens: each knows one topic of the project and reminds its threads what already
+   * exists and where it's written down. They run on the project's hosted Chorus, reached through
+   * Kingdom, and only while `enabled` is true; see docs/usage-and-context.md, "Chorus". This
+   * machine's settings only: a checkout never configures a Warden.
    */
   chorus?: ChorusSettings;
   /**
@@ -525,22 +417,11 @@ export interface ProjectSettingsConfig {
   kingdomProject?: ProjectKingdomLink;
 }
 
-/** One layer of a project's chorus: a regions directory (`<dir>/<region id>/{region.json,knowledge.md}`). */
-export interface ChorusLayerSettings {
-  /** Absolute, or relative to the Chorus working copy. */
-  regions: string;
-  /** Names the layer in the view, the startup log and the journal; default `layer-<n>`. */
-  label?: string;
-}
-
 /**
- * A project's chorus, the set of region Wardens its threads run (Aron, 2026-10-15: "each project needs
- * its own chorus"). Region Wardens are the only chorus: the hand-named settings roster was retired on
- * 2026-10-17 (Aron: "We're just doing the region wardens"). Opt-in (Aron, 2026-10-16): `enabled: true`
- * builds it from layers of regions, in order: a region id present in a later layer replaces the earlier
- * one whole; unique ids union. One layer is `regions` (default `regions`, in the Chorus working copy); several are
- * `layers`, e.g. a template base then this project's delta. Not enabled, or enabled with no regions
- * found, the project has no chorus and the view says why; `regions`/`layers` may stay written, unread.
+ * A project's chorus: whether its threads ask the project's hosted Chorus (Aron, 2026-10-15: "each
+ * project needs its own chorus"), and how they take what it says. Opt-in (Aron, 2026-10-16). The
+ * Wardens themselves, their regions and their stages are the hosted Chorus's, never settings
+ * (R-2026-12-21-06).
  */
 export interface ChorusSettings {
   /** How to deliver automatic check-ins. Steer the running turn (default), wait at the next supported tool call, or queue for the next turn. */
@@ -552,58 +433,24 @@ export interface ChorusSettings {
   };
   /** A short project vocabulary (terms and one-line meanings) for the executor. */
   vocabulary?: string;
-  /** Run this project's Wardens. Off by default. */
+  /** Ask this project's hosted Chorus. Off by default. */
   enabled?: boolean;
-  /** The one topics folder the Wardens read (absolute or relative to the Chorus working copy; default `regions`). */
-  regions?: string;
-  /** Several topics folders in order, a later layer's topic replacing an earlier one (e.g. template base, then this project). */
-  layers?: ChorusLayerSettings[];
-  /** The `consumed` trigger: Wardens are asked when a thread takes in a work item. Off by default. */
+  /** The `consumed` trigger: the chorus is asked when a thread takes in a work item. Off by default. */
   consumed?: ConsumedSettings;
   /**
    * The reception charter (`CHORUS_RECEPTION`): how the main thread reads a Warden's
    * reminder, held once as a standing layer. On with the Wardens (themselves opt-in); `false` leaves it out, e.g. for a baseline.
    */
   reception?: boolean;
-  /**
-   * How the Wardens classify (classify/): their stages, at most three. Omitted, the
-   * two-layer chain: Haiku 5.5 low answers with its why inline and escalates each yes, without the why,
-   * to Sonnet 5.5 low on the same knowledge.md (Oracle finding 2026-11-01-l2-nowhy); with API-token
-   * decisions, one stage. The machine's list replaces the repository's whole.
-   */
-  wardens?: WardenSettings;
-  /** How Herald topics would classify: the socket only. Heralds are not built; their topics do not run. */
-  heralds?: ChorusRoleSettings;
+  /** Heralds: the socket only. Heralds are not built (AGENT-001); nothing reads this. */
+  heralds?: Record<string, unknown>;
 }
-
-/** One role's classification settings in a chorus. */
-export interface ChorusRoleSettings {
-  /**
-   * Its stages, each `{ model?, effort?, doc?, outcomes?, reason?, task?, pointer?, escalate?,
-   * carryWhy?, deadline? }`.
-   */
-  stages?: StageSettings[];
-}
-
-/** How the Wardens classify, and what each answered call is asked after its decision. */
-export interface WardenSettings extends ChorusRoleSettings {
-  /**
-   * After a region Warden's decision is journalled, ask its last answering stage "why did you answer
-   * that?" with the stage's own exchange resent inline (classify `FOLLOWUP_QUESTION`), unless that
-   * stage's own follow-up gave it: its own call at the lowest priority, never on a held spare, journalled and archived beside the
-   * one it explains, never delaying it. On unless `false` (Aron, 2026-11-18: it stays on for now).
-   */
-  debugReason?: boolean;
-}
-
-/** A stage as written in settings: any field omitted takes the default stage's (classify `DEFAULT_STAGE`). */
-export type StageSettings = { [K in keyof StageConfig]?: StageConfig[K] };
 
 /**
  * The `consumed` trigger (Aron, 2026-10-17): when a thread takes in a work item (reads a ticket or spec
  * file, fetches a Linear issue or a Notion page), every Warden is asked what of its domain the work
  * touches, so an over-specified ticket meets the existing systems before the build. Off unless
- * `enabled`; each key the machine's settings give wins over the repository's.
+ * `enabled`.
  */
 export interface ConsumedSettings {
   /** Ask the Wardens when a thread takes in a work item (a ticket, spec or issue it read). Off by default. */
@@ -667,19 +514,17 @@ export interface BrowserConfigOverride
 }
 
 /**
- * Agent kinds. Executors are thread agents. A Warden (`warden`) is never written in settings: each is generated from a project's regions
- * (`agents/region-roster.ts`), so it appears only in a project view. The Librarian is programmatic and the Herald is not
- * wired, so neither takes settings.
+ * Agent kinds. Executors are thread agents, the only kind settings declare. A Warden runs on its
+ * project's hosted Chorus, the Librarian is programmatic and the Herald is not wired, so none takes
+ * settings.
  */
-export const AGENT_KINDS = ['executor', 'warden'] as const;
+export const AGENT_KINDS = ['executor'] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
-/** The kinds settings may declare: a Warden is generated, never written. */
-const SETTINGS_AGENT_KINDS: readonly AgentKind[] = ['executor'];
 
 export interface AgentSettingsConfig {
   /** The agent's id: its key in `agents`, and how projects extend or override it. */
   id: string;
-  /** What the agent does in a turn: `executor`, or `warden` for a generated Warden. */
+  /** What the agent does in a turn: `executor`. */
   kind: AgentKind;
   /** Domain this agent operates in (e.g., "docs", "security", "cross-thread"). */
   domain?: string;
@@ -697,13 +542,6 @@ export interface AgentSettingsConfig {
   model?: string;
   /** Temperature, set per agent. Decisions want 0, creative agents want higher. */
   temperature?: number;
-  /**
-   * Warden: source ids its domain knowledge composes from, before the composition view's files
-   * (docs/usage-and-context.md, "Composition view"). A project extension appends its own.
-   */
-  domainKnowledge?: string[];
-  /** Tool names that trigger this configured Warden's post-action guard. [] disables guards. */
-  guardTriggers?: string[];
   /** Whether this agent can use tools (true) or is text-only (false). Default: true. */
   tools?: boolean;
   /** Extended thinking / reasoning effort. "none" | "low" | "medium" | "high" | number (budget tokens). */
@@ -726,25 +564,19 @@ export interface AgentSettingsConfig {
   invocation?: 'always' | 'on-demand';
 }
 
-/** Instructions and domain knowledge are the two composable chunks of a project Warden. */
-export type AgentChunk = 'instructions' | 'domainKnowledge';
+/** Instructions are the composable chunk of a project agent. */
+export type AgentChunk = 'instructions';
 
 /**
- * A project agent composed with a global one. Instructions (`prompt`) and domain knowledge
- * (`domainKnowledge`, its sources) are appended to the parent's under
- * a heading per chunk; a chunk named in `override` replaces the parent's instead. Identity
+ * A project agent composed with a global one. Its instructions (`prompt`) are appended to the
+ * parent's under a heading; `override: ["instructions"]` replaces the parent's instead. Identity
  * (kind, role, domain) is the parent's; other fields override, lists patch.
  */
 export interface AgentExtension
-  extends Omit<
-    Partial<AgentSettingsConfig>,
-    'id' | 'kind' | 'domain' | 'guardTriggers' | 'browser'
-  > {
+  extends Omit<Partial<AgentSettingsConfig>, 'id' | 'kind' | 'domain' | 'browser'> {
   /** Global agent id. */
   extends: string;
-  domainKnowledge?: string[];
   override?: AgentChunk[];
-  guardTriggers?: ListPatch<string>;
   browser?: BrowserConfigOverride | null;
 }
 
@@ -1025,18 +857,10 @@ export const foundryConfigDir = (environment: Record<string, string | undefined>
 /** A layer's content segment must be absent or exactly one of the two bounded values. Applied
  * to global definitions and every project override before any live or persisted publication. */
 function validateLayerDefinition(owner: string, id: string, layer: unknown): void {
-  if (isThreadKnowledgeLayerId(id))
-    throw new Error(
-      `invalid layer ${JSON.stringify(id)} in ${owner}: thread-knowledge layers are generated per thread, never configured`,
-    );
   // A configured layer with the Librarian's id was a second, unrelated "thread-state" on the stack.
   if (id === THREAD_STATE_LAYER_ID)
     throw new Error(
       `invalid layer ${JSON.stringify(id)} in ${owner}: "${THREAD_STATE_LAYER_ID}" is the Librarian's generated layer, never configured; remove it (and its source) from settings`,
-    );
-  if (isRoleLayerId(id))
-    throw new Error(
-      `invalid layer ${JSON.stringify(id)} in ${owner}: "role:" layers are a role's generated composition slots, never configured`,
     );
   const activation = (layer as { activation?: unknown } | null | undefined)?.activation;
   if (activation !== undefined && activation !== 'always' && activation !== 'on-demand')
@@ -1050,25 +874,13 @@ function validateLayerDefinition(owner: string, id: string, layer: unknown): voi
     );
 }
 
-/**
- * Every declared agent has a kind something runs. Settings declare executors only; a project view
- * also holds its generated region Wardens (`warden`).
- */
-function validateAgentKinds(
-  owner: string,
-  agents: Record<string, Partial<AgentSettingsConfig>>,
-  kinds: readonly AgentKind[] = SETTINGS_AGENT_KINDS,
-) {
+/** Every declared agent has a kind something runs: settings declare executors only. */
+function validateAgentKinds(owner: string, agents: Record<string, Partial<AgentSettingsConfig>>) {
   for (const [id, agent] of Object.entries(agents)) {
     if (agent.kind === undefined) continue;
-    if (!(kinds as readonly string[]).includes(agent.kind))
+    if (!(AGENT_KINDS as readonly string[]).includes(agent.kind))
       throw Error(
-        `${owner} agent ${JSON.stringify(id)}: kind ${JSON.stringify(agent.kind)} is not configurable (${kinds.join(', ')})`,
-      );
-    // Each phase supplies its response protocol; a second shape in the instructions contradicts it.
-    if (agent.kind === 'warden' && /respond with json/i.test(agent.prompt ?? ''))
-      throw Error(
-        `${owner} agent ${JSON.stringify(id)}: instructions must not state a response format; the phase supplies it`,
+        `${owner} agent ${JSON.stringify(id)}: kind ${JSON.stringify(agent.kind)} is not configurable (${AGENT_KINDS.join(', ')})`,
       );
   }
 }
@@ -1102,44 +914,21 @@ const CHORUS_KEYS = [
   'checkIn',
   'vocabulary',
   'enabled',
-  'regions',
-  'layers',
   'consumed',
   'reception',
-  'wardens',
   'heralds',
 ];
-const ROLE_KEYS = { wardens: ['stages', 'debugReason'], heralds: ['stages'] } as const;
 
 export function validateChorusSettings(where: string, chorus: unknown): void {
   if (chorus === undefined) return;
   if (!chorus || typeof chorus !== 'object' || Array.isArray(chorus))
-    throw Error(`${where} must be an object: { enabled?, regions? | layers? }`);
+    throw Error(`${where} must be an object: { enabled?, reception?, consumed?, … }`);
   const c = chorus as Record<string, unknown>;
-  // Charters are fixed per task and role, owned by Foundry (Aron, 2026-10-18: "keep it somewhat fixed
-  // for now"); a project never sets one.
-  for (const key of ['charter', 'charters', 'sections'])
-    if (key in c)
-      throw Error(
-        `${where}.${key} is not a chorus setting: charters are fixed per task and role, owned by Foundry; an eval run config may set their sections (feedback/classify-run.ts)`,
-      );
   for (const key of Object.keys(c))
     if (!CHORUS_KEYS.includes(key))
       throw Error(`${where}.${key} is not a chorus setting (${CHORUS_KEYS.join(', ')})`);
-  for (const role of ['wardens', 'heralds'] as const) {
-    const value = c[role];
-    if (value === undefined) continue;
-    const keys: readonly string[] = ROLE_KEYS[role];
-    if (!value || typeof value !== 'object' || Array.isArray(value))
-      throw Error(`${where}.${role} must be { ${keys.map((k) => `${k}?`).join(', ')} }`);
-    for (const key of Object.keys(value))
-      if (!keys.includes(key))
-        throw Error(`${where}.${role}.${key} is not a role setting (${keys.join(', ')})`);
-    const { stages, debugReason } = value as { stages?: unknown; debugReason?: unknown };
-    if (stages !== undefined) validateStages(`${where}.${role}.stages`, stages);
-    if (debugReason !== undefined && typeof debugReason !== 'boolean')
-      throw Error(`${where}.${role}.debugReason must be true or false`);
-  }
+  if (c.heralds !== undefined && (!c.heralds || typeof c.heralds !== 'object'))
+    throw Error(`${where}.heralds must be an object`);
   if (c.enabled !== undefined && typeof c.enabled !== 'boolean')
     throw Error(`${where}.enabled must be true or false`);
   if (c.reception !== undefined && typeof c.reception !== 'boolean')
@@ -1168,37 +957,6 @@ export function validateChorusSettings(where: string, chorus: unknown): void {
       throw Error(`${where}.checkIn.intervalMs must be a nonnegative timer interval`);
   }
   validateConsumedSettings(`${where}.consumed`, c.consumed);
-  if (c.regions !== undefined && (typeof c.regions !== 'string' || !c.regions))
-    throw Error(
-      `${where}.regions must be a path (absolute, or relative to the Chorus working copy)`,
-    );
-  if (c.layers !== undefined) {
-    if (c.regions !== undefined)
-      throw Error(`${where} names both regions and layers; regions is the one-layer form`);
-    if (!Array.isArray(c.layers) || !c.layers.length)
-      throw Error(`${where}.layers must be a non-empty list of { regions, label? }`);
-    const labels = new Set<string>();
-    c.layers.forEach((layer: unknown, index: number) => {
-      const at = `${where}.layers[${index}]`;
-      if (!layer || typeof layer !== 'object' || Array.isArray(layer))
-        throw Error(`${at} must be { regions, label? }`);
-      const l = layer as Record<string, unknown>;
-      for (const key of Object.keys(l))
-        if (key !== 'regions' && key !== 'label')
-          throw Error(`${at}.${key} is not a layer setting`);
-      if (typeof l.regions !== 'string' || !l.regions)
-        throw Error(
-          `${at}.regions must be a path (absolute, or relative to the Chorus working copy)`,
-        );
-      // A label names a directory in the Chorus working copy (`layers/<label>/regions`).
-      if (l.label !== undefined && !isIdName(l.label))
-        throw Error(`${at}.label must be an id name (letters, digits, - and _)`);
-      const label = typeof l.label === 'string' ? l.label : `layer-${index + 1}`;
-      if (labels.has(label))
-        throw Error(`${where}.layers: two layers are labelled ${JSON.stringify(label)}`);
-      labels.add(label);
-    });
-  }
 }
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1253,10 +1011,6 @@ function validateLoginPoolReferences(config: FoundryConfig): void {
 }
 
 export function validateConfig(config: FoundryConfig): void {
-  if (config.__devMode !== undefined && typeof config.__devMode !== 'boolean')
-    throw Error('__devMode must be true or false');
-  validateDevRemote('__chorus', config.__chorus);
-  validateDevRemote('__oracle', config.__oracle);
   validateVendorSettings(config.vendors);
   validateFoundryConversationSettings(config.conversations);
   validateSchedulerSettings('scheduler', config.scheduler, true);
@@ -1317,8 +1071,6 @@ export function validateConfig(config: FoundryConfig): void {
       throw Error(`Project ${project.id} status must be archived or absent`);
     if (project.label !== undefined && (typeof project.label !== 'string' || !project.label.trim()))
       throw Error(`Project ${project.id} label must be a non-empty string`);
-    if (project.__devMode !== undefined && typeof project.__devMode !== 'boolean')
-      throw Error(`Project ${project.id} __devMode must be true or false`);
     validateProjectCapacity(config, project);
   }
   for (const source of validateKingdomAccess(config.kingdomAccess ?? [])) {
@@ -1361,7 +1113,6 @@ export function validateConfig(config: FoundryConfig): void {
     if (config.defaults.nativeAuthenticationId && !subscriptionWorker(config.defaults.provider))
       throw Error('Native authentication requires a native runtime provider');
   }
-  validateLearningSettings(config.learning);
   validateJournalSettings(config.journal);
   validateUiSettings(config.ui);
   validateFeedbackSettings('feedback', config.feedback);
@@ -1412,13 +1163,8 @@ export function validateConfig(config: FoundryConfig): void {
       if (other) throw Error(`${where}: schedule id ${schedule.id} is already used in ${other}`);
       scheduleIds.set(schedule.id, where);
     }
-  // The project Warden brief's node is Foundry's, made per project when its chorus runs.
-  if (config.composition?.nodes?.[WARDEN_BRIEF_NODE])
-    throw Error(
-      `composition.nodes.${WARDEN_BRIEF_NODE} is the project Warden brief's own node; settings may not define it`,
-    );
   validateCompositionSettings(config.composition, resolveInstructionLadder(config.composition));
-  // A written agent's role is `agent:<id>` (`roleIdOfAgent`), so it can't share a thread role's.
+  // A written agent's role is `agent:<id>`, so it can't share a thread role's.
   for (const [owner, agents] of [
     ['agents', config.agents],
     ...Object.entries(config.projects ?? {}).map(
@@ -1435,7 +1181,6 @@ export function validateConfig(config: FoundryConfig): void {
       (project as { layers?: Record<string, unknown> } | null | undefined)?.layers ?? {},
     ))
       validateLayerDefinition(`project ${JSON.stringify(pid)} layers`, id, layer);
-  configuredWardens(config);
   for (const projectId of Object.keys(config.projects ?? {})) {
     checkProjectView(
       projectId,
@@ -1456,10 +1201,6 @@ function validateSourceDefinitions(
   sources: Record<string, DataSourceConfig> | undefined,
 ): void {
   for (const [id, src] of Object.entries(sources ?? {})) {
-    if (roleNameIn(roleNamespace.region, id) !== undefined)
-      throw new Error(
-        `invalid source ${JSON.stringify(id)} in ${owner}: the ${roleNamespace.region}: prefix names a region's own docs, which its regions generate; rename the source`,
-      );
     if (src?.slot !== undefined && !(COMPOSITION_SLOTS as readonly string[]).includes(src.slot))
       throw new Error(
         `invalid source ${JSON.stringify(id)} in ${owner}: slot must be one of ${COMPOSITION_SLOTS.join(', ')}`,
@@ -1489,7 +1230,6 @@ export const REPOSITORY_SETTING_KEYS = [
   'feedback',
   'agents',
   'layers',
-  'chorus',
   'conversations',
 ] as const;
 export type RepositorySettingKey = (typeof REPOSITORY_SETTING_KEYS)[number];
@@ -1502,12 +1242,12 @@ const PERSONAL_PROJECT_SETTINGS: Readonly<Record<string, string>> = {
   tags: 'How this project is registered on this machine',
   description: 'How this project is registered on this machine',
   enabled: 'Whether this machine runs this project',
-  __devMode:
-    'Dev mode sends this machine’s Warden calls to a local Chorus; a repository can’t turn it on',
   status: 'Whether this machine has archived this project',
   capacity: 'Which subscriptions you run this project on',
   kingdomCapacity: 'Your Kingdom subscription pool',
   kingdomProject: 'Your link to a Kingdom project',
+  chorus:
+    "Whether this machine asks the project's hosted Chorus; a checkout never configures a Warden",
   subscriptionPools:
     'How your own logins on this machine are balanced (their ids are this machine’s)',
   scheduler:
@@ -1556,14 +1296,11 @@ export function personalOnlySetting(path: string): string | undefined {
  * The repository's settings, checked by the same rules as this machine's project settings: one
  * error naming the first bad key. Machine and person settings are refused with why.
  */
-/**
- * A written agent's id is a bare name: its role is `agent:<id>`, and a namespaced id is a generated
- * agent's (a region Warden's `region:<id>`), so a written one may never take it.
- */
+/** A written agent's id is a bare name: its role is `agent:<id>`, so it never takes a namespace. */
 function refuseNamespacedAgentId(owner: string, id: string): void {
   if (id.includes(ROLE_NAMESPACE_SEPARATOR))
     throw Error(
-      `${owner}.${id}: an agent's id is a bare name (its role is ${roleIdIn(roleNamespace.agent, '<id>')}); a namespaced id such as ${roleNamespace.region}:… is a generated agent's; rename the agent`,
+      `${owner}.${id}: an agent's id is a bare name (its role is ${roleIdIn(roleNamespace.agent, '<id>')}); rename the agent`,
     );
 }
 
@@ -1619,7 +1356,6 @@ export function validateRepositoryProject(settings: Record<string, unknown>): vo
   )
     throw Error('gloss must be { enabled?: boolean, display?: "margin" | "hover" | "inline" }');
   validateFeedbackSettings('feedback', settings.feedback);
-  validateChorusSettings('chorus', settings.chorus);
   validateConversationSettings('conversations', settings.conversations);
   for (const key of ['agents', 'layers'] as const) {
     const records = settings[key];
@@ -1650,14 +1386,9 @@ const isRecordOfObjects = (value: unknown): boolean =>
     (entry) => !!entry && typeof entry === 'object' && !Array.isArray(entry),
   );
 
-/** What thread construction checks on a project's view: its agents' kinds and that they build. */
+/** What thread construction checks on a project's view: its agents' kinds. */
 export function checkProjectView(projectId: string, view: FoundryConfig): void {
-  validateAgentKinds(`project ${JSON.stringify(projectId)}`, view.agents, AGENT_KINDS);
-  try {
-    configuredWardens(view);
-  } catch (error) {
-    throw Error(`project ${JSON.stringify(projectId)}: ${(error as Error).message}`);
-  }
+  validateAgentKinds(`project ${JSON.stringify(projectId)}`, view.agents);
 }
 
 /** A mutation named a settings revision that is no longer current. */
@@ -1889,8 +1620,6 @@ export class ConfigStore {
         next.sources = { ...next.sources, ...patch } as FoundryConfig['sources'];
       } else if (section === 'projects') {
         next.projects = { ...next.projects, ...patch } as FoundryConfig['projects'];
-      } else if (section === 'learning') {
-        next.learning = { ...next.learning, ...patch } as LearningSettings;
       } else if (section === 'composition') {
         next.composition = { ...next.composition, ...patch } as CompositionSettings;
       } else if (section === 'subscriptionOnly') {
@@ -1907,17 +1636,6 @@ export class ConfigStore {
         // Explicit opt-in to API-key providers; absent or false is subscription-only.
         if (patch.enabled === true) next.apiTokens = true;
         else delete next.apiTokens;
-      } else if (section === 'dev') {
-        // Dev mode and its hosts; null removes a setting.
-        const devMode = patch.__devMode;
-        if (devMode !== undefined && devMode !== null && typeof devMode !== 'boolean')
-          throw Error('__devMode must be true, false or null');
-        if (devMode === true) next.__devMode = true;
-        else if (devMode === false || devMode === null) delete next.__devMode;
-        for (const key of ['__chorus', '__oracle'] as const) {
-          if (patch[key] === null) delete next[key];
-          else if (patch[key] !== undefined) next[key] = patch[key] as DevRemoteSettings;
-        }
       } else if (section === 'ui') {
         const merged = patchUiSettings(next.ui, patch);
         if (merged && Object.keys(merged).length > 0) next.ui = merged;
@@ -2037,8 +1755,7 @@ export class ConfigStore {
         const next = prompt(after);
         if (typeof next !== 'string' || !next.trim() || next === prompt(before)) continue;
         const row = rows.find((r) => r.subject === subject)!;
-        AuditLog.for(this._dir).observe(`prompt:${subject}`, next, {
-          record: true,
+        AuditLog.for(this._dir).recordText(`prompt:${subject}`, next, {
           actor: row.actor,
           cause: row.cause,
         });

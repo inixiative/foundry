@@ -20,13 +20,10 @@ import {
   type SourceResolver,
   ThreadFactory,
 } from '../src/agents/thread-factory';
-import {
-  auxiliarySessionId,
-  type ThreadRuntimeDeps,
-  ThreadRuntimeManager,
-} from '../src/agents/thread-runtime';
+import { type ThreadRuntimeDeps, ThreadRuntimeManager } from '../src/agents/thread-runtime';
 import type { SessionAdapter } from '../src/providers/session-adapter';
 import type { FoundryConfig } from '../src/viewer/config';
+import { fakeChorus } from './helpers/fake-chorus';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -117,21 +114,20 @@ async function setup(overrides?: Partial<ThreadRuntimeDeps>) {
   const template = new ContextStack(buildLayers(cfg, { sourceResolver: resolver }));
   await template.warmAll();
   const executorProvider = recordingProvider('done');
-  const flowLlm = recordingProvider(
-    JSON.stringify({ layers: ['docs'], domains: ['docs'], snippets: [], confidence: 0.9 }),
-  );
+  // A project thread's Wardens are its hosted Chorus's.
+  cfg.projects.P ??= { id: 'P', path: tmpdir() };
+  const chorus = fakeChorus(['docs']);
   const eventStream = new EventStream();
   const manager = new ThreadRuntimeManager({
     config: cfg,
-    llm: flowLlm,
     eventStream,
-    codeWardens: [{ domain: 'docs', layerId: 'docs', guardTriggers: ['Write'] }],
+    chorusRemote: () => chorus.remote,
     log: () => {},
     ...overrides,
   });
   const agents = buildAgents(cfg, template, { provider: executorProvider });
   const factory = new ThreadFactory({ stack: template, agents, runtime: manager });
-  return { cfg, template, factory, manager, eventStream, executorProvider, flowLlm };
+  return { cfg, template, factory, manager, eventStream, executorProvider, chorus };
 }
 
 function signal(kind: string, content: unknown, source = 'test'): Signal {
@@ -154,8 +150,6 @@ describe('ThreadRuntimeManager', () => {
     expect(rb).toBeDefined();
     expect(ra.librarian).not.toBe(rb.librarian);
     expect(ra.flowOrchestrator).not.toBe(rb.flowOrchestrator);
-    expect(ra.wardens.get('docs')).not.toBe(rb.wardens.get('docs'));
-    expect(a.stack.getLayer('docs')).toBe(ra.wardens.get('docs')!.cache);
 
     expect(a.stack.getLayer('thread-state')).toBe(ra.librarian.layer);
     expect(b.stack.getLayer('thread-state')).toBe(rb.librarian.layer);
@@ -242,19 +236,19 @@ describe('ThreadRuntimeManager', () => {
     ).toHaveLength(1);
   });
 
-  test("pre-message routing runs per thread against that thread's own state", async () => {
-    const { factory, flowLlm } = await setup();
-    const a = factory.create('a');
-    const b = factory.create('b');
+  test("the chorus is asked per thread, with that thread's own state", async () => {
+    const { factory, chorus } = await setup();
+    const a = factory.create('a', { projectId: 'P' });
+    const b = factory.create('b', { projectId: 'P' });
     await a.signals.emit(signal('correction', 'SENTINEL-A-CORRECTION'));
     await b.signals.emit(signal('correction', 'SENTINEL-B-CORRECTION'));
 
     await a.dispatch('executor-answer', 'route me');
 
-    expect(flowLlm.calls.length).toBeGreaterThan(0);
-    const routed = flowLlm.calls.map((m) => m.map((x) => x.content).join('\n')).join('\n');
-    expect(routed).toContain('SENTINEL-A-CORRECTION');
-    expect(routed).not.toContain('SENTINEL-B-CORRECTION');
+    const advised = chorus.sent.filter((call) => call.operation === 'chorus.advise');
+    expect(advised).toHaveLength(1);
+    expect(String(advised[0]!.input.threadState)).toContain('SENTINEL-A-CORRECTION');
+    expect(JSON.stringify(advised)).not.toContain('SENTINEL-B-CORRECTION');
   });
 
   test('dispose detaches subscriptions, middleware, lifecycle and the thread-state layer', async () => {
@@ -393,12 +387,9 @@ describe('ThreadRuntimeManager', () => {
 
     expect(bound.get('a')).toBe(a.signals);
     expect(bound.get('b')).toBe(b.signals);
-    expect(bound.get(auxiliarySessionId('a', 'domain:docs'))).toBeDefined();
-    expect(bound.get(auxiliarySessionId('a', 'domain:docs'))).not.toBe(a.signals);
 
     manager.dispose('a');
     expect(released).toContain('a');
-    expect(released).toContain(auxiliarySessionId('a', 'domain:docs'));
     expect(bound.has('a')).toBe(false);
     expect(bound.get('b')).toBe(b.signals);
   });
@@ -420,8 +411,8 @@ describe('ThreadRuntimeManager', () => {
     expect(codex.bound.has('a')).toBe(false);
   });
 
-  test('auxiliary compaction is observable but never clears the central injection ledger', async () => {
-    const { adapter, bound } = fakeAdapter();
+  test("a compaction of the thread's own session clears the injection ledger and invalidates the plan", async () => {
+    const { adapter } = fakeAdapter();
     const { factory, manager } = await setup({
       sessionAdapters: new Map([['claude-code', adapter]]),
     });
@@ -432,41 +423,11 @@ describe('ThreadRuntimeManager', () => {
       layers: [{ id: 'docs', hash: layerPart(a.stack.getLayer('docs')!).hash }],
     });
     expect(runtime.librarian.state.injectedLayers.map((r) => r.id)).toEqual(['docs']);
-
-    const auxBus = bound.get(auxiliarySessionId('a', 'domain:docs'))!;
-    await auxBus.emit(
-      signal(
-        'session_compacted',
-        { source: 'fake', threadId: auxiliarySessionId('a', 'domain:docs') },
-        'session-adapter:fake',
-      ),
-    );
-
-    expect(runtime.librarian.state.injectedLayers.map((r) => r.id)).toEqual(['docs']);
-    expect(runtime.flowOrchestrator.isInvalidated).toBe(false);
-    expect(a.signals.recent('auxiliary_session_compacted')).toHaveLength(1);
-
     await a.signals.emit(
       signal('session_compacted', { source: 'fake', threadId: 'a' }, 'session-adapter:fake'),
     );
     expect(runtime.librarian.state.injectedLayers).toEqual([]);
     expect(runtime.flowOrchestrator.isInvalidated).toBe(true);
-  });
-
-  test('flow LLM calls carry per-thread per-domain auxiliary identity and the thread cwd', async () => {
-    const { factory, flowLlm } = await setup();
-    const a = factory.create('a', { cwd: '/work/a' });
-    const b = factory.create('b', { cwd: '/work/b' });
-
-    await a.dispatch('executor-answer', 'route me');
-    await b.dispatch('executor-answer', 'route me too');
-
-    const ids = flowLlm.optsLog.map((o) => `${o.threadId}@${o.cwd}`);
-    expect(ids).toContain(`${auxiliarySessionId('a', 'domain:docs')}@/work/a`);
-    expect(ids).toContain(`${auxiliarySessionId('b', 'domain:docs')}@/work/b`);
-    expect(
-      flowLlm.optsLog.every((o) => o.threadId && o.threadId !== 'a' && o.threadId !== 'b'),
-    ).toBe(true);
   });
 
   test('a factory without a runtime manager still creates isolated but unwired threads', async () => {

@@ -6,8 +6,7 @@
 /**
  * Docs-layer scanner — detects a project's docs directory and emits a polished
  * config snippet (source + layer) ready to merge into settings.json. It wires no
- * Warden: the hand-named docs Warden went with the roster (2026-10-17); a
- * project's Wardens are its region Wardens (`agents/region-roster.ts`).
+ * Warden: a project's Wardens run on its hosted Chorus.
  *
  * This is the generalization of the template-docs probe (scripts/PROBE_FINDINGS.md):
  * the probe validated that for a 400KB markdown corpus, topology-B (path + H1 + H2)

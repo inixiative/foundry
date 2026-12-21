@@ -28,7 +28,7 @@ import {
   type Signal,
   type SignalBus,
 } from '@inixiative/foundry-core';
-import { parseWardenPointer } from '../classify/pointer';
+import { parseWardenPointer } from './warden-pointer';
 
 // A reworded explanation of the same target is already covered. Keep a whole sibling set
 // together. Unstructured remarks only match verbatim, including their source.
@@ -231,18 +231,6 @@ export class Librarian {
         }
         this._pushActivity(`Architecture: ${describeContent(content)}`);
         break;
-
-      case 'warden_learning': {
-        const data = content as
-          | { domain?: string; decision?: string; revision?: number; reason?: string }
-          | undefined;
-        const rev = data?.revision !== undefined ? ` rev ${data.revision}` : '';
-        const why = data?.reason ? ` (${String(data.reason).slice(0, 60)})` : '';
-        this._pushActivity(
-          `Learning (${data?.domain ?? '?'}): ${data?.decision ?? '?'}${rev}${why}`,
-        );
-        break;
-      }
 
       default:
         // Unknown signal kinds just get logged as activity

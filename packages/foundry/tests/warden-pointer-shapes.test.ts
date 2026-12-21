@@ -1,14 +1,13 @@
 import { expect, test } from 'bun:test';
-import { ContextLayer, type LLMProvider, SignalBus } from '@inixiative/foundry-core';
-import { oneCall, Warden } from '../src/agents/warden';
+import { ContextStack, SignalBus } from '@inixiative/foundry-core';
+import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
+import { Librarian } from '../src/agents/librarian';
 import {
-  adviceResponseProtocol,
   CHOOSE_ONE_CAVEAT,
-  GUARD_RESPONSE_PROTOCOL,
   MAX_POINTER_NAMES,
   parseWardenPointer,
-  validateGuardResponse,
-} from '../src/classify';
+} from '../src/agents/warden-pointer';
+import { fakeChorus } from './helpers/fake-chorus';
 
 // The classifier contract (Aron, 2026-10-17): a Warden judges only relevance and likelihood. Its
 // remarks are a ranked pointer, a choose-one sibling set, or a class, at most three names, each with
@@ -123,7 +122,7 @@ test('the class rung and non-pointers', () => {
   expect(parseWardenPointer([])).toEqual({ relevant: false });
 });
 
-test('no field of the parsed pointer, and no field the guard protocol offers, is a verdict', () => {
+test('no field of the parsed pointer is a verdict', () => {
   const fields = new Set<string>();
   for (const remarks of [
     [LOCK, QUEUE],
@@ -133,75 +132,38 @@ test('no field of the parsed pointer, and no field the guard protocol offers, is
   expect([...fields].sort()).toEqual(
     ['candidates', 'level', 'pointer', 'relevant', 'shape', 'where', 'why'].sort(),
   );
-  // The guard protocol: advisory only, no suggested fix, no "violation" framing.
-  expect(GUARD_RESPONSE_PROTOCOL).toContain('"severity": "advisory"');
-  expect(GUARD_RESPONSE_PROTOCOL).not.toContain('critical');
-  expect(GUARD_RESPONSE_PROTOCOL).not.toContain('suggestion');
-  expect(GUARD_RESPONSE_PROTOCOL).not.toContain('violation');
-  const critical = JSON.stringify({ findings: [{ severity: 'critical', description: LOCK }] });
-  const suggested = JSON.stringify({
-    findings: [{ severity: 'advisory', description: LOCK, suggestion: 'use createLock' }],
-  });
-  expect(validateGuardResponse(critical)).toEqual({
-    error: 'guard finding 0 requires "severity": "advisory"',
-  });
-  expect(validateGuardResponse(suggested)).toEqual({
-    error: 'guard finding 0 has 1 field(s) outside the protocol',
-  });
-  // Every advice trigger has the one bar: touches nothing, whatever it says to build.
-  for (const trigger of ['user-message', 'consumed', 'subagent-spawn'] as const) {
-    const protocol = adviceResponseProtocol(trigger);
-    expect(protocol).toContain(`trigger: ${trigger})`);
-    expect(protocol).toContain('whatever it says to build or not to use');
-    expect(protocol).not.toContain('would otherwise have to say themselves');
-    expect(protocol).not.toContain('already carries what your domain would add');
-  }
 });
 
-test('a Warden reads its pointer over all its remarks, in advice and in guard', async () => {
-  const answers = { advice: '', guard: '' };
-  const seen: string[] = [];
-  const llm: LLMProvider = {
-    id: 'w',
-    async complete(messages) {
-      const text = messages.map((m) => m.content).join('\n');
-      seen.push(text);
-      return { model: 'x', content: text.includes('guard phase') ? answers.guard : answers.advice };
-    },
-  };
-  const cache = new ContextLayer({ id: 'k' });
-  cache.set('KNOWLEDGE');
-  const warden = new Warden({
-    domain: 'concurrency-locks',
-    cache,
-    signals: new SignalBus(0),
-    llm,
-    guardTriggers: ['Write'],
-  });
-  answers.advice = JSON.stringify({ snippets: [LOCK, QUEUE], layers: [], confidence: 0.8 });
-  expect((await warden.advise("Add a new lock table; don't use createLock")).pointer).toMatchObject(
-    {
+test("a Warden's pointer is read over all its remarks, in the chorus's advice and in its guard", async () => {
+  const signals = new SignalBus(0);
+  const stack = new ContextStack([]);
+  const librarian = new Librarian({ stack, signals });
+  const chorus = fakeChorus(['concurrency-locks']);
+  const flow = new FlowOrchestrator({ stack, signals, librarian, chorus: () => chorus.remote });
+  try {
+    chorus.speak['concurrency-locks'] = [LOCK, QUEUE];
+    const plan = await flow.preMessage("Add a new lock table; don't use createLock");
+    expect(plan.contributions[0]!.pointer).toMatchObject({
       shape: 'ranked',
       pointer: 'createLock',
       candidates: [{ name: 'makeSerializedQueue' }],
-    },
-  );
-  answers.guard = JSON.stringify({
-    findings: [
-      { severity: 'advisory', description: `Choose one: ${CHOOSE_ONE_CAVEAT}` },
-      { severity: 'advisory', description: 'createLock (CONCURRENCY.md) — exclusion' },
-      { severity: 'advisory', description: 'makeSerializedQueue (QUEUES.md) — ordering' },
-    ],
-  });
-  const guarded = await warden.guard(oneCall({ tool: 'Write', input: { text: 'SET NX' } }));
-  expect(guarded.outcome.status).toBe('answered');
-  expect(guarded.findings[0]!.pointer).toMatchObject({ shape: 'choose-one', level: 'candidates' });
-  expect(guarded.findings[1]!.pointer).toBeUndefined();
-  expect(seen.at(-1)).toContain(GUARD_RESPONSE_PROTOCOL);
-  // A verdict-shaped guard answer is an invalid response, never a completed check.
-  answers.guard = JSON.stringify({ findings: [{ severity: 'critical', description: LOCK }] });
-  expect((await warden.guard(oneCall({ tool: 'Write', input: {} }))).outcome).toEqual({
-    status: 'failed',
-    cause: 'invalid-response',
-  });
+    });
+    chorus.guard['concurrency-locks'] = [
+      `Choose one: ${CHOOSE_ONE_CAVEAT}`,
+      'createLock (CONCURRENCY.md) — exclusion',
+    ];
+    const guarded = await flow.postAction({
+      turnId: 't1',
+      observations: [{ tool: 'Write', input: { text: 'SET NX' } }],
+    });
+    expect(guarded.outcomes[0]!.outcome.status).toBe('answered');
+    expect(guarded.findings[0]!.pointer).toMatchObject({
+      shape: 'choose-one',
+      level: 'candidates',
+    });
+    expect(guarded.findings[1]!.pointer).toBeUndefined();
+  } finally {
+    flow.dispose();
+    librarian.dispose();
+  }
 });

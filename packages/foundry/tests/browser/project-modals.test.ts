@@ -97,7 +97,7 @@ test('the setup wizard closes with X or Escape, and a failed save stays on an ed
   }
 }, 60_000);
 
-test('subscription setup cannot finish without a Claude login, and says why at the decision step', async () => {
+test('subscription setup cannot finish without a Claude login, and says why at the last step', async () => {
   const cleanup: ReleaseStep[] = [];
   try {
     const { origin, page, errors } = await open(cleanup);
@@ -108,7 +108,7 @@ test('subscription setup cannot finish without a Claude login, and says why at t
     await wizard.getByRole('button', { name: 'Next' }).click();
     await wizard.getByRole('button', { name: 'Next' }).click();
     await wizard
-      .locator('.wizard-error', { hasText: "Wardens' decisions run on your Claude login" })
+      .locator('.wizard-error', { hasText: 'Your main threads run on your Claude login' })
       .waitFor();
     expect(await wizard.getByText('The claude CLI is not on PATH').count()).toBe(1);
     expect(await wizard.getByRole('button', { name: 'Finish Setup' }).isDisabled()).toBe(true);

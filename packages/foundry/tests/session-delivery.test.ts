@@ -9,6 +9,7 @@ import type {
   SessionResult,
 } from '@inixiative/agent-session';
 import {
+  ContextLayer,
   type DeliveryRecord,
   type InjectionArtifact,
   newId,
@@ -25,9 +26,17 @@ import {
   domains,
   instructions,
   interpretation,
-  learned,
   m0Scenario,
 } from './helpers/m0-warden-loop';
+
+/** A layer each domain gains on thread `a` after its first turn: new standing context, sent once as a delta. */
+const addLayers = (thread: { stack: { addLayer(layer: ContextLayer): void } }) => {
+  for (const d of domains) {
+    const layer = new ContextLayer({ id: `added-${d}`, segment: 'domain-knowledge' });
+    layer.set(interpretation('a', d));
+    thread.stack.addLayer(layer);
+  }
+};
 
 /** A prewrite-capable native session that records every prompt it was sent. */
 class RecordingSession implements HarnessSession {
@@ -309,12 +318,9 @@ describe('SessionBackedProvider warm-cache delivery', () => {
 
 type Body = { meta: { injection: InjectionArtifact; delivery: DeliveryRecord } };
 
-test('a thread delivers standing context once, sends a post-hoc learning update as a delta, and redelivers after compaction', async () => {
+test('a thread delivers standing context once, sends a layer added later as a delta, and redelivers after compaction', async () => {
   const adapter = new RecordingAdapter();
-  const f = await m0Scenario({
-    session: () => adapter,
-    review: (call) => learned(call.thread, call.domain!),
-  });
+  const f = await m0Scenario({ session: () => adapter });
   try {
     const send = async (id: string) => {
       const turn = await f.send('a', id);
@@ -328,7 +334,7 @@ test('a thread delivers standing context once, sends a post-hoc learning update 
       );
 
     const first = await send('t1');
-    await f.settled();
+    addLayers(f.current.manager.get('a')!.thread);
     const created = adapter.created.find((c) => !c.threadId.includes(':aux:'))!;
     for (const d of domains) {
       expect(created.baseContext).toContain(instructions(d));
@@ -343,16 +349,14 @@ test('a thread delivers standing context once, sends a post-hoc learning update 
     );
     expect(first.injection.sessionDelivery).toEqual(first.delivery.session);
 
-    // The post-hoc review taught each Warden an interpretation: the next turn carries it once.
+    // Each domain gained a layer after the first turn: the next turn carries it once.
     const second = await send('t2');
-    await f.settled();
     expect(second.delivery.session!.session).toBe('held');
     for (const d of domains) {
       expect(session().sent[1]).toContain(interpretation('a', d));
       expect(session().sent[1]).not.toContain(instructions(d));
     }
     const third = await send('t3');
-    await f.settled();
     for (const d of domains) expect(session().sent[2]).not.toContain(interpretation('a', d));
     expect(third.delivery.session!.sent.length).toBeLessThan(second.delivery.session!.sent.length);
 
@@ -379,10 +383,7 @@ test('a thread delivers standing context once, sends a post-hoc learning update 
 
 test('a compaction while a turn runs leaves what that turn sent undelivered, so the next turn sends it again', async () => {
   const adapter = new RecordingAdapter();
-  const f = await m0Scenario({
-    session: () => adapter,
-    review: (call) => learned(call.thread, call.domain!),
-  });
+  const f = await m0Scenario({ session: () => adapter });
   try {
     const send = async (id: string) => {
       const turn = await f.send('a', id);
@@ -390,8 +391,8 @@ test('a compaction while a turn runs leaves what that turn sent undelivered, so 
       return (turn.body as Body).meta;
     };
     await send('c1');
-    await f.settled();
     const runtime = f.current.manager.get('a')!;
+    addLayers(runtime.thread);
     const session = adapter.sessions.find((s) => s.sent.length > 0)!;
     session.during = async () => {
       session.during = undefined;
@@ -404,7 +405,6 @@ test('a compaction while a turn runs leaves what that turn sent undelivered, so 
       });
     };
     const second = await send('c2');
-    await f.settled();
     for (const d of domains) expect(session.sent[1]).toContain(interpretation('a', d));
     expect(second.delivery.committed).toEqual([]);
     await send('c3');
@@ -564,10 +564,7 @@ describe('a relaunch in this process honors the ledger', () => {
 
 test('a thread keeps its thread state out of the system prompt and commits each part once', async () => {
   const adapter = new RecordingAdapter();
-  const f = await m0Scenario({
-    session: () => adapter,
-    review: (call) => learned(call.thread, call.domain!),
-  });
+  const f = await m0Scenario({ session: () => adapter });
   try {
     const turn = await f.send('a', 's1');
     if (turn.status !== 200) throw Error(JSON.stringify(turn.body).slice(0, 2000));

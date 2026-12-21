@@ -253,21 +253,7 @@ test('withRuntime shows runtime-only layers with their construction segment, nev
   }
 });
 
-test('settings reject a configured thread-knowledge layer, which would collide with generated ones at boot', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'g6-config-reserved-'));
-  try {
-    const store = new ConfigStore(dir);
-    await store.save(starterConfig('controlled', 'controlled'));
-    await expect(
-      store.patch('layers', { 'thread-knowledge:docs': layer('thread-knowledge', 'generated') }),
-    ).rejects.toThrow('thread-knowledge layers are generated per thread');
-    expect(Object.keys((await new ConfigStore(dir).load()).layers)).toEqual([]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("settings reject a layer with the Librarian's thread-state id or a role slot's id", async () => {
+test("settings reject a layer with the Librarian's thread-state id", async () => {
   const dir = await mkdtemp(join(tmpdir(), 'g6-config-thread-state-'));
   try {
     const store = new ConfigStore(dir);
@@ -276,9 +262,6 @@ test("settings reject a layer with the Librarian's thread-state id or a role slo
     await expect(
       store.patch('layers', { 'thread-state': layer(undefined, 'thread-state') }),
     ).rejects.toThrow("is the Librarian's generated layer");
-    await expect(
-      store.patch('layers', { 'role:x:instructions': layer(undefined, 'role:x:instructions') }),
-    ).rejects.toThrow('composition slots');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

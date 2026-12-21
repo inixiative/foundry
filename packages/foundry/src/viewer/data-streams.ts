@@ -20,7 +20,7 @@ import type { StreamFamily } from '../ws/types';
 import { threadToJSON } from './http-helpers';
 import { StreamBufferRegistry, type StreamBufferSnapshot, type TurnAppend } from './stream-buffer';
 import type { ViewerThreadDirectory } from './thread-directory';
-import { FLOW_TURNS, type FlowJournal, flowSnapshot, readLearning, readTurn } from './turn-flow';
+import { FLOW_TURNS, type FlowJournal, flowSnapshot, readTurn } from './turn-flow';
 
 /**
  * The viewer's data streams. Each panel opens exactly what it shows:
@@ -28,7 +28,7 @@ import { FLOW_TURNS, type FlowJournal, flowSnapshot, readLearning, readTurn } fr
  *   thread:<threadId>   snapshot { threadId, projectId, turns: StreamBufferSnapshot[] }
  *                       append   { kind: 'turn', turn } | { kind: 'delta', turnId, text }
  *                                | { kind: 'activity', turnId, row }
- *                                | { kind: 'event', event }  (journal/learning/dispatch changes to reconcile history)
+ *                                | { kind: 'event', event }  (journal/dispatch changes to reconcile history)
  *                                | { kind: 'done' | 'error', turnId, result }  to the sending client (tab) only: the
  *                                  full result carries provider input; everyone else sees the bounded turn
  *   threads             snapshot { projectId: null, threads }     append { thread } | { removed: threadId }
@@ -41,8 +41,8 @@ import { FLOW_TURNS, type FlowJournal, flowSnapshot, readLearning, readTurn } fr
  *   feedback            snapshot { projectId: null, items }        append { item }  (the lifecycle view; see feedback/service.ts)
  *   feedback:<projectId> snapshot { projectId, items }             append { item }
  *   schedules           snapshot { schedules }                     append { schedules }  (the whole list again on any change; scheduler/scheduler.ts)
- *   flow:<threadId>     snapshot { threadId, journal, turns, learning, knowledge, review, learningError, limits }  (bounded; see turn-flow.ts)
- *                       append   { kind: 'turn', turn } | { kind: 'learning', entries } | { kind: 'knowledge', knowledge, review, learningError }
+ *   flow:<threadId>     snapshot { threadId, journal, turns, limits }  (bounded; see turn-flow.ts)
+ *                       append   { kind: 'turn', turn }
  */
 export type ThreadAppend = TurnAppend | { kind: 'event'; event: StreamEvent };
 /** A turn's full terminal, to the client that sent it. `steered`: it went into the running turn `result.into` (CORE-001). */
@@ -71,13 +71,9 @@ export function eventThread(event: StreamEvent): string | undefined {
   return 'threadId' in event ? event.threadId : undefined;
 }
 
-/** Events that change a thread's durable history, learning or selected turn detail. */
+/** Events that change a thread's durable history or selected turn detail. */
 function reconcilable(event: StreamEvent): boolean {
-  return (
-    event.kind === 'journal' ||
-    (event.kind === 'signal' &&
-      (event.signal.kind === 'dispatch' || event.signal.kind === 'warden_learning'))
-  );
+  return event.kind === 'journal' || (event.kind === 'signal' && event.signal.kind === 'dispatch');
 }
 
 const suffix = (stream: string, prefix: string) =>
@@ -300,10 +296,8 @@ export function createViewerStreams(deps: {
     },
   };
 
-  // Graph panel: a thread's recent turns as recorded flows, its learning history and knowledge revisions.
-  // Journal notices name the turn that changed; each settle re-reads only those turns and sends what differs.
-  // Review status and committed revisions are re-read on every settle: some review changes (queue growth,
-  // admission) carry no journal notice of their own, only the thread's signals.
+  // Graph panel: a thread's recent turns as recorded flows. Journal notices name the turn that changed;
+  // each settle re-reads only those turns and sends what differs.
   const flow: StreamFamily = {
     matches: (stream) => suffix(stream, 'flow:') !== null,
     authorize: (stream) => !!directory.get(suffix(stream, 'flow:')!),
@@ -311,11 +305,8 @@ export function createViewerStreams(deps: {
       const threadId = suffix(stream, 'flow:')!;
       // What the holders have: turn text by id (the newest FLOW_TURNS, oldest first) with start times.
       const sentTurns = new Map<string, { text: string; startedAt: number | null }>();
-      let sentLearning = new Set<string>();
-      let sentKnowledge = '';
       const dirtyTurns = new Set<string>();
       const failures = new Map<string, number>();
-      let learningDirty = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
       const record = (turnId: string, text: string, startedAt: number | null) => {
         sentTurns.delete(turnId);
@@ -334,7 +325,6 @@ export function createViewerStreams(deps: {
         const store = journal.store;
         if (!store) {
           dirtyTurns.clear();
-          learningDirty = false;
           return;
         }
         const retry: string[] = [];
@@ -358,23 +348,6 @@ export function createViewerStreams(deps: {
         }
         dirtyTurns.clear();
         for (const turnId of retry) dirtyTurns.add(turnId);
-        const learning = readLearning(journal, threadId, learningDirty);
-        if (learningDirty && !learning.learningError) {
-          const entries = learning.learning.filter((entry) => !sentLearning.has(entry.signal.id));
-          sentLearning = new Set(learning.learning.map((entry) => entry.signal.id));
-          if (entries.length) append({ kind: 'learning', entries });
-        }
-        learningDirty = !!learning.learningError && learningDirty;
-        const knowledge = {
-          knowledge: learning.knowledge,
-          review: learning.review,
-          learningError: learning.learningError,
-        };
-        const text = JSON.stringify(knowledge);
-        if (text !== sentKnowledge) {
-          sentKnowledge = text;
-          append({ kind: 'knowledge', ...knowledge });
-        }
         if (dirtyTurns.size) timer = setTimeout(settle, FLOW_RETRY_MS);
       };
       const schedule = () => {
@@ -382,29 +355,18 @@ export function createViewerStreams(deps: {
       };
       const unsubscribe = eventStream.subscribe((event) => {
         if (eventThread(event) !== threadId) return;
-        if (event.kind === 'journal') {
-          if (event.scope === 'learning') learningDirty = true;
-          else if (event.turnId) dirtyTurns.add(event.turnId);
-          schedule();
-        } else if (event.kind === 'signal') {
-          if (event.signal.kind === 'warden_learning') learningDirty = true;
-          schedule();
-        }
+        if (event.kind !== 'journal' || !event.turnId) return;
+        dirtyTurns.add(event.turnId);
+        schedule();
       });
       return {
         // A later opener joins a running stream: current changes, noticed or not, go to the holders first,
         // so the new snapshot never records as sent a change they have not received.
         snapshot() {
-          if (sentTurns.size || sentKnowledge) settle();
+          if (sentTurns.size) settle();
           const snapshot = flowSnapshot(journal, threadId);
           for (const turn of snapshot.turns)
             record(turn.turnId, JSON.stringify(turn), turn.startedAt);
-          sentLearning = new Set(snapshot.learning.map((entry) => entry.signal.id));
-          sentKnowledge = JSON.stringify({
-            knowledge: snapshot.knowledge,
-            review: snapshot.review,
-            learningError: snapshot.learningError,
-          });
           return snapshot;
         },
         stop() {

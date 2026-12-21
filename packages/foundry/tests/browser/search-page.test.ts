@@ -15,7 +15,6 @@ import {
 import { ProjectRegistry } from '../../src/agents/project';
 import { ConfigStore, defaultAgents, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
-import { writeRegions } from '../helpers/regions';
 import { type ReleaseStep, releaseAll } from '../helpers/release-all';
 
 const { chromium } = createRequire(import.meta.url)(
@@ -32,10 +31,10 @@ const GRAPH = {
   thesaurus: { 'feature:checkout': { phrases: ['checkout'], doc: 'docs/CHECKOUT.md' } },
 };
 
-// Search is its own page: settings, docs, Atlas and Heralds come before threads; each group shows
+// Search is its own page: settings, Atlas and Heralds come before threads; each group shows
 // five until "Show all"; ↑↓ moves the preview and Enter opens; a setting opens in Settings
 // highlighted; Esc returns to the thread as it was.
-test('Search: its own page, settings and docs first, preview, open a setting, Esc back', async () => {
+test('Search: its own page, settings first, preview, open a setting, Esc back', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-search-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
@@ -47,12 +46,6 @@ test('Search: its own page, settings and docs first, preview, open a setting, Es
     const bin = join(repo, 'node_modules', '.bin', 'atlas');
     writeFileSync(bin, `#!/bin/sh\ncat "${join(repo, 'graph.json')}"\n`);
     chmodSync(bin, 0o755);
-    writeRegions(repo, [
-      {
-        id: 'checkout',
-        knowledge: '# Checkout\n\n## Retries\n\nCap checkout retries at three with withRetry.\n',
-      },
-    ]);
 
     const projects = new ProjectRegistry();
     const shop = projects.register({
@@ -115,17 +108,16 @@ test('Search: its own page, settings and docs first, preview, open a setting, Es
     for (const panel of ['.panel-projects', '.panel-right', 'textarea.chat-input'])
       expect(await page.locator(panel).count()).toBe(0);
 
-    // Settings, docs, Atlas and Heralds come first.
+    // Settings, Atlas and Heralds come first.
     await input.fill('checkout');
     const groups = search.locator('.search-group h4');
     await search
-      .getByRole('region', { name: 'Docs' })
-      .locator('.search-hit', { hasText: 'Retries' })
+      .getByRole('region', { name: 'Atlas' })
+      .locator('.search-hit', { hasText: 'feature:checkout' })
       .waitFor();
     const order = (await groups.allInnerTexts()).map((t: string) => t.split(' · ')[0]);
     expect(order).toEqual([
       'SETTINGS',
-      'DOCS',
       'ATLAS',
       'HERALDS',
       'THREADS',
@@ -135,23 +127,10 @@ test('Search: its own page, settings and docs first, preview, open a setting, Es
       'PEOPLE',
     ]);
     await search
-      .getByRole('region', { name: 'Atlas' })
-      .locator('.search-hit', { hasText: 'feature:checkout' })
-      .waitFor();
-    await search
       .getByRole('region', { name: 'Threads' })
       .locator('.search-hit', { hasText: 'Cap checkout retries' })
       .waitFor();
-    // The highlighted result previews beside the list: a doc section with its pointer.
-    const docHit = search
-      .getByRole('region', { name: 'Docs' })
-      .locator('.search-hit', { hasText: 'Retries' });
-    await docHit.hover();
     const preview = search.getByRole('complementary', { name: 'Preview' });
-    await preview
-      .locator('.sp-pointer', { hasText: '† regions/checkout/knowledge.md §Retries' })
-      .waitFor();
-    await preview.locator('pre', { hasText: 'withRetry' }).waitFor();
 
     // A group shows five until Show all.
     await input.fill('a');

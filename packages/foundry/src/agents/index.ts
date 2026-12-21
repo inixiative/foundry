@@ -102,10 +102,15 @@ export {
   type UsageEntry,
   type UsageSummary,
 } from '@inixiative/foundry-core';
+// The hosted chorus at each trigger point
+export type {
+  ChorusContribution,
+  GuardFinding,
+  UnansweredChorusCall,
+} from './chorus-moment';
 // Flow Orchestrator — wires the five FLOW.md roles together
 export {
   type ContributionProvenance,
-  type ContributionSegments,
   type DeliveryEvidence,
   FlowOrchestrator,
   type FlowOrchestratorConfig,
@@ -115,7 +120,6 @@ export {
   type InjectionPlan,
   type InvalidationEvent,
   type LayerRevision,
-  type OutstandingCall,
   type PlanInput,
   type WardenContribution,
 } from './flow-orchestrator';
@@ -136,13 +140,6 @@ export {
   type ProjectSummary,
 } from './project';
 // Composition view — each middleware role's composed slots
-export {
-  buildRoleLayer,
-  buildRoleLayers,
-  invalidateComposition,
-  type RoleLayers,
-  roleLayerId,
-} from './role-layers';
 // Thread Factory
 export {
   type BuildAgentsDeps,
@@ -159,35 +156,11 @@ export {
 // Thread Runtime — per-thread Librarian, Wardens, orchestrator, bridges
 export {
   auxiliarySessionId,
-  type CodeWardenConfig,
-  type CorrelatedToolObservation,
-  type LearningConfig,
-  type ScopedProviderIdentity,
   type SignalSink,
-  scopedProvider,
-  type ThreadKnowledgeBundle,
   type ThreadRuntime,
   type ThreadRuntimeDeps,
   ThreadRuntimeManager,
-  type ToolEvidenceState,
 } from './thread-runtime';
+export type { ToolObservation, TurnActivity } from './tool-activity';
 // Tool-use loop
 export { type ToolLoopOpts, toolUseLoop } from './tool-loop';
-// Warden — shared advise + guard pattern
-export {
-  type AdviseOpts,
-  type AdviseResult,
-  type GuardFinding,
-  type GuardResult,
-  type KnowledgeEvidence,
-  type KnowledgeOwner,
-  type LearningDecision,
-  type LearningRecord,
-  type ReviewInput,
-  type ReviewResult,
-  ThreadKnowledge,
-  type ThreadKnowledgeSnapshot,
-  type ToolObservation,
-  Warden,
-  type WardenConfig,
-} from './warden';

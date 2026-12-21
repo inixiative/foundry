@@ -243,17 +243,13 @@ test('every ACP turn runs the middleware: the context item reports each Warden',
   ).toEqual({
     stopReason: 'end_turn',
   });
-  // Both Wardens were asked before the executor ran.
-  const calls = scenario.calls.filter((call) => call.thread === sessionId);
+  // The project's Chorus was asked once, before the executor ran.
+  const { calls } = scenario;
+  expect(calls.map((call) => call.phase).slice(0, 2)).toEqual(['pre', 'central']);
+  expect(calls.filter((call) => call.phase === 'pre')).toHaveLength(1);
   expect(
     calls
-      .filter((call) => call.phase === 'pre')
-      .map((call) => call.domain)
-      .sort(),
-  ).toEqual(['architecture', 'testing']);
-  expect(
-    calls
-      .find((call) => call.phase === 'central')!
+      .find((call) => call.phase === 'central' && call.thread === sessionId)!
       .messages.map((m) => m.content)
       .join('\n'),
   ).toContain('guidance: DOMAIN_ARCH');
@@ -302,9 +298,8 @@ test('a session outside every project runs in the global scope', async () => {
   ).toEqual({
     stopReason: 'end_turn',
   });
-  expect(scenario.calls.some((call) => call.thread === sessionId && call.phase === 'pre')).toBe(
-    true,
-  );
+  // Its turn ran, and with no project there is no Chorus to ask.
+  expect(scenario.calls.map((call) => [call.phase, call.thread])).toEqual([['central', sessionId]]);
 });
 
 test('an unreachable daemon on a non-default launch path is reported, never started', async () => {

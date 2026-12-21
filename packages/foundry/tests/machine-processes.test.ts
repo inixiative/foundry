@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Hono } from 'hono';
 import { elapsedSeconds, parseProcessTable, processTree } from '../src/providers/process-table';
-import type { ProjectHostState } from '../src/providers/project-warden-hosts';
 import { machineProcesses } from '../src/viewer/machine-processes';
 import { registerMachineProcessRoutes } from '../src/viewer/routes/machine-processes';
 
@@ -18,9 +17,6 @@ const PS = `
   110   100    2048  0.0    00:05 /bin/zsh -c grep -rn mcp packages --token=sk-secret
   200     1    1024  0.0    00:01 /bin/zsh
 `;
-
-const host = (pid: number, lane?: string): ProjectHostState =>
-  ({ status: 'serving', expected: 3, held: 3, pid, ...(lane ? { lane } : {}) }) as ProjectHostState;
 
 describe('the process table', () => {
   test('reads ps elapsed time in every form', () => {
@@ -45,8 +41,6 @@ describe('the process table', () => {
 describe('the Status view process list', () => {
   const table = parseProcessTable(PS);
   const root = machineProcesses(table, 100, {
-    hosts: { foundry: host(101), 'foundry (sonnet-5-5 low)': host(102, 'sonnet-5-5 low') },
-    projectLabel: (id) => (id === 'foundry' ? 'Foundry' : undefined),
     threadOfSession: (id) => (id === 'sess-abc' ? 't1' : undefined),
     threadName: (id) => (id === 't1' ? 'Make Foundry fast' : undefined),
   });
@@ -54,10 +48,10 @@ describe('the Status view process list', () => {
 
   test('names each process for what it is', () => {
     expect(root?.role).toBe('daemon');
-    expect(byPid(101)).toMatchObject({ role: 'warden-host', label: 'Wardens · Foundry' });
+    expect(byPid(101)).toMatchObject({ role: 'session', label: 'Native session' });
     expect(byPid(102)).toMatchObject({
-      role: 'warden-host',
-      label: 'Wardens · Foundry (sonnet-5-5 low)',
+      role: 'session',
+      label: 'Native session',
       model: 'claude-sonnet-5-5',
     });
     expect(byPid(103)).toMatchObject({
@@ -65,7 +59,11 @@ describe('the Status view process list', () => {
       label: 'Make Foundry fast',
       threadId: 't1',
     });
-    expect(byPid(107)).toMatchObject({ role: 'one-shot', model: 'claude-haiku-5-5' });
+    expect(byPid(107)).toMatchObject({
+      role: 'one-shot',
+      label: 'One-shot',
+      model: 'claude-haiku-5-5',
+    });
     const thread = byPid(103);
     expect(thread?.children.map((child) => child.label).sort()).toEqual([
       'Foundry tools bridge',
@@ -96,7 +94,6 @@ describe('GET /api/machine/processes', () => {
   test('reads this process as the root and names threads from the session bindings', async () => {
     const app = new Hono();
     registerMachineProcessRoutes(app, {
-      projectLabel: () => undefined,
       sessionBindings: async () => [{ threadId: 't1:auth:x:y', externalSessionId: 'sess-abc' }],
       threadName: () => undefined,
     });

@@ -1,9 +1,5 @@
 import { expect, test } from 'bun:test';
-import {
-  guardOutcomes,
-  learningEntries,
-  participantRequest,
-} from '../src/viewer/ui/inspector-data.js';
+import { guardOutcomes, participantRequest } from '../src/viewer/ui/inspector-data.js';
 
 // Inspector projections for the historical phase record (Fable, CORE-006 LI). Recorded fields only;
 // absence is labelled; nothing is recomputed from current source, cache or protocol.
@@ -41,20 +37,12 @@ test('guards: per-observation status with per-Warden outcomes; pending and faile
                 domain: 'architecture',
                 outcome: { status: 'answered', result: 'findings' },
                 findings: 1,
-                threadKnowledgeRevision: 1,
-                request: { ...supplied, phase: 'guard' },
               },
               {
                 domain: 'testing',
                 outcome: { status: 'failed', cause: 'provider-error' },
                 findings: 0,
                 error: 'CONTROLLED_REFUSAL',
-                admission: {
-                  nativeOutcome: 'unknown',
-                  localOutcome: 'rejected',
-                  dispatch: 'attempted',
-                },
-                request: { status: 'not-sent', phase: 'guard', reason: 'cold-cache' },
               },
             ],
           },
@@ -64,12 +52,23 @@ test('guards: per-observation status with per-Warden outcomes; pending and faile
             status: 'failed',
             error: 'post-action threw',
           },
+          {
+            observation: { momentId: 's4', tool: 'Write' },
+            status: 'reported',
+            outcomes: [],
+            unanswered: [{ operation: 'chorus.guard', kind: 'timeout', reason: 'no answer' }],
+          },
         ],
       },
     },
   };
   const guards = guardOutcomes(trace)!;
-  expect(guards).toHaveLength(3);
+  expect(guards).toHaveLength(4);
+  // A call that brought nothing back is said once, on the moment.
+  expect(guards[3]).toMatchObject({
+    outcomes: [],
+    unanswered: [{ kind: 'timeout', reason: 'no answer' }],
+  });
   expect(guards[0]).toMatchObject({
     tool: 'Write',
     callId: 'c1',
@@ -84,25 +83,12 @@ test('guards: per-observation status with per-Warden outcomes; pending and faile
     outcome: { status: 'answered', result: 'findings' },
     findings: 1,
     error: null,
-    admission: null,
-    revision: 1,
-    reference: null,
-    requestRecord: null,
-    request: {
-      state: 'recorded',
-      phase: 'guard',
-      providerId: 'controlled-provider',
-      capturedAt: 7,
-      messages: supplied.messages,
-    },
   });
   expect(guards[0]!.outcomes[1]).toMatchObject({
     domain: 'testing',
     outcome: { status: 'failed', cause: 'provider-error' },
     findings: 0,
     error: 'CONTROLLED_REFUSAL',
-    admission: { nativeOutcome: 'unknown' },
-    request: { state: 'not-sent', reason: 'cold-cache' },
   });
   expect(guards[1]).toMatchObject({
     tool: 'Bash',
@@ -123,66 +109,20 @@ test('guards: per-observation status with per-Warden outcomes; pending and faile
   expect(guardOutcomes({ root: { annotations: { guards: [] } } })).toEqual([]);
 });
 
-test('learning entries carry the review request state and job id; malformed shapes are not read as evidence', () => {
-  const history = [
-    {
-      storedAt: 10,
-      signal: {
-        id: 'a',
-        content: {
-          domain: 'architecture',
-          decision: 'learned',
-          revision: 2,
-          job: { id: 'review-1', base: { revision: 1 } },
-          evidence: { messageId: 'turn-1' },
-          request: { ...supplied, phase: 'review', providerId: 'controlled-review' },
-        },
-      },
-    },
-    {
-      storedAt: 11,
-      signal: {
-        id: 'b',
-        content: {
-          domain: 'architecture',
-          decision: 'discarded',
-          reason: 'disposed',
-          request: { status: 'not-sent', phase: 'review', reason: 'review call not started' },
-        },
-      },
-    },
-    {
-      storedAt: 12,
-      signal: { id: 'c', content: { domain: 'architecture', decision: 'no-comment' } },
-    },
-    {
-      storedAt: 13,
-      signal: {
-        id: 'd',
-        content: {
-          domain: 'architecture',
-          decision: 'error',
-          request: { status: 'supplied', messages: 'not-an-array' },
-        },
-      },
-    },
-  ];
-  const entries = learningEntries(history);
-  expect(entries.map((e: any) => [e.decision, e.jobId, e.request.state])).toEqual([
-    ['learned', 'review-1', 'recorded'],
-    ['discarded', null, 'not-sent'],
-    ['no-comment', null, 'not-recorded'],
-    ['error', null, 'not-recorded'],
-  ]);
-  expect(entries[0]!.request.messages).toEqual(supplied.messages);
-  expect(entries[0]!.request.providerId).toBe('controlled-review');
-  expect(entries[1]!.request.reason).toBe('review call not started');
+test('a recorded request reads back whole; malformed messages are not read as evidence', () => {
+  expect(participantRequest(supplied)).toEqual({
+    state: 'recorded',
+    phase: 'guard',
+    providerId: 'controlled-provider',
+    capturedAt: 7,
+    messages: supplied.messages,
+  });
+  expect(participantRequest({ status: 'supplied', messages: 'not-an-array' })).toEqual({
+    state: 'not-recorded',
+  });
   expect(
     participantRequest({
-      status: 'supplied',
-      phase: 'review',
-      providerId: 'p',
-      capturedAt: 1,
+      ...supplied,
       messages: [{ role: 'user', content: 'x' }, { role: 'user' }],
     }).messages,
   ).toEqual([{ role: 'user', content: 'x' }]);

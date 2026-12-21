@@ -17,6 +17,7 @@ import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
 import { createFoundryMcp, createFoundryMcpServer } from '../src/mcp/server';
 import { MemoryToolAdapter } from '../src/tools/memory-adapter';
 import { starterConfig } from '../src/viewer/config';
+import { fakeChorus } from './helpers/fake-chorus';
 import { liveThreads } from './helpers/live-threads';
 
 // T1 focused SDK tests. Written RED first. Every case drives the actual SDK
@@ -584,27 +585,13 @@ function runtimeFixture() {
       enabled: true,
     },
   };
-  const layer = new ContextLayer({ id: 'conventions', prompt: 'Configured domain instructions' });
-  layer.set('CONFIGURED_DOMAIN_KNOWLEDGE');
-  const stack = new ContextStack([layer]);
+  const stack = new ContextStack([]);
+  const chorus = fakeChorus(['conventions']);
   const manager = new ThreadRuntimeManager({
     config,
     log() {},
     warn() {},
-    codeWardens: [
-      {
-        domain: 'conventions',
-        layerId: 'conventions',
-        guardTriggers: [],
-        reviewPrompt: 'REVIEW_INSTRUCTIONS_TEXT',
-      },
-    ],
-    llm: {
-      id: 'controlled',
-      async complete() {
-        return { model: 'controlled', content: '{}' };
-      },
-    },
+    chorusRemote: () => chorus.remote,
   });
   const factory = new ThreadFactory({
     stack,
@@ -619,43 +606,38 @@ function runtimeFixture() {
     }),
   });
   cleanups.push(() => manager.disposeAll());
-  return { manager, factory };
+  return { manager, factory, chorus };
 }
 
-test('a live runtime authority distinguishes instructions, configured domain knowledge and thread knowledge, and sees fresh commits without a new server', async () => {
-  const { manager, factory } = runtimeFixture();
+test("a live runtime authority reads a domain's conventions from the project's hosted Chorus, under the live generation", async () => {
+  const { manager, factory, chorus } = runtimeFixture();
   const thread = factory.create('live', { projectId: 'project-A' });
   const runtime = manager.get('live')!;
   const { server, authority } = createFoundryMcp({ thread, runtime: manager });
   expect(authority.generation).toBe(runtime.generation);
   const client = await connect(server);
-  const before = text(
-    await client.callTool({ name: 'foundry_conventions', arguments: { domain: 'conventions' } }),
-  );
-  expect(before).toContain('REVIEW_INSTRUCTIONS_TEXT');
-  expect(before).toContain('CONFIGURED_DOMAIN_KNOWLEDGE');
-  expect(before).toMatch(/thread knowledge[^\n]*revision 0/i);
-  runtime.wardens
-    .get('conventions')!
-    .threadKnowledge.learn(
-      'FRESH_COMMITTED_THREAD_FACT',
-      { kind: 'dispatch', id: 'e1', timestamp: 1 },
-      'controlled-reviewer',
-    );
-  const after = await client.callTool({
+  const found = await client.callTool({
     name: 'foundry_conventions',
     arguments: { domain: 'conventions' },
   });
-  expect(text(after)).toContain('FRESH_COMMITTED_THREAD_FACT');
-  expect(text(after)).toMatch(/revision 1/);
-  expect(invocation(after)).toMatchObject({
+  expect(text(found)).toContain('## conventions conventions');
+  expect(text(found)).toContain('How conventions is done here.');
+  expect(chorus.sent.map((call) => [call.operation, call.input])).toEqual([
+    ['chorus.conventions', { domain: 'conventions' }],
+  ]);
+  expect(invocation(found)).toMatchObject({
     generation: runtime.generation,
     owner: { threadId: 'live', projectId: 'project-A' },
   });
+  const missing = await client.callTool({
+    name: 'foundry_conventions',
+    arguments: { domain: 'nowhere' },
+  });
+  expect(text(missing)).toContain('No conventions found for "nowhere"');
 });
 
 test('replacing the live runtime for the same thread id revokes the old authority and the new one is not silently adopted', async () => {
-  const { manager, factory } = runtimeFixture();
+  const { manager, factory, chorus } = runtimeFixture();
   const thread = factory.create('live', { projectId: 'project-A' });
   const client = await connect(createFoundryMcpServer({ thread, runtime: manager }));
   expect(
@@ -664,19 +646,12 @@ test('replacing the live runtime for the same thread id revokes the old authorit
   ).not.toBe(true);
   manager.get('live')!.dispose();
   const replacement = factory.create('live', { projectId: 'project-A' });
-  manager
-    .get('live')!
-    .wardens.get('conventions')!
-    .threadKnowledge.learn(
-      'REPLACEMENT_PRIVATE_FACT',
-      { kind: 'dispatch', id: 'e2', timestamp: 2 },
-      'controlled-reviewer',
-    );
+  chorus.sent.length = 0;
   const result = await client
     .callTool({ name: 'foundry_conventions', arguments: { domain: 'conventions' } })
     .catch(() => ({ isError: true }));
   expect(result.isError).toBe(true);
-  expect(JSON.stringify(result)).not.toContain('REPLACEMENT_PRIVATE_FACT');
+  expect(chorus.sent).toEqual([]);
   expect(invocation(result)?.status ?? 'refused').toBe('refused');
   expect(replacement.disposed).toBe(false);
 });

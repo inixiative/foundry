@@ -18,7 +18,6 @@ import { ArchiveSettings, ProjectArchive } from './archive-settings.js';
 import { ComingSoon } from './coming-soon.js';
 import { ProjectConversations } from './conversation-members.js';
 import { devMode, setDevMode } from './dev-mode.js';
-import { DevSection } from './dev-settings.js';
 import { DevicesSection } from './devices.js';
 import { FeedbackSettings } from './feedback.js';
 import { FilePicker } from './file-picker.js';
@@ -42,14 +41,7 @@ import {
 import { openNewThread } from './run-picker.js';
 import { ActivitySection, AgentsSection, LayersSection } from './runtime-panels.js';
 import { SettingRow } from './setting-row.js';
-import {
-  afterProjectStart,
-  authFetch,
-  modelRegistry,
-  projects,
-  selectScope,
-  showToast,
-} from './store.js';
+import { afterProjectStart, authFetch, projects, selectScope, showToast } from './store.js';
 import { Switch } from './switch.js';
 import { ProjectAgent, ProjectWork, ThreadSettings } from './thread-settings.js';
 
@@ -62,8 +54,7 @@ export const settingsHighlight = signal(null);
 
 const SOURCE_TEXT = {
   yours: 'Set by you',
-  everyone:
-    'Set for everyone (the repository’s .foundry/project.json; the chorus: its Chorus working copy’s project.json)',
+  everyone: 'Set for everyone (the repository’s .foundry/project.json)',
   default: 'Default',
 };
 
@@ -400,84 +391,29 @@ function SourceEditor({ source, onSave, onDelete, onFocusChange }) {
 // Project chorus (read-only)
 // ---------------------------------------------------------------------------
 
-/**
- * This project's dev mode, on this machine only: follow the machine's switch, or turn it on or off
- * for this project alone. The host is always the machine's (Settings → Dev).
- */
-function ProjectDevMode({ projectId, dev, onSaved }) {
-  const value = dev.own === null ? 'machine' : dev.own ? 'on' : 'off';
-  const change = async (next) => {
-    const __devMode = next === 'machine' ? null : next === 'on';
-    try {
-      const res = await authFetch(`/api/projects/${encodeURIComponent(projectId)}/setting`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scope: 'me', values: { __devMode } }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw Error(body.error ?? res.statusText);
-      await loadSettings();
-      onSaved();
-    } catch (error) {
-      showToast(`Dev mode was not changed: ${error.message}`, 'error');
-    }
-  };
-  return html`<label class="settings-desc" data-setting="__devMode">
-    Dev mode for this project:
-    <select class="settings-input small" value=${value} onChange=${(e) => change(e.target.value)}>
-      <option value="machine">This machine's (${dev.machine ? 'on' : 'off'})</option>
-      <option value="on">On</option>
-      <option value="off">Off</option>
-    </select>
-    ${dev.on ? ` Wardens go to the Chorus host at ${dev.host}.` : " Wardens run on this machine's own host."}
-  </label>`;
-}
-
-const kb = (bytes) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
-
-/** The project's chorus: what runs, its layers in order, and each region with its size and key. */
+/** The project's chorus: whether its threads have Wardens, why not, and its hosted Chorus as last reported. */
 function ProjectChorus({ projectId }) {
-  const [devRead, setDevRead] = useState(0);
-  const [chorus, setChorus] = useState(undefined);
-  const [dev, setDev] = useState(null);
-  const [decision, setDecision] = useState(null);
-  useEffect(() => {
-    // Stages without a model run on the decision model: name it rather than print "decision".
-    fetch('/api/models/selection')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body) => setDecision(body?.decision ?? null))
-      .catch(() => setDecision(null));
-  }, []);
+  const [view, setView] = useState(undefined);
   useEffect(() => {
     let live = true;
-    setChorus(undefined);
+    setView(undefined);
     fetch(`/api/projects/${encodeURIComponent(projectId)}/chorus`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((body) => {
-        if (!live) return;
-        setChorus(body?.chorus ?? null);
-        setDev(body?.dev ?? null);
-      })
-      .catch(() => live && setChorus(null));
+      .then((body) => live && setView(body ?? null))
+      .catch(() => live && setView(null));
     return () => {
       live = false;
     };
-  }, [projectId, devRead, devMode.value]);
-  if (chorus === undefined) return html`<div class="settings-empty">Reading the Wardens…</div>`;
-  if (chorus === null)
+  }, [projectId]);
+  if (view === undefined) return html`<div class="settings-empty">Reading the Wardens…</div>`;
+  if (view === null)
     return html`<div class="settings-empty">The Wardens could not be read; check the project's settings.</div>`;
-  const total = chorus.regions.reduce((sum, r) => sum + r.bytes, 0);
+  const { chorus, host } = view;
   return html`
     <div class="settings-card" data-setting="chorus">
       <div class="settings-card-header">
-        <span class="settings-card-title">Warden configuration</span>
-        <span class="settings-desc">${
-          chorus.on
-            ? `${chorus.regions.length} Wardens, ${kb(total)} of knowledge`
-            : chorus.available
-              ? `Off: ${chorus.available} topics present, not enabled; no Wardens run`
-              : 'Off: no Wardens run'
-        }</span>
+        <span class="settings-card-title">Wardens</span>
+        <span class="settings-desc">${chorus.on ? 'On: the hosted Chorus serves this project' : 'Off: no Wardens run'}</span>
       </div>
       ${
         chorus.reason
@@ -485,123 +421,13 @@ function ProjectChorus({ projectId }) {
           : null
       }
       ${
-        chorus.remote
-          ? html`<p class="settings-desc" data-setting="__chorus">${
-              chorus.remote.startsWith('kingdom:')
-                ? html`Hosted via Kingdom: served by <code>${chorus.remote.slice('kingdom:'.length)}</code>, not this machine.`
-                : html`Dev mode: served by the Chorus host at <code>${chorus.remote}</code>, not this machine.`
-            }</p>`
-          : null
-      }
-      ${dev?.host ? html`<${ProjectDevMode} projectId=${projectId} dev=${dev} onSaved=${() => setDevRead((n) => n + 1)} />` : null}
-      ${
-        chorus.consumed && chorus.reception
-          ? html`<p class="settings-desc">Work items (<code>chorus.consumed</code>): ${chorus.consumed.enabled ? 'on' : 'off'}${chorus.consumed.from === 'default' ? ', the default' : `, set in ${chorus.consumed.from === 'settings' ? 'your settings' : 'the working copy'}`}. Reception charter (<code>chorus.reception</code>): ${chorus.reception.on ? 'on' : 'off'}${chorus.reception.from === 'default' ? (chorus.on ? ', with the Wardens' : ', only while Wardens run') : `, set in ${chorus.reception.from === 'settings' ? 'your settings' : 'the working copy'}`}.</p>`
-          : null
-      }
-      <details class="settings-guidance">
-        <summary>How Foundry selects Wardens</summary>
-        <p class="settings-desc">This view is read-only. Each Warden covers one topic. If two layers define the same topic ID, the later definition wins.</p>
-        <p class="settings-desc">The Chorus host keeps the shared copy in <code>~/.chorus/projects/&lt;owner&gt;/&lt;repo&gt;/</code>.
-          Its <code>project.json</code> says whether the chorus is on (<code>"chorus": { "enabled": true }</code>). Only Oracle writes the shared copy.
-          This machine’s <code>projects[id].chorus</code> in <code>settings.json</code> overrides the shared setting.</p>
-      </details>
-      ${
-        chorus.missingDocs?.length
-          ? html`<p class="settings-desc">Missing docs: ${chorus.missingDocs
-              .map(
-                (m) =>
-                  `topic ${m.region} has no ${m.doc} (stage ${m.stages.map((i) => i + 1).join(', ')})`,
-              )
-              .join('; ')}.</p>`
-          : null
-      }
-      ${chorus.roles ? html`<${ChorusStages} roles=${chorus.roles} decision=${decision} />` : null}
-      ${
-        chorus.layers.length
-          ? html`
-        <div class="settings-section-label">Layers (${chorus.layers.length}, in order)</div>
-        <div class="chorus-scroll"><table class="settings-table chorus-table">
-          <thead><tr><th>#</th><th>Label</th><th>Folder</th><th>Topics</th></tr></thead>
-          <tbody>
-            ${chorus.layers.map(
-              (layer, i) => html`<tr key=${layer.label}>
-                <td>${i + 1}</td><td>${layer.label}</td>
-                <td class="chorus-path">${layer.regionsDir}</td><td>${layer.regions}</td>
-              </tr>`,
-            )}
-          </tbody>
-        </table></div>
-      `
-          : null
-      }
-      ${
-        chorus.regions.length
-          ? html`
-        <div class="settings-section-label">Topics (${chorus.regions.length})</div>
-        <div class="chorus-scroll"><table class="settings-table chorus-table">
-          <thead><tr><th>Topic</th><th>Layer</th><th>Size</th><th>Key</th></tr></thead>
-          <tbody>
-            ${chorus.regions.map(
-              (region) => html`<tr key=${region.id}>
-                <td><strong>${region.id}</strong><div class="settings-desc">${region.title}</div></td>
-                <td>${region.layer}${
-                  region.replaces.length
-                    ? html`<div class="settings-desc">replaces ${region.replaces.join(', ')}</div>`
-                    : null
-                }</td>
-                <td>${kb(region.bytes)}${region.tokens ? html`<div class="settings-desc">~${region.tokens.toLocaleString()} tokens</div>` : null}</td>
-                <td>${
-                  region.key
-                    ? html`<code title=${region.key}>${region.key.slice(0, 12)}</code>`
-                    : html`<span class="settings-desc" title=${region.keyError}>unreadable</span>`
-                }</td>
-              </tr>`,
-            )}
-          </tbody>
-        </table></div>
-      `
+        host
+          ? html`<p class="settings-desc">Chorus host: ${host.status}${host.reason ? ` (${host.reason})` : ''}; ${host.held} of ${host.expected} Wardens ready${
+              host.wardensDown?.length ? `; down: ${host.wardensDown.join(', ')}` : ''
+            }${host.rosterRevision ? html`; roster <code>${host.rosterRevision.slice(0, 12)}</code>` : ''}.</p>`
           : null
       }
     </div>
-  `;
-}
-
-const layerName = (from) =>
-  from === 'default' ? 'the default' : from === 'settings' ? 'your settings' : 'the working copy';
-
-/** How each role classifies (classify): its stages in order, where they came from, and their versions. */
-/** A model's display name from the registry: "Claude Haiku 5.5 · Claude Code". */
-function modelName(choice) {
-  if (!choice) return null;
-  const provider = modelRegistry.value?.providers?.find((p) => p.id === choice.provider);
-  const model = provider?.models?.find((m) => m.id === choice.model);
-  return `${model?.label ?? choice.model} · ${provider?.label ?? choice.provider}`;
-}
-
-function ChorusStages({ roles, decision }) {
-  const decisionName = modelName(decision) ?? 'the decision model';
-  const rows = (role) =>
-    role.stages.map(
-      (s) => html`<tr key=${s.index}>
-        <td>${s.index + 1}</td>
-        <td>${s.task}${s.pointer && s.pointer.any === false ? html`<div class="settings-desc">no choose-one</div>` : null}</td>
-        <td><code>${s.doc}</code></td>
-        <td>${s.outcomes}${s.reason !== 'none' ? html`<div class="settings-desc">why: ${s.reason}</div>` : null}</td>
-        <td>${s.model === 'decision' ? html`${decisionName}<div class="settings-desc">decision model</div>` : s.model}
-          <div class="settings-desc">${s.effort === 'decision' ? 'decision effort' : `effort ${s.effort}`}</div></td>
-        <td>${s.escalate ? s.escalate.join(', ') : '–'}</td>
-        <td>${Math.round(s.deadline * 100)}%</td>
-        <td><code>${s.charter}</code><div class="settings-desc"><code>${s.protocols.advice}</code> / <code>${s.protocols.guard}</code></div></td>
-      </tr>`,
-    );
-  return html`
-    <div class="settings-section-label">Classification (<code>chorus.wardens.stages</code>)</div>
-    <p class="settings-desc">Wardens: ${roles.warden.stages.length} stage${roles.warden.stages.length === 1 ? '' : 's'}, from ${layerName(roles.warden.from)}. Heralds: not built${roles.herald.regions ? `; ${roles.herald.regions} Herald topic${roles.herald.regions === 1 ? '' : 's'} not run` : ''}.</p>
-    <div class="chorus-scroll"><table class="settings-table chorus-table">
-      <thead><tr><th>#</th><th>Task</th><th>Doc</th><th>Outcomes</th><th>Model</th><th>Escalates</th><th>Deadline</th><th>Charter / protocols</th></tr></thead>
-      <tbody>${rows(roles.warden)}</tbody>
-    </table></div>
   `;
 }
 
@@ -609,15 +435,8 @@ function ChorusStages({ roles, decision }) {
 // Scope + section navigation
 // ---------------------------------------------------------------------------
 
-function settingsSections(projectId, section) {
-  // The Dev section shows while dev mode is on here or for any project, or a Chorus host is set.
-  const devAnywhere =
-    devMode.value ||
-    Boolean(settingsConfig.value?.__chorus) ||
-    Object.values(settingsConfig.value?.projects ?? {}).some((p) => p.__devMode === true);
-  return projectId
-    ? PROJECT_SETTINGS
-    : FOUNDRY_SETTINGS.filter(([id]) => id !== 'dev' || devAnywhere || section === 'dev');
+function settingsSections(projectId) {
+  return projectId ? PROJECT_SETTINGS : FOUNDRY_SETTINGS;
 }
 
 function sectionOption([id, label, , soon]) {
@@ -669,8 +488,8 @@ function SettingsNav({ projectId, section, projectList, sections, compact }) {
         !(compact && projectId) &&
         html`<label class="dev-mode-switch settings-dev-mode">
         <${Switch} checked=${devMode.value} label="Dev mode"
-          onChange=${(on) => setDevMode(on).then((next) => next && saved(next))} />
-        <span>Dev mode<span class="settings-desc">Show local hosts and developer settings on this machine.</span></span>
+          onChange=${setDevMode} />
+        <span>Dev mode<span class="settings-desc">Shows dev-only fields, such as a custom Kingdom URL.</span></span>
       </label>`
       }
     </nav>
@@ -706,7 +525,6 @@ function FoundrySection({ section, config }) {
       showToast('Saved for you', 'ok');
     }} />`;
   if (section === 'about') return html`<${AboutSection} />`;
-  if (section === 'dev') return html`<${DevSection} config=${config} onSaved=${saved} />`;
   if (section === 'loops')
     return html`<${ComingSoon} card=${true} what="Save a loop from a message’s menu and reuse it in another thread." />`;
   if (section === 'skills')
@@ -816,7 +634,7 @@ export function SettingsPage() {
     id,
     label: p.label || id,
   }));
-  const sections = settingsSections(projectId, section);
+  const sections = settingsSections(projectId);
   const compact = viewportWidth.value <= 720;
   const label = sections.find(([id]) => id === section)?.[1];
   const onFocusChange = (next) => {

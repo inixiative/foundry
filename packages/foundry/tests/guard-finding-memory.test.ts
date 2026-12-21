@@ -3,14 +3,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  ContextLayer,
+  ContextStack,
   DEFAULT_MEMORY_SELECTION,
   FileMemory,
   InterventionLog,
   SignalBus,
   selectMemory,
 } from '@inixiative/foundry-core';
-import { oneCall, Warden } from '../src/agents/warden';
+import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
+import { Librarian } from '../src/agents/librarian';
+import { fakeChorus } from './helpers/fake-chorus';
 
 // An advisory guard finding is evidence, not a human correction: it is retained in the
 // thread's memory log but never pinned into every later turn.
@@ -30,27 +32,18 @@ test('advisory guard findings and operator corrections are retained as audit-onl
   const write = memory.signalWriter();
   signals.onAny((signal) => write(signal, owner));
 
-  const cache = new ContextLayer({ id: 'architecture', segment: 'domain-knowledge' });
-  cache.set('Preserve module boundaries.');
-  const lib = new Warden({
-    domain: 'architecture',
-    cache,
-    signals,
-    guardTriggers: ['Write'],
-    llm: {
-      id: 'controlled-guard',
-      complete: async () => ({
-        model: 'controlled',
-        content: JSON.stringify({
-          findings: [
-            { severity: 'advisory', description: 'ADVISORY-SENTINEL consider a migration test' },
-          ],
-        }),
-      }),
-    },
+  const stack = new ContextStack([]);
+  const librarian = new Librarian({ stack, signals });
+  const chorus = fakeChorus(['architecture']);
+  chorus.guard.architecture = ['ADVISORY-SENTINEL consider a migration test'];
+  const flow = new FlowOrchestrator({ stack, signals, librarian, chorus: () => chorus.remote });
+  const result = await flow.postAction({
+    turnId: 'turn-1',
+    observations: [{ tool: 'Write', input: { file_path: 'contacts.ts' } }],
   });
-  const result = await lib.guard(oneCall({ tool: 'Write', input: { file_path: 'contacts.ts' } }));
-  expect(result.outcome.status).toBe('answered');
+  flow.dispose();
+  librarian.dispose();
+  expect(result.outcomes[0]!.outcome.status).toBe('answered');
   await new InterventionLog().intervene(
     { id: owner.threadId, signals },
     'trace',

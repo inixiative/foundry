@@ -15,7 +15,7 @@
  */
 
 import { localArchive } from '@inixiative/archive/remote';
-import { DECISION_PROVIDER, MODEL_REGISTRY, mainThreadLab } from '@inixiative/foundry-core';
+import { MODEL_REGISTRY, mainThreadLab } from '@inixiative/foundry-core';
 import { existsSync, mkdirSync } from 'fs';
 import { join, resolve } from 'path';
 import { archiveStatus } from './archives/local';
@@ -732,7 +732,7 @@ async function pickProvider(
   // An API worker opts this install in to API tokens; say what that main thread needs.
   if (!subscriptionWorker(provider.id))
     console.log(
-      `\n  ${mainThreadRequirement(provider.id, false)}.\n  Setup opts in to API tokens; decisions then need ${MODEL_REGISTRY[DECISION_PROVIDER]?.envKey}.`,
+      `\n  ${mainThreadRequirement(provider.id, false)}.\n  Setup opts in to API tokens.`,
     );
   if (provider.envKey) {
     const existingKey = detected.find((d) => d.id === provider.id);
@@ -747,9 +747,7 @@ async function pickProvider(
       console.log('  No key — add it to .env.local later.');
     }
   } else {
-    console.log(
-      `\n  Subscription-only: ${provider.label} worker, Claude decisions (no API key needed).`,
-    );
+    console.log(`\n  Subscription-only: ${provider.label} worker (no API key needed).`);
   }
 
   const model = await ask('Default model', provider.defaultModel);

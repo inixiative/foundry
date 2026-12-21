@@ -54,7 +54,7 @@ const STATUS: Record<
 const STATUS_DEADLINE_MS = 20_000;
 const STATUS_TTL_MS = 5 * 60_000;
 
-/** The main-thread worker on its subscription login, a shared holder alongside decisions on the same login.
+/** The main-thread worker on its subscription login, a shared holder beside the login's other threads.
  * Codex runs on a Foundry-private CODEX_HOME, so the user's Codex config never applies. Muse Code runs on
  * the user's own login in place (`~/.config/muse`); see `MuseSessionAdapter` for what of its config loads. */
 export class SubscriptionAuthentication extends NativeAuthentication {

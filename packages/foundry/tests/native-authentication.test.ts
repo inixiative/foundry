@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { defaultProfileSource } from '../src/providers/default-profiles';
 import {
   extractClaudeFastMode,
   subscriptionSettingsGuard,
@@ -563,4 +564,41 @@ test('Claude fastMode --settings passes through subscription and gateway auth an
   expect(gwIdx).toBeGreaterThan(-1);
   expect(JSON.parse(gwLaunched.argv[gwIdx + 1]!)).toEqual({ fastMode: true });
   gwLaunch.release();
+});
+
+test('shared holders and an exclusive lock exclude each other on one profile', async () => {
+  const home = process.env.HOME;
+  const dir = root();
+  cleanups.push(() => {
+    process.env.HOME = home;
+  });
+  mkdirSync(join(dir, '.codex'), { mode: 0o700 });
+  process.env.HOME = dir;
+  const source = defaultProfileSource('codex');
+  const shared = new NativeAuthentication({
+    directory: join(dir, 'auth'),
+    sources: [source],
+    defaultSourceId: source.id,
+    shared: true,
+  });
+  const exclusive = new NativeAuthentication({
+    directory: join(dir, 'auth'),
+    sources: [source],
+    defaultSourceId: source.id,
+  });
+  const a = await shared.prepare('a', 'codex'),
+    b = await shared.prepare('b', 'codex');
+  a.launch(['codex'], {});
+  b.launch(['codex'], {});
+  const worker = await exclusive.prepare('worker', 'codex');
+  expect(() => worker.launch(['codex'], {})).toThrow('in use');
+  a.release();
+  b.release();
+  expect(existsSync(join(dir, '.codex', '.foundry-auth-shared'))).toBe(false);
+  const owned = await exclusive.prepare('worker', 'codex');
+  owned.launch(['codex'], {});
+  const late = await shared.prepare('late', 'codex');
+  expect(() => late.launch(['codex'], {})).toThrow('in use');
+  expect(existsSync(join(dir, '.codex', '.foundry-auth-shared'))).toBe(true);
+  owned.release();
 });

@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 import { join, resolve } from 'node:path';
 import { separatedKey } from '@inixiative/field-map';
-import { resolveDecisionModel } from '@inixiative/foundry-core';
 import { stampFoundryRun } from './archives/run-stamp';
+import { privateDirectory } from './client/private-file';
 import { AGENT_CLIS, ensureAgentClisOnPath } from './daemon/agent-clis';
 import { publishDaemonRuntime } from './daemon/runtime-hook';
 /**
@@ -13,13 +13,7 @@ import { publishDaemonRuntime } from './daemon/runtime-hook';
 import type { FeedbackService } from './feedback/service';
 import { subscriptionWorker, WORKER_SESSION_RUNTIMES } from './models/registry';
 import { providerBaseUrl, providerContextBudget, providerEnabled } from './models/vendors';
-import { chorusRemotes } from './providers/chorus-remotes';
-import {
-  type DecisionEvents,
-  liveDecisionHosts,
-  privateDirectory,
-} from './providers/decision-host';
-import { createDecisionProvider } from './providers/decision-provider';
+import { chorusRemotes, projectChorusStatus } from './providers/chorus-remotes';
 import { harnessSettingSources } from './providers/harness-settings';
 import { KingdomAuthentication } from './providers/kingdom-authentication';
 import {
@@ -40,13 +34,6 @@ import {
   projectRunsOnKingdom,
 } from './providers/native-authentication-mode';
 import { boundLaunchEnvironment } from './providers/native-text-environment';
-import {
-  followProjectActivity,
-  type ProjectActivity,
-  type ProjectHostState,
-  type ProjectWardenHosts,
-  type Roster,
-} from './providers/project-warden-hosts';
 import { SubscriptionAuthentication } from './providers/subscription-authentication';
 import {
   loginPoolSettings,
@@ -93,9 +80,6 @@ import {
   ThreadRuntimeManager,
   TokenTracker,
 } from './agents';
-import { composeProjectRoster } from './agents/chorus-thread';
-import { resolveLearningSettings } from './agents/learning-config';
-import { describeChorus } from './agents/region-roster';
 import { configureHarness, createMainThread } from './agents/thread-factory';
 import { acpLaunchPath, removeAcpLaunch, writeAcpLaunch } from './client/launch';
 import type { ConversationService } from './conversations/service';
@@ -143,18 +127,13 @@ import {
   ConfigStore,
   createProject,
   defaultAgents,
-  devHost,
   type FoundryConfig,
   foundryConfigDir,
   starterConfig,
 } from './viewer/config';
-import { effectiveProject, resolveProjectView } from './viewer/config-resolve';
+import { effectiveProject } from './viewer/config-resolve';
 import { startViewer } from './viewer/server';
-import {
-  decisionPressureActivity,
-  projectHostActivity,
-  wardenHostEventActivity,
-} from './viewer/system-activity';
+import { projectHostActivity } from './viewer/system-activity';
 
 // ---------------------------------------------------------------------------
 // Load config (auto-bootstrap on first run)
@@ -231,84 +210,9 @@ if (subscription) {
   console.log(
     `Subscription-only: workers ${Object.entries(subscription.workers)
       .map(([worker, login]) => `${worker} (${login!.profileDirectory})`)
-      .join(
-        ', ',
-      )}, decisions ${subscription.decision.runtime} ${subscription.policy.model} (${subscription.decision.profileDirectory}); no API providers`,
+      .join(', ')}; no API providers`,
   );
 }
-// Each project's chorus: said at startup, so a regions directory that did not resolve is never a
-// silent loss of the project's Wardens.
-for (const [projectId, project] of Object.entries(config.projects ?? {})) {
-  if (project.enabled === false) continue;
-  const view = resolveProjectView(config, projectId);
-  if (!view || (!view.chorus.enabled && !view.chorus.reason)) continue;
-  console.log(describeChorus(project.label ?? projectId, view.chorus));
-}
-/** Pressure and recycles of every decision host (the decision host and each stage host) reach the viewer. */
-const decisionEvents: DecisionEvents = {
-  onPressure: (event: Parameters<NonNullable<DecisionEvents['onPressure']>>[0]) => {
-    const message =
-      event.kind === 'shed'
-        ? `Decision shed under load (thread ${event.threadId}, priority ${event.priority}, ${event.queued} queued)`
-        : event.kind === 'closed'
-          ? `Decision admission closed until restart: ${event.reason}`
-          : event.kind === 'quota-paused'
-            ? `Decision login usage used up; decisions paused until ${new Date(event.until).toISOString()}`
-            : event.kind === 'quota-resumed'
-              ? 'Decision login usage available again; decisions run'
-              : `Decision subscription rate limited; backing off ${Math.round(event.backoffMs / 1000)}s`;
-    console.warn(`[subscription-decisions] ${message}`);
-    eventStream.pushActivity(decisionPressureActivity(event));
-    // Closed until restart: the person has to act, so it toasts too.
-    if (event.kind === 'closed') eventStream.pushError('subscription-decisions', message, 'warn');
-  },
-  onHostEvent: (event: Parameters<NonNullable<DecisionEvents['onHostEvent']>>[0]) => {
-    const activity = wardenHostEventActivity(event);
-    if (!activity) return;
-    console.warn(`[subscription-decisions] ${activity.detail}`);
-    eventStream.pushActivity(activity);
-  },
-};
-// The decision host and one host per other model and effort a classify stage names
-// (chorus.wardens.stages), started on first use on the same login and bounds. API-token decisions
-// have no per-stage host: such a stage is refused.
-const live = subscription
-  ? liveDecisionHosts(subscription, {
-      // Project Warden hosts: each project's Wardens held warm in one host per project, asked by
-      // every thread of the project (the thread's project: the login pool's late-bound lookup).
-      project: {
-        projectOf: (threadId: string) => threadMeta?.(threadId)?.projectId,
-        onProject: (projectId: string, state: ProjectHostState) => {
-          const activity = projectHostActivity(
-            projectId,
-            config.projects?.[projectId]?.label ?? projectId,
-            state,
-          );
-          const line = `[project-wardens] ${activity.detail}`;
-          console.log(line);
-          // Shown above the composer of the project's threads; failed for good also toasts.
-          eventStream.pushActivity(activity);
-          if (state.status === 'failed')
-            eventStream.pushError('subscription-decisions', line, 'warn');
-        },
-      },
-      events: decisionEvents,
-      log: (line) => console.log(line),
-    })
-  : undefined;
-if (live)
-  console.log(
-    "Wardens: each project's held warm in one Foundry-owned process per model (advice, guards, reviews, later stages)",
-  );
-const decisions = live?.decisions;
-const flowLlm = decisions?.provider ?? createDecisionProvider(config, providerKeys);
-/** Wired only with subscription decisions: without it, a chorus that writes no stages runs one. */
-const stageHost = live?.stageHost;
-const decisionModel = subscription?.policy.model ?? resolveDecisionModel(config).model;
-// API-token mode: agents saved on the decision provider's id resolve to the decision client.
-const decisionAlias = subscription
-  ? []
-  : [[resolveDecisionModel(config).provider, flowLlm] as const];
 
 console.log(
   `Foundry starting — provider: ${config.defaults.provider}, model: ${config.defaults.model}`,
@@ -344,8 +248,6 @@ const hostSettings = {
 
 // A thread's (or its auxiliary session's) record; bound once the runtimes exist.
 let threadMeta: ((threadId: string) => ThreadMeta | undefined) | undefined;
-/** Bound once startup is done (`followProjectActivity`): threads restored at startup are not work. */
-let projectActivity: ProjectActivity | undefined;
 let liveConfig = config;
 // One binding store for every worker: it is keyed by runtime.
 const sessionStore = new FileExternalSessionStore(join(FOUNDRY_DIR, 'sessions.json'));
@@ -439,22 +341,6 @@ function createProvider(
   if (authentication instanceof NativeAuthentication)
     for (const [threadId, sourceId] of Object.entries(config.nativeAuthenticationSelections ?? {}))
       authentication.select(threadId, sourceId);
-  const selectedAuth = config.nativeAuthentication?.find(
-    (source) => source.id === config.defaults.nativeAuthenticationId,
-  );
-  if (
-    !subscription &&
-    selectedAuth?.mode === 'native-profile' &&
-    !(
-      providerEnabled(config, resolveDecisionModel(config).provider) &&
-      providerApiKey(resolveDecisionModel(config).provider, providerKeys)
-    )
-  ) {
-    throw Error(
-      'A native profile has one refresh owner. Configure the separate API decision provider or use a gateway authentication source before starting Foundry.',
-    );
-  }
-
   // Subscription workers launch with an allowlisted environment: no API keys or competing profiles.
   const subscriptionSpawn = subscription
     ? {
@@ -736,11 +622,9 @@ await templateStack.warmAll();
 
 const templateAgents = buildAgents(config, templateStack, { provider, tokenTracker, tools });
 // Every provider a thread's agents or phases may name, shared by the runtimes and the factory.
-const providers = new Map<string, LLMProvider>([
-  ...decisionAlias,
-  [flowLlm.id, flowLlm],
-  ...[...workers].map(([id, built]) => [id, built.provider] as const),
-]);
+const providers = new Map<string, LLMProvider>(
+  [...workers].map(([id, built]) => [id, built.provider] as const),
+);
 
 // ---------------------------------------------------------------------------
 // Per-thread runtime — Librarian, Wardens, orchestrator, bridges
@@ -748,38 +632,37 @@ const providers = new Map<string, LLMProvider>([
 
 const eventStream = new EventStream();
 
-// Remote Choruses: dev mode (per-project `__devMode` + `__chorus`, R-2026-11-25-05) routes
-// straight to the local Chorus host, no Kingdom; otherwise a project linked to a paired Kingdom
-// with a Chorus grant routes through Kingdom's InstallationSocket relay. Read live so toggling dev
-// mode or granting/revoking Chorus takes effect on the next Warden call.
+// A project's Wardens run on its hosted Chorus: a project linked to a paired Kingdom, whose
+// connection holds the Chorus grant, is asked through Kingdom's InstallationSocket relay. Read live,
+// so enabling a project's chorus or granting or revoking Chorus applies at the next moment.
 let kingdomConnections: KingdomInstallationConnections | undefined;
 const fetchKingdomSignetClients = makeFetchKingdomSignetClients({
   configDir: FOUNDRY_DIR,
   connections: () => kingdomConnections,
 });
 const remotes = chorusRemotes({
-  devSetting: (projectId) => devHost(liveConfig, projectId),
-  // The environment's, then the keychain entry Foundry itself may read; read on every call.
-  readToken: async (name) =>
-    (await providerKeyEnvironment(keychain, process.env, [[name, 'foundry']]))[name],
   hostedProject: (projectId) => {
     const link = liveConfig.projects?.[projectId]?.kingdomProject;
-    if (!link) return undefined;
-    try {
-      const integration = selectKingdomIntegration(liveConfig.kingdomIntegrations, link.kingdom);
-      const id = kingdomIntegrationId(integration);
-      // Only route to hosted Chorus when Kingdom has actually granted this Foundry a Chorus
-      // resource for this project (never suppress local Wardens for capacity-only `kingdomProject` links).
-      if (!kingdomConnections?.get(id)?.hasChorusGrant(link.projectId)) return undefined;
-      return {
-        key: separatedKey(id, integration.url, integration.signetId),
-        endpoint: `kingdom:${new URL(integration.url).host}`,
-        kingdomProjectId: link.projectId,
-        fetchSignets: () => fetchKingdomSignetClients(integration),
-      };
-    } catch {
-      return undefined;
-    }
+    if (!link) return { reason: 'the project is not linked to a Kingdom project' };
+    const paired = (() => {
+      try {
+        return selectKingdomIntegration(liveConfig.kingdomIntegrations, link.kingdom);
+      } catch (error) {
+        return error as Error;
+      }
+    })();
+    if (paired instanceof Error)
+      return { reason: `this Foundry is not paired to that Kingdom (${paired.message})` };
+    const integration = paired;
+    const id = kingdomIntegrationId(integration);
+    if (!kingdomConnections?.get(id)?.hasChorusGrant(link.projectId))
+      return { reason: 'Kingdom has not granted this Foundry a Chorus for the project' };
+    return {
+      key: separatedKey(id, integration.url, integration.signetId),
+      endpoint: `kingdom:${new URL(integration.url).host}`,
+      kingdomProjectId: link.projectId,
+      fetchSignets: () => fetchKingdomSignetClients(integration),
+    };
   },
   log: (line) => console.log(line),
   onHost: (projectId, state) => {
@@ -788,39 +671,33 @@ const remotes = chorusRemotes({
       liveConfig.projects?.[projectId]?.label ?? projectId,
       state,
     );
-    console.log(`[chorus-remote] ${activity.detail}`);
+    console.log(`[chorus] ${activity.detail}`);
     eventStream.pushActivity(activity);
   },
 });
-// A remote host's state is read every 30 s (`status`, never warming it), so a dead dev host or a dropped
-// Kingdom relay shows within a poll; a local host's supervisor reports on its own.
+// A host's state is read every 30 s (`status`, never warming it), so a dropped Kingdom relay or a
+// failed host shows within a poll.
 remotes.poll(30_000);
-/** Whether a remote Chorus (dev mode or hosted Kingdom) serves this project. */
-const chorusRemoteServes = (projectId: string) =>
-  resolveProjectView(liveConfig, projectId)?.chorus.on === true &&
-  remotes.remote(projectId) !== undefined;
+/** Whether a project's threads have Wardens: its chorus enabled on this machine, a hosted Chorus serving it. */
+const chorusStatus = (projectId: string) =>
+  projectChorusStatus(
+    liveConfig.projects?.[projectId]?.chorus?.enabled === true,
+    remotes.serving(projectId),
+  );
+/** The project's hosted Chorus while its chorus is on; otherwise it has no Wardens. */
+const projectChorus = (projectId: string) =>
+  chorusStatus(projectId).on ? remotes.remote(projectId) : undefined;
 
-// Every factory-created thread (main included) gets its own Librarian,
-// Wardens, FlowOrchestrator, event bridges and persistence sinks; archiving
-// the thread disposes them.
+// Every factory-created thread (main included) gets its own Librarian, FlowOrchestrator, event
+// bridges and persistence sinks; archiving the thread disposes them.
 const runtimeManager = new ThreadRuntimeManager({
   config,
-  // A turn marks its project active (opening its remote or local Warden host); it never waits for it.
-  activateWardenHost: (projectId: string) => {
-    if (chorusRemoteServes(projectId)) void remotes.activate(projectId);
-    else if (live) void projectActivity?.activate(projectId);
+  // A turn touches its project's hosted Chorus; it never waits for it.
+  activateChorus: (projectId: string) => {
+    if (projectChorus(projectId)) void remotes.activate(projectId);
   },
-  chorusRemote: (projectId: string) =>
-    chorusRemoteServes(projectId) ? remotes.remote(projectId) : undefined,
-  llm: flowLlm,
-  providers,
-  // Review uses its explicit phase profile, otherwise the configured flow policy.
-  // No provider is constructed and no live binding/settings are changed by this resolver.
-  learning: resolveLearningSettings(config.learning, providers, flowLlm, decisionModel),
+  chorusRemote: projectChorus,
   eventStream,
-  // Wardens come from settings only; their domain knowledge sources resolve like layer sources.
-  resolveSource: sourceResolver,
-  ...(stageHost ? { stageHost } : {}),
   // Foundry's own signals feed the memory store only while a configured "file" source reads it as
   // working memory. With none (a fresh install), nothing Foundry logs lands where a source reads it back.
   signalSinks: [
@@ -831,9 +708,7 @@ const runtimeManager = new ThreadRuntimeManager({
         ? writeSignal(signal, owner)
         : undefined,
   ],
-  // Native session lifecycle (compaction) binds per thread, on its worker's adapter: central
-  // session to the thread bus, auxiliaries (wardens) to a side bus
-  // that never invalidates the central ledger.
+  // Native session lifecycle (compaction) binds per thread, on its worker's adapter.
   sessionAdapters,
   // Conversation threads are always wrapped and carry their members' notes; bound once the viewer exists.
   conversations: lateConversationWrapper(() => conversationService ?? undefined),
@@ -863,7 +738,7 @@ const factory = new ThreadFactory({
     threadWorkerRequirement(subscription, view, worker, projectId),
 });
 
-// Settings edits reach live threads on their next turn; decision providers stay as started.
+// Settings edits reach live threads on their next turn.
 configStore.onChange(async (next) => {
   const effective = (subscription ? resolveSubscriptionPolicy(next)?.config : undefined) ?? next;
   liveConfig = effective;
@@ -871,74 +746,12 @@ configStore.onChange(async (next) => {
 });
 configStore.watch();
 
-// Project Warden hosts: a project's Wardens are held only while someone works in it (Aron, 2026-11-02).
-// Its host opens on the project's first activity (a turn journalled in it, a thread of it opened:
-// `followProjectActivity`, subscribed once startup is done) and closes after `projectHost.idleMs`
-// without any. Its roster is composed from a hidden thread at the project's root, as a thread of the
-// project composes its Wardens; settings changes and a minute's timer refresh open hosts only (a
-// region's files may change on disk; the same roster changes nothing). Until a host serves, its
-// Wardens are skipped (refused unsent).
-const projectHosts = live?.projectHosts;
-const holdProjectRoster = async (projectId: string) => {
-  if (!projectHosts || !decisions) return;
-  const current = liveConfig;
-  const project = current.projects?.[projectId];
-  const view =
-    !project || project.enabled === false ? undefined : resolveProjectView(current, projectId);
-  // Remote Chorus (dev mode or hosted Kingdom) holds a chorus-on project's Wardens: none are held here.
-  if (!view?.chorus.on || !project?.path || chorusRemoteServes(projectId)) {
-    await projectHosts.closeProject(projectId);
-    return;
-  }
-  try {
-    const roster = await composeProjectRoster({
-      config: current,
-      projectId,
-      decisions: decisions.provider,
-      ...(stageHost ? { stageHost } : {}),
-      resolveSource: sourceResolver,
-      warn: (line) => console.warn(line),
-    });
-    // Each stage in the project host of its model: the decision host's, or a later stage's lane.
-    const lanes = new Map<ProjectWardenHosts, Array<Roster[number]>>([[projectHosts, []]]);
-    for (const { spec, stage } of roster) {
-      const hosts = stage ? live?.stageProjectHosts(stage.model, stage.effort) : projectHosts;
-      if (!hosts) continue;
-      lanes.set(hosts, [...(lanes.get(hosts) ?? []), { spec, standby: '' }]);
-    }
-    for (const [hosts, entries] of lanes) hosts.openProject(projectId, entries);
-    // A lane this project's stages no longer use holds nothing for it.
-    for (const lane of projectHosts.lanes())
-      if (!lanes.has(lane)) await lane.closeProject(projectId);
-  } catch (error) {
-    console.warn(
-      `[project-wardens] ${projectId}: roster not composed (${(error as Error).message}); its Wardens are skipped`,
-    );
-  }
-};
-/** One refresh at a time: one asked for while one runs is covered by the next minute's. */
-let refreshingRosters = false;
-const refreshProjectRosters = () => {
-  if (!projectHosts || refreshingRosters) return;
-  refreshingRosters = true;
-  void (async () => {
-    for (const projectId of projectHosts.openProjects()) await holdProjectRoster(projectId);
-  })().finally(() => {
-    refreshingRosters = false;
-  });
-};
-if (projectHosts) {
-  configStore.onChange(() => refreshProjectRosters());
-  const rosterTimer = setInterval(refreshProjectRosters, 60_000);
-  (rosterTimer as { unref?: () => void }).unref?.();
-}
-
 // ---------------------------------------------------------------------------
 // Create main thread (lightweight handle over shared project state)
 // ---------------------------------------------------------------------------
 
-// Main joins the first enabled project at construction, so its runtime's learning owner
-// (captured when the runtime is built) matches the project it is later listed under.
+// Main joins the first enabled project at construction, so its runtime is built for the project it
+// is later listed under.
 const mainProjectId = Object.values(config.projects ?? {}).find(
   (project) => project.enabled !== false,
 )?.id;
@@ -975,7 +788,6 @@ const thread = createMainThread(factory, {
 // main's thread-state and cache writes stay private to main.
 const stack = thread.stack;
 
-const mainRuntime = runtimeManager.get(thread.id)!;
 threadMeta = (threadId) => runtimeManager.get(threadId)?.thread.meta;
 
 // ---------------------------------------------------------------------------
@@ -1001,7 +813,7 @@ if (sessionAdapters.size)
 // factory-created thread gets the same wiring automatically.
 // ---------------------------------------------------------------------------
 
-console.log(`Flow: ${mainRuntime.wardens.size} Wardens + Librarian (${flowLlm.id}) per thread`);
+console.log("Flow: a Librarian per thread; each project's Wardens on its hosted Chorus");
 
 // ---------------------------------------------------------------------------
 // Build harness
@@ -1134,18 +946,13 @@ const viewer = await startViewer({
   interventions,
   port,
   configDir: FOUNDRY_DIR,
-  // Opening a thread of a project opens its Warden host, so it is warm by the first turn.
+  // Opening a thread of a project touches its hosted Chorus, so it is warm by the first turn.
   projectActive: (projectId) => {
-    if (chorusRemoteServes(projectId)) void remotes.activate(projectId);
-    else void projectActivity?.activate(projectId);
+    if (projectChorus(projectId)) void remotes.activate(projectId);
   },
   chorusCheck: (projectId) => remotes.check(projectId, true),
-  decisionHosts: () => {
-    const remote = remotes.snapshot();
-    const local = live?.projectHosts.snapshot();
-    if (!local && !Object.keys(remote).length) return undefined;
-    return { ...local, projects: { ...local?.projects, ...remote } };
-  },
+  chorusStatus,
+  chorusHosts: () => remotes.snapshot(),
   sessionBindings: () => sessionStore.all(),
   assistProvider: provider,
   assistModel: config.defaults.model,
@@ -1188,10 +995,7 @@ threadRecords = viewer.records;
 secretScratch = viewer.secrets;
 feedbackService = viewer.feedback;
 kingdomConnections = viewer.kingdom;
-viewer.kingdom.onChange(() => {
-  remotes.invalidate();
-  refreshProjectRosters();
-});
+viewer.kingdom.onChange(() => remotes.invalidate());
 
 console.log(`Viewer: http://localhost:${viewer.server.port ?? port}`);
 if (acpLaunch) {
@@ -1214,23 +1018,16 @@ console.log();
 // Startup self-test — verify the LLM provider actually works
 // ---------------------------------------------------------------------------
 
-// With subscription decisions, each project host's start proves the decision login (auth status,
-// then its setup turn), and no host serves a self-test decision, so it is not run.
-if (selfTestRequested && live)
-  console.log(
-    "Provider self-test: not run; the decision login is checked when a project's Warden host starts (claude auth status, then its setup turn)",
-  );
-else
-  await runStartupSelfTest({
-    enabled: selfTestRequested,
-    provider: decisions?.provider ?? provider,
-    model: decisions ? decisionModel : config.defaults.model,
-    // A Foundry-owned folder, stamped for Archive: the self-test is Foundry's session, not the user's.
-    cwd: stampFoundryRun(privateDirectory(resolve(FOUNDRY_DIR, 'self-test'))),
-    log: console.log,
-    warn: console.warn,
-    error: console.error,
-  });
+await runStartupSelfTest({
+  enabled: selfTestRequested,
+  provider,
+  model: config.defaults.model,
+  // A Foundry-owned folder, stamped for Archive: the self-test is Foundry's session, not the user's.
+  cwd: stampFoundryRun(privateDirectory(resolve(FOUNDRY_DIR, 'self-test'))),
+  log: console.log,
+  warn: console.warn,
+  error: console.error,
+});
 
 // A staged update spins the daemon down: running turns finish, new ones wait, then it restarts
 // and runs them (`daemon/restart-roll.ts`).
@@ -1241,16 +1038,6 @@ publishDaemonRuntime({
 });
 // Turns a planned restart held (the spin-down) run now, in the order they arrived.
 void viewer.resumeHeldTurns();
-
-// Project Warden hosts: from here on, a project's activity opens its Warden host (threads restored at
-// startup are not work).
-if (projectHosts)
-  projectActivity = followProjectActivity({
-    hosts: projectHosts,
-    events: eventStream,
-    projectOf: (threadId) => threadMeta?.(threadId.split(':aux:')[0]!)?.projectId,
-    open: holdProjectRoster,
-  });
 
 console.log();
 console.log('Ready. Send messages through the harness API or viewer.');
@@ -1265,10 +1052,7 @@ const shutdown = async () => {
   if (acpLaunch) removeAcpLaunch(acpLaunch.path, process.pid);
   // Native processes must exit before their profile locks (in ~/.claude, ~/.codex) are released.
   await Promise.race([
-    Promise.all([
-      ...[...sessionAdapters.values()].map((adapter) => adapter.releaseAll?.()),
-      live?.shutdown(),
-    ]),
+    Promise.all([...sessionAdapters.values()].map((adapter) => adapter.releaseAll?.())),
     Bun.sleep(5_000),
   ]);
   runtimeManager.disposeAll();

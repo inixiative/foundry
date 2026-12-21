@@ -8,32 +8,29 @@ import {
   EventStream,
   Harness,
   type LLMMessage,
-  type LLMProvider,
 } from '@inixiative/foundry-core';
 import { CHORUS_RECEPTION, CHORUS_RECEPTION_LAYER } from '../src/agents/chorus-reception';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
+import { CHOOSE_ONE_CAVEAT } from '../src/agents/warden-pointer';
 import { consumedMatcher, DEFAULT_CONSUMED_MAX_CHARS, workItemOf } from '../src/agents/work-items';
 import { reduceMiddleware } from '../src/archives/reduced-middleware';
-import { CHOOSE_ONE_CAVEAT } from '../src/classify';
-import { KnowledgePersistence } from '../src/persistence/knowledge-persistence';
 import { LocalSessionStore } from '../src/persistence/local-session-store';
+import { PhasePersistence } from '../src/persistence/phase-persistence';
 import { serializeTrace } from '../src/persistence/trace-record';
 import { type ConsumedSettings, starterConfig, validateConfig } from '../src/viewer/config';
-import { projectChorus, resolveProjectView } from '../src/viewer/config-resolve';
-import { prepareChorusWorkingCopy } from './helpers/regions';
+import { fakeChorus } from './helpers/fake-chorus';
 
 // The consumed trigger (Aron, 2026-10-17): a work item the thread takes in (a ticket or spec file it
 // reads, a Linear issue or Notion page it fetches) is a moment every Warden is asked about, so an
 // over-specified ticket meets the existing systems before the build. Wardens only point; the main
 // thread reads the chime under the reception charter it holds once. Real runtime, factory, Harness,
-// orchestrator, Warden and journal; controlled providers only.
+// orchestrator and journal; a fake hosted Chorus answers.
 
 const closes: Array<() => void> = [];
 afterEach(() => {
   for (const close of closes.splice(0).reverse()) close();
 });
-const CONSUMED = 'trigger: consumed)';
 async function until(predicate: () => boolean, label: string, ms = 2000) {
   const end = performance.now() + ms;
   while (!predicate()) {
@@ -53,7 +50,9 @@ interface Call {
   output?: string;
 }
 
-function fixture(opts: { consumed?: ConsumedSettings; answer?: string; domains?: boolean } = {}) {
+function fixture(
+  opts: { consumed?: ConsumedSettings; answer?: readonly string[]; chorus?: boolean } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'consumed-'));
   mkdirSync(join(root, 'tickets'), { recursive: true });
   writeFileSync(
@@ -67,7 +66,10 @@ function fixture(opts: { consumed?: ConsumedSettings; answer?: string; domains?:
       id: 'P',
       name: 'P',
       path: root,
-      ...(opts.consumed ? { chorus: { consumed: opts.consumed } } : {}),
+      chorus: {
+        enabled: opts.chorus !== false,
+        ...(opts.consumed ? { consumed: opts.consumed } : {}),
+      },
     } as (typeof config.projects)[string],
   };
   config.agents = {
@@ -85,34 +87,19 @@ function fixture(opts: { consumed?: ConsumedSettings; answer?: string; domains?:
   layer.set('createLock is the distributed lock; makeSerializedQueue orders jobs.');
   const stack = new ContextStack([layer]);
   const events = new EventStream();
-  const consumedCalls: LLMMessage[][] = [];
-  const auxiliary: LLMProvider = {
-    id: 'controlled-aux',
-    async complete(messages) {
-      const text = messages.map((m) => m.content).join('\n');
-      if (text.includes(CONSUMED)) {
-        consumedCalls.push(structuredClone(messages));
-        return {
-          model: 'controlled',
-          content:
-            opts.answer ??
-            JSON.stringify({ layers: [], snippets: [POINTER, LESS_LIKELY], confidence: 0.9 }),
-        };
-      }
-      return { model: 'controlled', content: 'NO_COMMENT' };
-    },
-  };
+  const chorus = fakeChorus(['concurrency']);
+  const answer = opts.answer ?? [POINTER, LESS_LIKELY];
+  chorus.speakOn['chorus.consumed'] = answer.length ? { concurrency: answer } : {};
+  const consumedCalls = () =>
+    chorus.sent
+      .filter((call) => call.operation === 'chorus.consumed')
+      .map((call) => [{ content: String(call.input.moment) }]);
   const manager = new ThreadRuntimeManager({
     config,
     log() {},
     warn() {},
     eventStream: events,
-    codeWardens:
-      opts.domains === false
-        ? []
-        : [{ domain: 'concurrency', layerId: 'concurrency', guardTriggers: [] }],
-    learning: { enabled: false },
-    llm: auxiliary,
+    chorusRemote: () => (opts.chorus === false ? undefined : chorus.remote),
   });
   const central: LLMMessage[][] = [];
   const factory = new ThreadFactory({
@@ -129,7 +116,7 @@ function fixture(opts: { consumed?: ConsumedSettings; answer?: string; domains?:
     }),
   });
   const store = new LocalSessionStore(':memory:');
-  new KnowledgePersistence(manager, store, events, []);
+  new PhasePersistence(manager, store, events, []);
   const thread = factory.create('consumed', { projectId: 'P', cwd: root });
   const runtime = manager.get(thread.id)!;
   closes.push(() => {
@@ -182,7 +169,19 @@ function fixture(opts: { consumed?: ConsumedSettings; answer?: string; domains?:
       .filter((r) => r.phase !== 'middleware-reduced');
   const consumedRows = () =>
     rows().filter((r) => r.phase === 'advice' && r.record.trigger === 'consumed');
-  return { root, thread, runtime, store, consumedCalls, central, turn, rows, consumedRows };
+  return {
+    root,
+    thread,
+    runtime,
+    store,
+    get consumedCalls() {
+      return consumedCalls();
+    },
+    central,
+    turn,
+    rows,
+    consumedRows,
+  };
 }
 
 test('consumed: a ticket file the thread reads is asked about once; the pointer is journalled and rides with the next turn', async () => {
@@ -199,11 +198,8 @@ test('consumed: a ticket file the thread reads is asked about once; the pointer 
   // One moment: the ticket, read from disk (the observed output is only a summary); notes.md is no work item.
   expect(f.consumedCalls).toHaveLength(1);
   const asked = f.consumedCalls[0]!.map((m) => m.content).join('\n');
-  expect(asked).toContain('## Work item the agent took in');
   expect(asked).toContain('(Read: tickets/ENG-12.md)');
   expect(asked).toContain('Add a new table `job_locks` and write a lock');
-  expect(asked).toContain('## Response protocol (advice phase, trigger: consumed)');
-  expect(asked).toContain('whatever it says to build or not to use');
   expect(asked).not.toContain('Nothing to see.');
   const row = f.consumedRows()[0]!;
   expect(row.dispatchId).toBeNull();
@@ -275,7 +271,7 @@ test('consumed: a ticket file the thread reads is asked about once; the pointer 
 });
 
 test('consumed: a fetched Linear issue is a work item; a silent chorus is journalled and queues nothing', async () => {
-  const f = fixture({ consumed: { enabled: true }, answer: 'NO_COMMENT' });
+  const f = fixture({ consumed: { enabled: true }, answer: [] });
   await f.turn('turn-1', 'Pick up the issue', [
     {
       tool: 'mcp__plugin_linear_linear__get_issue',
@@ -311,9 +307,9 @@ test('consumed is off by default: a ticket read asks nothing', async () => {
   expect(f.consumedRows()).toHaveLength(0);
 });
 
-test('a thread with Wardens holds the reception charter once; a thread with none does not', () => {
+test('a thread with a chorus holds the reception charter once; a thread with none does not', () => {
   expect(fixture().thread.stack.getLayer(CHORUS_RECEPTION_LAYER)?.content).toBe(CHORUS_RECEPTION);
-  expect(fixture({ domains: false }).thread.stack.getLayer(CHORUS_RECEPTION_LAYER)).toBeUndefined();
+  expect(fixture({ chorus: false }).thread.stack.getLayer(CHORUS_RECEPTION_LAYER)).toBeUndefined();
 });
 
 test('the reception charter says how to read each pointer shape and carries the acknowledgement rule', () => {
@@ -417,36 +413,9 @@ test('the work-item matcher: tool globs, project-relative path globs, defaults, 
   ).toBeUndefined();
 });
 
-test('chorus.consumed is validated, and the machine settings win over the working copy key by key', () => {
+test('chorus.consumed is validated', () => {
   const config = starterConfig('controlled', 'controlled');
-  const root = mkdtempSync(join(tmpdir(), 'consumed-settings-'));
-  closes.push(() => rmSync(root, { recursive: true, force: true }));
-  const copy = prepareChorusWorkingCopy(root);
-  mkdirSync(copy, { recursive: true });
-  writeFileSync(
-    join(copy, 'project.json'),
-    JSON.stringify({
-      chorus: { consumed: { enabled: true, paths: ['tickets/**'], maxChars: 5000 } },
-    }),
-  );
-  const project = { id: 'P', name: 'P', path: root } as (typeof config.projects)[string];
-  expect(projectChorus(project).chorus.consumed).toEqual({
-    enabled: true,
-    paths: ['tickets/**'],
-    maxChars: 5000,
-  });
-  expect(
-    projectChorus({ ...project, chorus: { consumed: { maxChars: 800 } } }).chorus.consumed,
-  ).toEqual({ enabled: true, paths: ['tickets/**'], maxChars: 800 });
-  // The view reports whether the trigger is on, so its provenance is the `enabled` key's.
-  expect(projectChorus({ ...project, chorus: { consumed: { maxChars: 800 } } }).consumedFrom).toBe(
-    'repository',
-  );
-  config.projects = { P: { ...project, chorus: { consumed: { enabled: false } } } };
-  expect(resolveProjectView(config, 'P')!.config.projects.P!.chorus).toEqual({
-    enabled: false,
-    consumed: { enabled: false, paths: ['tickets/**'], maxChars: 5000 },
-  });
+  const project = { id: 'P', name: 'P', path: import.meta.dir } as (typeof config.projects)[string];
   const bad = (consumed: unknown) =>
     validateConfig({ ...config, projects: { P: { ...project, chorus: { consumed } as never } } });
   expect(() => bad({ enabled: 'yes' })).toThrow('consumed.enabled must be true or false');

@@ -5,17 +5,16 @@ import { join, resolve } from 'node:path';
 import { m0Scenario } from '../helpers/m0-warden-loop';
 import { releaseAll } from '../helpers/release-all';
 
-// Graph panel over the production factory/runtime/HTTP/SQLite (the M0 domain loop: two Wardens,
-// controlled reviewer and central answers; no model or native process). Opt-in: FOUNDRY_QA_PLAYWRIGHT
+// Graph panel over the production factory/runtime/HTTP/SQLite (the M0 domain loop: two Wardens on a
+// fake hosted Chorus, controlled central answers; no model or native process). Opt-in: FOUNDRY_QA_PLAYWRIGHT
 // + Chrome. Proves the thread graph (subagent nesting), the live turn flow (a turn sent while the
-// view is open appears without a reload), the learning loop's feedback edges, click-to-inspect in the
-// detail drawer, pan/zoom, and that `flow:<thread>` is held only while a flow view is shown.
+// view is open appears without a reload), click-to-inspect in the detail drawer, pan/zoom, and that `flow:<thread>` is held only while a flow view is shown.
 const { chromium } = createRequire(import.meta.url)(
   process.env.FOUNDRY_QA_PLAYWRIGHT ?? 'playwright',
 );
 const root = resolve(import.meta.dir, '../../../..');
 
-test('graph panel: thread graph, live turn flow, learning loop, inspect, pan/zoom, stream held only while shown', async () => {
+test('graph panel: thread graph, live turn flow, inspect, pan/zoom, stream held only while shown', async () => {
   const out = resolve(
     root,
     '.foundry/qa',
@@ -53,10 +52,7 @@ test('graph panel: thread graph, live turn flow, learning loop, inspect, pan/zoo
       expect(res.status).toBe(201);
     }
     await s.send('a', 't1', 'Perform the migration');
-    await s.committed('a', 'architecture');
-    await s.settled('a');
     await s.send('a', 't2', 'Continue');
-    await s.settled('a');
 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -112,17 +108,9 @@ test('graph panel: thread graph, live turn flow, learning loop, inspect, pan/zoo
         'domain:testing',
         'plan',
         'executor',
-        'guard:0',
         'delivery',
-        'learn:architecture',
-        'learn:testing',
       ]),
     );
-    expect(
-      await page
-        .locator(".graph-node[data-node-id='learn:architecture'] .graph-node-sub")
-        .textContent(),
-    ).toBe('learned · rev 0→1');
     await page.locator(".graph-node[data-node-id='plan']").hover();
     expect(await page.locator('.graph-tooltip').innerText()).toMatch(/elapsed/);
     await shot('1440-turn-flow-t1');
@@ -191,40 +179,30 @@ test('graph panel: thread graph, live turn flow, learning loop, inspect, pan/zoo
     ).toBe('t1');
     expect(await transform()).toBe(fitted);
     await page.locator(".graph-turn[data-turn-id='t3']").click();
-    await page.locator(".graph-node[data-node-id='learn:architecture']").waitFor();
+    await page.locator(".graph-node[data-node-id='delivery']").waitFor();
     await shot('1440-turn-flow-live-t3');
 
-    // ---- Learning loop: assessed revision → writeback → the later turn that worked from it ----
-    await page.getByRole('tab', { name: 'Learning loop' }).click();
-    await page.locator(".graph-node[data-node-id='now:architecture']").waitFor();
-    const feedback = await page
-      .locator('.graph-edge--feedback')
-      .evaluateAll((els: Element[]) => els.map((e) => e.getAttribute('data-edge-id')));
-    expect(feedback).toEqual(
-      expect.arrayContaining([
-        'write:t1:architecture->feedback:t2',
-        'write:t1:testing->feedback:t2',
-      ]),
-    );
-    await shot('1440-learning-loop');
-    await page.locator(".graph-node[data-node-id='write:t1:architecture']").click();
-    await page
-      .locator(".detail-drawer .warden-understanding:not([data-state='loading'])")
-      .waitFor();
-    await shot('1440-learning-loop-inspect-layer');
+    // ---- A layer step opens that layer in the drawer ----
+    await page.keyboard.press('Shift');
+    await page.locator(".graph-node[data-node-id='layer:architecture']").focus();
+    await page.keyboard.press('Enter');
+    const layer = page
+      .locator('.detail-drawer .detail-section-title')
+      .filter({ hasText: /^Cached content/ })
+      .first();
+    await layer.waitFor();
+    await shot('1440-turn-flow-inspect-layer');
 
     // ---- Stream lifecycle: closed with the view, re-opened (fresh snapshot) when it returns ----
     // Carry the selected layer back to the conversation without losing the inspection.
     await page.getByRole('button', { name: 'Show with thread' }).click();
     await page.locator('textarea.chat-input').waitFor();
-    await page
-      .locator(".detail-drawer .warden-understanding:not([data-state='loading'])")
-      .waitFor();
+    await layer.waitFor();
     expect(await page.locator('.graph-panel').count()).toBe(0);
     await until(() => !flowOpen(), 'flow:a closed when the graph panel is hidden');
     await page.keyboard.press('Alt+KeyG');
     await until(flowOpen, 'flow:a re-opened by the g hotkey');
-    await page.locator(".graph-node[data-node-id='now:architecture']").waitFor();
+    await page.locator(".graph-node[data-node-id='executor']").waitFor();
 
     // ---- Compact width: the graph fills the center panel with no horizontal page overflow ----
     await page.setViewportSize({ width: 390, height: 844 });

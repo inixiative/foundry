@@ -1,34 +1,17 @@
 import { expect, test } from 'bun:test';
-import { ContextLayer, ContextStack, SignalBus } from '@inixiative/foundry-core';
+import { ContextStack, SignalBus } from '@inixiative/foundry-core';
 import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
 import { Librarian } from '../src/agents/librarian';
-import { oneCall, Warden } from '../src/agents/warden';
+import { fakeChorus } from './helpers/fake-chorus';
 
 async function observedState(failed: boolean) {
   const signals = new SignalBus();
-  const cache = new ContextLayer({ id: 'architecture', segment: 'domain-knowledge' });
-  cache.set('Preserve existing storage values.');
-  const stack = new ContextStack([cache]);
+  const stack = new ContextStack([]);
   const librarian = new Librarian({ stack, signals });
-  const domain = new Warden({
-    domain: 'architecture',
-    cache,
-    signals,
-    guardTriggers: ['Write'],
-    llm: {
-      id: 'parent-guard-state',
-      async complete() {
-        if (failed) throw Error('CONTROLLED_CHECK_UNAVAILABLE');
-        return { model: 'controlled', content: 'NO_COMMENT' };
-      },
-    },
-  });
-  const flow = new FlowOrchestrator({
-    stack,
-    signals,
-    librarian,
-    wardens: new Map([['architecture', domain]]),
-  });
+  const chorus = fakeChorus(['architecture']);
+  // Escalated and not concluded in this answer: the check did not complete.
+  if (failed) chorus.guard.architecture = 'pending';
+  const flow = new FlowOrchestrator({ stack, signals, librarian, chorus: () => chorus.remote });
   const observation = {
     tool: 'Write',
     input: { file_path: 'src/architecture/contacts.ts' },
@@ -43,7 +26,7 @@ async function observedState(failed: boolean) {
       timestamp: 1,
     });
     const originalActivity = structuredClone(librarian.state.recentActivity);
-    const report = await flow.postAction(oneCall(observation));
+    const report = await flow.postAction({ turnId: null, observations: [observation] });
     expect(report.outcomes[0]!.outcome.status).toBe(failed ? 'failed' : 'answered');
     return { originalActivity, activity: structuredClone(librarian.state.recentActivity) };
   } finally {

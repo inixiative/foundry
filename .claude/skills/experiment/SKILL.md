@@ -21,7 +21,7 @@ Templates beside this file: [design.md](design.md) (pre-registration), [review.m
 ## Rules over every step
 
 - **Quota.** The five-hour window counts every agent on the account; agents are the main spend (ten concurrent Opus/Fable agents cost more than the evals: 0.11% → 0.4–0.58% per eval moment while they ran). At most **3 agents** at a time, serialized. **Measure first:** record the window % at the start and end of every eval run and every long agent. From the Foundry checkout (a read of the login's usage, no model call; a window the CLI does not report is left out):
-  `bun -e "import {claudeLimits} from './packages/foundry/src/providers/decision-host'; const s = await claudeLimits(process.cwd()); console.log(s && Object.fromEntries(s.windows.map((w) => [w.id, w.usedPercent])))"`
+  `bun -e "import {claudeLimits} from './packages/foundry/src/providers/claude-limits'; const s = await claudeLimits(process.cwd()); console.log(s && Object.fromEntries(s.windows.map((w) => [w.id, w.usedPercent])))"`
   (The charter eval that wrote `<out>/quota.jsonl` itself was deleted from Oracle on 2026-12-21; git history keeps it at Oracle `6aaee5a`, `migration/foundry-pool-evals/`.)
 - **Cost is measured, never estimated into a decision.** An estimate sizes a ceiling; only the run's measured cost may justify a change.
 - **Checks take the lock.** One full check at a time on the machine, inside a time limit and a memory ceiling: plain `bun run check` (the script runs the repo's chain, `check:all`, through `inixiative-config bounded`, which takes `~/.foundry/check.lock`; never wrap it in `lockf`, and never run `check:all` as the full check). Never `--no-verify`.

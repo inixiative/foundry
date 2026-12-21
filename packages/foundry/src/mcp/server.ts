@@ -29,7 +29,6 @@ import { freezeEvidence, type NativeToolRecord, newId } from '@inixiative/foundr
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ThreadRuntimeManager } from '../agents/thread-runtime';
-import { isThreadKnowledgeLayerId, threadKnowledgeLayerId } from '../agents/warden';
 import { localInventory } from '../devices/local-inventory';
 import { FEEDBACK_ROLE } from '../prompts/instruction-settings';
 import { readOperationSchema } from '../providers/kingdom-access-client';
@@ -174,7 +173,7 @@ export function createFoundryMcpServer(config: FoundryMcpConfig): McpServer {
  * - foundry_device       — bound local device and checkout, without unrelated projects
  * - foundry_check_in     — point to docs for the current work in an admitted turn
  * - foundry_query        — search this thread's current warm layers by topic
- * - foundry_conventions  — instructions / configured domain knowledge / thread knowledge for a domain
+ * - foundry_conventions  — one domain's conventions, from the project's hosted Chorus
  * - foundry_memory       — scoped retained-record search and get by id
  * - foundry_threads      — authorized same-project live sibling summaries
  * - foundry_signal       — refused on the read-only grant; explicit standalone grant only
@@ -405,7 +404,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
         if (detail === 'summary') {
           const summaries = matches.map(
             (l) =>
-              `- **${l.id}** (${partOf(l)}; ${l.state}, ~${estimateTokens(l.content)} tokens): ${l.content.slice(0, 150).replace(/\n/g, ' ')}...`,
+              `- **${l.id}** (configured domain knowledge; ${l.state}, ~${estimateTokens(l.content)} tokens): ${l.content.slice(0, 150).replace(/\n/g, ' ')}...`,
           );
           return {
             status: 'ok',
@@ -415,7 +414,9 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
         await Promise.all(matches.filter((l) => !l.isWarm).map((l) => l.warm()));
         return {
           status: 'ok',
-          text: matches.map((l) => `## ${l.id} (${partOf(l)})\n\n${l.content}`).join('\n\n---\n\n'),
+          text: matches
+            .map((l) => `## ${l.id} (configured domain knowledge)\n\n${l.content}`)
+            .join('\n\n---\n\n'),
         };
       },
     ),
@@ -423,7 +424,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
 
   // Bind the question to the native admission frozen by guarded(). The agent supplies
   // no project, thread, observation history or list of Wardens.
-  if (config.captureOperation && config.runtime?.get(thread.id)?.wardens.size) {
+  if (config.captureOperation && config.runtime?.get(thread.id)?.chorus()) {
     server.tool(
       'foundry_check_in',
       'Find documentation for work your Wardens have not covered. Describe your intent, the relevant project terms and the scope you are unsure of.',
@@ -453,7 +454,8 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
   }
 
   // -----------------------------------------------------------------------
-  // foundry_conventions — instructions / configured knowledge / thread knowledge
+  // foundry_conventions — one domain's conventions, from the project's hosted Chorus
+  // (`chorus.conventions`, R-2026-11-19-03)
   // -----------------------------------------------------------------------
   server.tool(
     'foundry_conventions',
@@ -466,50 +468,28 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
         .describe("The domain (e.g., 'conventions', 'security', 'auth', 'testing')"),
     },
     guarded<{ domain: string }>('foundry_conventions', async ({ domain }) => {
-      const live = authority.domains()?.get(domain);
-      if (live) {
-        const knowledge = live.threadKnowledge;
-        const sections = [
-          `## Instructions (${domain}; configured reviewer/advisor prompts)\n\n### Review\n${live.reviewPrompt}\n\n### Advise\n${live.advisePrompt}`,
-          `## Configured domain knowledge (${domain}; layer ${live.cache.id}, hash ${live.cache.hash ?? 'unavailable'})\n\n${live.cache.content || '(empty)'}`,
-          `## Thread knowledge (${domain}; generated, thread-private; revision ${knowledge.revision}, hash ${knowledge.hash})\n\n${knowledge.content || '(nothing committed yet)'}`,
-        ];
-        return { status: 'ok', text: sections.join('\n\n---\n\n') };
-      }
-      // No live runtime: distinguish the parts by layer identity; instructions are unavailable.
-      const configured = stack.layers.filter(
-        (l) =>
-          l.isWarm &&
-          !isThreadKnowledge(l) &&
-          (l.id.includes('convention') ||
-            l.id.includes('pattern') ||
-            l.id.includes('rule') ||
-            l.id.includes(domain)) &&
-          (l.id.includes(domain) || l.content.toLowerCase().includes(domain.toLowerCase())),
-      );
-      const generated = stack.layers.filter(
-        (l) => l.isWarm && isThreadKnowledge(l) && l.id === threadKnowledgeLayerId(domain),
-      );
-      if (configured.length === 0 && generated.length === 0) {
-        const fallback = findMatchingLayers(stack, `${domain} convention pattern rule`);
-        if (fallback.length === 0)
-          return {
-            status: 'missing',
-            text: `No conventions found for "${domain}". This domain may not have established conventions yet.`,
-          };
+      const chorus = authority.chorus();
+      if (!chorus)
         return {
-          status: 'ok',
-          text: `Found related context for "${domain}" conventions:\n\n${fallback.map((l) => `## ${l.id} (${partOf(l)})\n\n${l.content}`).join('\n\n---\n\n')}`,
+          status: 'unavailable',
+          text: "This thread's project has no Chorus: no hosted Chorus serves it, so there are no domain conventions to read.",
         };
-      }
-      const sections = [
-        `## Instructions (${domain})\n\nUnavailable: no live runtime is bound to this bridge, so reviewer/advisor instructions are not exposed here.`,
-        ...configured.map((l) => `## Configured domain knowledge (${l.id})\n\n${l.content}`),
-        ...generated.map(
-          (l) => `## Thread knowledge (${l.id}; generated, thread-private)\n\n${l.content}`,
-        ),
-      ];
-      return { status: 'ok', text: sections.join('\n\n---\n\n') };
+      const outcome = await chorus.call('chorus.conventions', { domain });
+      if (!outcome.ok)
+        return {
+          status: 'unavailable',
+          text: `The project's Chorus did not answer: ${'refusal' in outcome ? outcome.refusal : outcome.message}.`,
+        };
+      const { found, title, summary } = outcome.result;
+      if (!found)
+        return {
+          status: 'missing',
+          text: `No conventions found for "${domain}". This domain may not have established conventions yet.`,
+        };
+      return {
+        status: 'ok',
+        text: [`## ${title ?? domain}`, summary ?? ''].filter(Boolean).join('\n\n'),
+      };
     }),
   );
 
@@ -1044,16 +1024,6 @@ function refusalText(reason: AuthorityRefusal, phase: 'before' | 'after'): strin
       ? 'No data was read or delivered.'
       : 'A backend read may have occurred before revocation was observed; no data was delivered.';
   return `Foundry authority for this bridge is no longer valid: ${detail[reason]}. ${timing} A new bridge must be created for the current registered thread.`;
-}
-
-function isThreadKnowledge(layer: ContextLayer): boolean {
-  return isThreadKnowledgeLayerId(layer.id);
-}
-
-function partOf(layer: ContextLayer): string {
-  return isThreadKnowledge(layer)
-    ? 'thread knowledge, generated, thread-private'
-    : 'configured domain knowledge';
 }
 
 /** Provenance, hash and bounded excerpt for one retained record. */

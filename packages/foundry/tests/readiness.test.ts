@@ -4,33 +4,24 @@ import { mkdtempSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { regionRoleId } from '../src/agents/region-roster';
 import { inspectReadiness } from '../src/readiness';
 import { ConfigStore, defaultConfig } from '../src/viewer/config';
-import { writeRegions } from './helpers/regions';
 
 function team() {
   const config = defaultConfig();
-  config.apiTokens = true; // OpenAI Wardens on the OpenAI decision provider
-  config.defaults = {
-    ...config.defaults,
-    decisionProvider: 'openai',
-    decisionModel: 'gpt-5.6-luna',
-  };
+  config.apiTokens = true;
   config.agents.worker = {
     id: 'worker',
     kind: 'executor',
     prompt: '',
     enabled: true,
   };
-  // The project's one Warden is its region `docs` (settings declare none).
   const project = mkdtempSync(join(tmpdir(), 'foundry-readiness-project-'));
-  writeRegions(project, [{ id: 'docs', knowledge: '# Docs\n\nPRIVATE_CORPUS\n' }]);
-  config.projects.P = { id: 'P', path: project };
+  config.projects.P = { id: 'P', path: project, chorus: { enabled: true } };
   return config;
 }
 const local = { environment: { OPENAI_API_KEY: 'PRIVATE_KEY' }, which: () => '/controlled/cli' };
-test('readiness resolves effective Wardens without dispatch, loading corpus or exposing secrets', async () => {
+test('readiness says which projects ask for a chorus, without dispatch or exposing secrets', async () => {
   const config = team(),
     before = JSON.stringify(config);
   const fetch = spyOn(globalThis, 'fetch').mockImplementation(
@@ -45,18 +36,7 @@ test('readiness resolves effective Wardens without dispatch, loading corpus or e
     const report = await inspectReadiness(config, local);
     expect(report.configurationReady).toBe(true);
     expect(report.liveAccess).toBe('unverified');
-    expect(report.profiles).toContainEqual(
-      expect.objectContaining({
-        scope: 'P',
-        agentId: regionRoleId('docs'),
-        role: 'warden',
-        domain: 'docs',
-      }),
-    );
-    expect(report.chorus?.find((c) => c.scope === 'P')).toMatchObject({
-      on: true,
-      regions: [{ id: 'docs' }],
-    });
+    expect(report.chorus?.find((c) => c.scope === 'P')).toEqual({ scope: 'P', enabled: true });
     expect(JSON.stringify(report)).not.toContain('PRIVATE_');
     expect(JSON.stringify(config)).toBe(before);
     expect(fetch).not.toHaveBeenCalled();
@@ -74,7 +54,7 @@ test('readiness refuses a hand-named Warden in settings and catches unavailable 
       prompt: 'PRIVATE_WARDEN',
       enabled: true,
     },
-  };
+  } as never;
   let report = await inspectReadiness(config, local);
   expect(report.configurationReady).toBe(false);
   // Settings declare no Wardens: the settings are refused outright.
@@ -96,7 +76,6 @@ test('readiness distinguishes missing native binaries and API credentials', asyn
   expect(report.configurationReady).toBe(false);
   expect(report.issues.some((item) => item.code === 'native-cli-missing')).toBe(true);
   expect(report.issues.some((item) => item.code === 'provider-credential-missing')).toBe(true);
-  expect(report.issues.some((item) => item.code === 'provider-not-constructed')).toBe(false);
 });
 test('readiness reports each enabled native CLI it found, and says how to fix one it did not', async () => {
   const config = defaultConfig();
@@ -120,9 +99,14 @@ test('readiness reports each enabled native CLI it found, and says how to fix on
 
   config.defaults = { ...config.defaults, provider: 'codex', model: 'gpt-5.6-luna' };
   const main = await inspectReadiness(config, { environment: {}, which: () => null });
+  // Only the default worker's CLI stops threads from running; Claude is enabled, not used.
+  expect(main.nativeClis?.map(({ cli, used }) => [cli, used])).toEqual([
+    ['claude', false],
+    ['codex', true],
+  ]);
   expect(
     main.issues.filter((item) => item.code === 'native-cli-missing').map((i) => i.severity),
-  ).toEqual(['error', 'error']);
+  ).toEqual(['warning', 'error']);
   expect(main.configurationReady).toBe(false);
 });
 test('Kingdom inspection enforces the same private-file schema as launch and never claims live access', async () => {
@@ -224,16 +208,11 @@ test('readiness refuses wrong-runtime sources and missing or non-executable help
 
 test('API-key providers with their keys set read as ready', async () => {
   const config = defaultConfig();
-  // The apiTokens path. Main threads run on the five labs, so DeepSeek decides.
+  // The apiTokens path.
   config.apiTokens = true;
-  config.defaults = {
-    provider: 'meta',
-    model: 'muse-spark-1.3',
-    decisionProvider: 'deepseek',
-    decisionModel: 'deepseek-flash',
-  };
+  config.defaults = { provider: 'meta', model: 'muse-spark-1.3' };
   const report = await inspectReadiness(config, {
-    environment: { MODEL_API_KEY: 'synthetic', DEEPSEEK_API_KEY: 'synthetic' },
+    environment: { MODEL_API_KEY: 'synthetic' },
     which: () => null,
   });
   expect(report.issues.some((item) => item.code === 'provider-credential-missing')).toBe(false);
@@ -252,44 +231,7 @@ test('API-key providers with their keys set read as ready', async () => {
     false,
   );
 
-  config.defaults = {
-    provider: 'openai',
-    model: 'gpt-5.6-luna',
-    decisionProvider: 'openai',
-    decisionModel: 'gpt-5.6-luna',
-  };
+  config.defaults = { provider: 'openai', model: 'gpt-5.6-luna' };
   const keyed = await inspectReadiness(config, { environment: {}, which: () => '/controlled/cli' });
   expect(keyed.issues.some((item) => item.code === 'provider-credential-missing')).toBe(true);
-});
-
-test('a native profile on API tokens needs the configured decision provider key, not an OpenAI one', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'foundry-native-profile-'));
-  try {
-    const config = defaultConfig(),
-      sourceId = Bun.randomUUIDv7();
-    config.apiTokens = true;
-    config.defaults = { provider: 'claude-code', model: 'fable' };
-    config.nativeAuthentication = [
-      {
-        id: sourceId,
-        integrationId: Bun.randomUUIDv7(),
-        runtime: 'claude',
-        mode: 'native-profile',
-        profileDirectory: directory,
-      },
-    ];
-    config.defaults.nativeAuthenticationId = sourceId;
-    const codes = async (environment: Record<string, string>) =>
-      (await inspectReadiness(config, { environment, which: () => '/controlled/cli' })).issues.map(
-        (item) => item.code,
-      );
-    expect(await codes({ OPENAI_API_KEY: 'synthetic' })).toContain(
-      'native-profile-decision-provider',
-    );
-    expect(await codes({ ANTHROPIC_API_KEY: 'synthetic' })).not.toContain(
-      'native-profile-decision-provider',
-    );
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
 });

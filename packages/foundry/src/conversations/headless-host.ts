@@ -2,7 +2,7 @@
  * @atlas
  * @kind entrypoint
  * @partOf feature:conversations
- * @uses integration:kingdom, feature:viewer, feature:threads, feature:wardens
+ * @uses integration:kingdom, feature:viewer, feature:threads
  */
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import {
@@ -42,7 +42,7 @@ import { lateConversationWrapper } from './types';
 /**
  * Foundry's conversation host without a native agent: what `start.ts` composes (paired with Kingdom
  * by Foundry's own pairing, the viewer with its Installation sockets and conversation wrapper, the
- * turn path, a factory-built main thread with its runtime and Wardens, `send_to_member` on the tool
+ * turn path, a factory-built main thread with its runtime (no Chorus, so no Wardens), `send_to_member` on the tool
  * registry the native MCP bridge dispatches to), with every model call answered by the parent
  * process over IPC (`headless-host-protocol.ts`). It runs in its own process, as Foundry does beside
  * Kingdom, so a consumer drives the real host without importing its module graph.
@@ -60,7 +60,7 @@ const answers = new Map<
   (answer: { content: string; sends: { member: string; text: string }[] }) => void
 >();
 
-const ask = (role: 'agent' | 'warden', threadId: string | null, text: string) => {
+const ask = (role: 'agent', threadId: string | null, text: string) => {
   const callId = newId('call');
   const answered = new Promise<{ content: string; sends: { member: string; text: string }[] }>(
     (resolve) => answers.set(callId, resolve),
@@ -144,25 +144,9 @@ async function main() {
       return { model: 'headless', content: answer.content };
     },
   };
-  // why: stands where start.ts's subscription decision host does: its id, and a prestart, so Warden caches warm at thread start.
-  const warden: LLMProvider = {
-    id: 'subscription-decisions',
-    prestart() {},
-    async complete(messages, opts) {
-      const answer = await ask('warden', opts?.threadId ?? null, messages.map(textOf).join('\n'));
-      return { model: 'headless', content: answer.content };
-    },
-  };
   const runtime = new ThreadRuntimeManager({
     config,
-    llm: warden,
-    providers: new Map([
-      [agent.id, agent],
-      [warden.id, warden],
-    ]),
     eventStream: events,
-    resolveSource: sourceResolver,
-    learning: { enabled: false },
     conversations: lateConversationWrapper(() => viewer?.conversations ?? undefined),
     secretNote: (messageId) => viewer?.secrets.note(messageId),
     log() {},

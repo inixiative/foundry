@@ -289,7 +289,7 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
     ).toBe(true);
 
     // Subscription policy offers both workers and refuses them as decision sources.
-    const resolution = resolveSubscriptionPolicy(config, { startup: true, cwd: root })!;
+    const resolution = resolveSubscriptionPolicy(config, { startup: true })!;
     expect(resolution.offered).toContain('agy');
     expect(resolution.offered).toContain('gemini-cli');
     expect(resolution.workers.agy).toBeDefined();

@@ -45,15 +45,19 @@ function journal() {
 /** Composed text large enough to be stored by reference in the journal's content store. */
 const BULK = 'SEGMENT TEXT '.repeat(200);
 
-const supplied = (served: object, versions?: object) => ({
+const supplied = () => ({
   status: 'supplied',
   phase: 'advice',
   providerId: 'decisions',
-  messages: [{ role: 'system', content: 'THE COMPOSED INSTRUCTIONS THE WARDEN WAS SENT' }],
+  messages: [{ role: 'system', content: `THE COMPOSED INSTRUCTIONS THE WARDEN WAS SENT ${BULK}` }],
   capturedAt: 1,
-  served,
-  ...(versions ? { versions } : {}),
 });
+
+/** A Warden's run as Chorus reported it, read by one layer. */
+const classified = {
+  finalStage: 0,
+  stages: [{ stage: 0, task: 'point', model: 'claude-haiku-5-5' }],
+};
 
 /** A turn with four Wardens: three NO_COMMENT, one that chimed in. */
 function turnWithWardens(store: LocalSessionStore, t: ReturnType<typeof main>, turnId: string) {
@@ -66,37 +70,21 @@ function turnWithWardens(store: LocalSessionStore, t: ReturnType<typeof main>, t
     phase: 'advice',
     record: {
       trigger: 'user-message',
-      charter: 'charter-abc',
+      rosterRevision: 'r1',
       participants: [
         ...['docs', 'testing', 'security'].map((domain) => ({
           domain,
           outcome: { status: 'answered', result: 'no-comment' },
           snippets: [],
-          segments: {
-            instructions: BULK,
-            domainKnowledge: BULK,
-            threadKnowledge: '',
-          },
-          request: supplied(
-            { model: 'claude-haiku-5-5' },
-            { instructions: 'cv_i', domainKnowledge: 'cv_d' },
-          ),
-          threadKnowledgeRevision: 2,
+          request: supplied(),
+          classified,
         })),
         {
           domain: 'conventions',
           outcome: { status: 'answered', result: 'spoke' },
           snippets: ['Never rename public settings keys (fb_1).'],
-          segments: {
-            instructions: BULK,
-            domainKnowledge: BULK,
-            threadKnowledge: '',
-          },
-          request: supplied(
-            { model: 'claude-haiku-5-5', effort: 'low' },
-            { instructions: 'cv_i', domainKnowledge: 'cv_d' },
-          ),
-          threadKnowledgeRevision: 3,
+          request: supplied(),
+          classified,
         },
       ],
     },
@@ -144,17 +132,12 @@ test('each Warden call reaches Archive as a small reduced entry: state and resul
   expect(byRole.conventions).toMatchObject({
     outcome: 'answered:spoke',
     result: ['Never rename public settings keys (fb_1).'],
-    state: {
-      charter: 'charter-abc',
-      versions: { instructions: 'cv_i', domainKnowledge: 'cv_d' },
-      threadKnowledge: { revision: 3, hash: expect.any(String) },
-    },
+    state: { rosterRevision: 'r1' },
   });
   // NO_COMMENT is recorded: it is the denominator of every exposure count.
   expect(byRole.docs).toMatchObject({ outcome: 'answered:no-comment', result: null });
   expect(mw.find((e) => JSON.parse(e.text).role === 'conventions')).toMatchObject({
     model: 'claude-haiku-5-5',
-    effort: 'low',
   });
   // Re-capturing is stable.
   const again = captureThread(store, snapshot.sourceId, t.id);
@@ -174,58 +157,22 @@ test('a turn a restart interrupted is reduced on start, its raw rows kept', () =
   expect(phases).toContain('advice');
 });
 
-test('raw middleware rows age out after the retention window; reduced rows and exposure remain', () => {
+test('raw middleware rows age out after the retention window; reduced rows remain', () => {
   const store = journal();
   const t = main();
   store.saveThread(t);
   turnWithWardens(store, t, 'turn-1');
   store.completeTurn(t, 'turn-1', 'Done', {}, trace('turn-1'));
-  // A composition version holding the rule (spec B), named by the Warden calls above.
-  store.compositionVersion('conventions', 'instructions', {
-    parts: [{ sv: 'sv1', text: store.putContent('- Never rename public settings keys (fb_1)') }],
-    omitted: [],
-  });
-  const cv = (store as unknown as { query(sql: string): { get(): { id: string } } })
-    .query('SELECT id FROM composition_version')
-    .get().id;
-  store.appendPhase(t, {
-    id: 'advice-cv',
-    turnId: 'turn-1',
-    dispatchId: 'd',
-    phase: 'advice',
-    record: {
-      participants: [
-        {
-          domain: 'conventions',
-          outcome: { status: 'answered', result: 'no-comment' },
-          snippets: [],
-          request: supplied(
-            { model: 'claude-haiku-5-5' },
-            { instructions: cv, domainKnowledge: 'cv_d' },
-          ),
-        },
-      ],
-    },
-  });
   store.compactClosedTurns();
-  const before = store.phasesContaining('(fb_1)', 0);
-  expect(before.map((r) => r.phase)).toEqual(['advice']);
-
   // Inside the window nothing is pruned.
   expect(store.pruneRawMiddleware(Date.now() - 86_400_000).rows).toBe(0);
   // Past it, the raw rows go, the reduced rows stay, and the content only they held is released.
   const pruned = store.pruneRawMiddleware(Date.now() + 1);
-  expect(pruned.rows).toBe(2);
+  expect(pruned.rows).toBe(1);
   expect(pruned.content).toBeGreaterThan(0);
   const phases = store.phaseHistory(t.id).map((p) => p.phase);
   expect(phases.some((p) => p === 'advice')).toBe(false);
-  expect(phases.filter((p) => p === REDUCED_PHASE)).toHaveLength(5);
-  // Exposure is still counted, once, from the reduced row.
-  expect(store.phasesContaining('(fb_1)', 0).map((r) => [r.phase, r.roles])).toEqual([
-    [REDUCED_PHASE, ['conventions']],
-  ]);
-  // The composition version's text survives the sweep.
-  expect(store.compositionsHolding('(fb_1)').has(cv)).toBe(true);
+  expect(phases.filter((p) => p === REDUCED_PHASE)).toHaveLength(4);
 });
 
 function recorder(store: LocalSessionStore) {
@@ -557,11 +504,7 @@ test('a guard outcome landing after its turn closed is reduced at once', () => {
     dispatchId: 'd',
     phase: 'guard-request',
     record: {
-      domain: 'security',
-      request: supplied(
-        { model: 'claude-haiku-5-5' },
-        { instructions: 'cv_g', domainKnowledge: 'cv_d' },
-      ),
+      request: supplied(),
     },
   });
   // A request whose outcome never came is not reduced: it stays raw, and retention keeps it.
@@ -579,12 +522,13 @@ test('a guard outcome landing after its turn closed is reduced at once', () => {
       outcomes: [
         {
           domain: 'security',
-          status: 'completed',
+          outcome: { status: 'answered', result: 'findings' },
           findings: 1,
           notes: ['Secrets in the diff'],
-          requestRecord: 'guard-req',
         },
       ],
+      requestRecord: 'guard-req',
+      rosterRevision: 'r1',
     },
   });
   const late = store.phaseHistory(t.id).find((p) => p.id === 'mw:guard-late:security');
@@ -592,7 +536,8 @@ test('a guard outcome landing after its turn closed is reduced at once', () => {
     role: 'security',
     wraps: 'tool-9',
     result: ['Secrets in the diff'],
-    state: { versions: { instructions: 'cv_g' } },
+    outcome: 'answered:findings',
+    state: { rosterRevision: 'r1' },
     sources: ['guard-late', 'guard-req'],
   });
 });
@@ -607,7 +552,7 @@ test('retention only removes raw rows a reduced row covers', () => {
     turnId: 'turn-1',
     dispatchId: 'd',
     phase: 'guard-request',
-    record: { domain: 'security', request: supplied({ model: 'claude-haiku-5-5' }) },
+    record: { domain: 'security', request: supplied() },
   });
   store.completeTurn(t, 'turn-1', 'Done', {}, trace('turn-1'));
   expect(store.pruneRawMiddleware(Date.now() + 1).rows).toBe(1);

@@ -18,11 +18,6 @@ export const roleNamespace = Object.freeze({
   thread: 'thread',
   /** The role that holds one of Foundry's own scopes (Forge Master, Feedback). */
   scope: 'scope',
-  /**
-   * A project's region: its Warden's agent and role id, and the source ids of its docs (two id
-   * spaces, agents and sources, that never meet). `<name>` is the region id.
-   */
-  region: 'region',
   /** An agent written in settings (an executor): `<name>` is its key in `agents`. */
   agent: 'agent',
 } as const);
@@ -47,24 +42,9 @@ export const namespaceOfRoleId = (roleId: string): RoleNamespace | undefined => 
   return namespace && NAMESPACES.includes(namespace) ? (namespace as RoleNamespace) : undefined;
 };
 
-/**
- * An agent's role id: a written agent (a bare key in `agents`, which may carry no namespace) is
- * `agent:<key>`; a generated agent already carries its namespaced id (a region Warden's
- * `region:<id>`), which is its role.
- */
-export const roleIdOfAgent = (agentId: string): string =>
-  namespaceOfRoleId(agentId) ? agentId : roleIdIn(roleNamespace.agent, agentId);
-
-/** The agent whose role `roleId` is: `agent:<key>`'s key, a generated agent's own id, else none. */
-export const agentIdOfRole = (roleId: string): string | undefined => {
-  const namespace = namespaceOfRoleId(roleId);
-  if (namespace === roleNamespace.agent) return roleNameIn(roleNamespace.agent, roleId);
-  return namespace === roleNamespace.region ? roleId : undefined;
-};
-
 const ID_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/;
 
-/** Whether `value` is a legal name for an id: a region's, a domain's, one part of a role id. Safe as a folder name. */
+/** Whether `value` is a legal name for an id: a domain's, one part of a role id. Safe as a folder name. */
 export const isIdName = (value: unknown): value is string =>
   typeof value === 'string' && ID_NAME.test(value) && !value.includes('..');
 

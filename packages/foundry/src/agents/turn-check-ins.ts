@@ -9,7 +9,7 @@ import { foundryOperation } from '../turns/tool-gate';
 import type { ChorusSettings } from '../viewer/config';
 import type { CheckInEvidence } from './chorus-moment';
 import type { Librarian } from './librarian';
-import type { ToolObservation } from './warden';
+import type { ToolObservation } from './tool-activity';
 
 type CheckInTurn = {
   thread: Thread;

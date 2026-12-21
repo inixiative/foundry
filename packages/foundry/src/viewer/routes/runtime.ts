@@ -92,14 +92,7 @@ import { TurnService, type TurnServiceDeps } from '../../turns/turn-service';
 import { type ConfigStore, steerOnSend } from '../config';
 import { resolveProjectView, resolveThreadView, threadRoleOf } from '../config-resolve';
 import type { ViewerStreams } from '../data-streams';
-import { docSections } from '../doc-sections';
 import { threadToJSON, traceToJSON, validateId } from '../http-helpers';
-import {
-  detectionTests,
-  pipelinePaths,
-  RegionPipelineRuns,
-  regionBuilds,
-} from '../region-pipeline';
 import { projectConcepts, projectOverlaps, threadAtlas } from '../thread-atlas';
 import { ViewerThreadDirectory } from '../thread-directory';
 import { resolveSnooze, type SnoozeRequest } from '../thread-snooze';
@@ -782,7 +775,6 @@ export function registerRuntimeRoutes(
     return c.json(
       turnTimeline(detail, {
         earlierAdvice,
-        learning: localStore.learningHistory(threadId, 1000),
         archive: archiveCapture
           ? { ...(stored ? { stored } : {}), ...(error ? { error } : {}) }
           : null,
@@ -1293,15 +1285,6 @@ export function registerRuntimeRoutes(
       .filter((t) => !t.disposed)
       .map((t) => ({ id: t.id, name: t.meta.name?.text ?? t.meta.description ?? t.id }));
     return c.json(await threadAtlas(localStore, thread.id, project.path, siblings));
-  });
-
-  // A project's doc sections (its chorus regions' docs, split at headings), for Search.
-  app.get('/api/projects/:id/doc-sections', async (c) => {
-    const id = c.req.param('id');
-    const config = projectRegistry?.get(id);
-    if (!config) return c.json({ error: 'project not found' }, 404);
-    const settings = (await deps.configStore?.load())?.projects?.[id];
-    return c.json({ sections: docSections({ path: config.path, chorus: settings?.chorus }) });
   });
 
   // Threads of a project that touch the same Atlas concepts (what Heralds would raise), for Search.
@@ -1844,34 +1827,6 @@ export function registerRuntimeRoutes(
     } catch (error) {
       return c.json({ error: `stop not acknowledged: ${(error as Error).message}` }, 502);
     }
-  });
-
-  // -- The Warden region pipeline: last builds and detection tests; a build only when asked --
-
-  const regionRuns = new RegionPipelineRuns();
-  app.get('/api/regions/pipeline', (c) => {
-    const paths = pipelinePaths();
-    return c.json({
-      paths,
-      builds: regionBuilds(paths),
-      detectionTests: detectionTests(paths),
-      runs: regionRuns.list(),
-    });
-  });
-  app.post('/api/regions/pipeline/runs', async (c) => {
-    if (deps.restartGate?.holding()) return c.json({ error: RESTARTING }, 409);
-    const body: { step?: unknown; commit?: unknown } = await c.req
-      .json<{ step?: unknown; commit?: unknown }>()
-      .catch(() => ({}));
-    if (body.step !== 'region-build')
-      return c.json(
-        { error: 'step must be region-build (the detection test has no runner here)' },
-        400,
-      );
-    if (typeof body.commit !== 'string') return c.json({ error: 'commit is required' }, 400);
-    const run = regionRuns.start(body.commit);
-    if ('error' in run) return c.json(run, 409);
-    return c.json(run, 202);
   });
 
   // -- Seen: the owner looked at the thread; a turn completed after it reads as a new arrival --

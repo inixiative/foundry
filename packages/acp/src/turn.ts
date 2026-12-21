@@ -130,6 +130,7 @@ export class TurnProjection {
           turnId: this.turnId,
           participants: summary?.participants ?? [],
           degraded: summary?.degraded ?? [],
+          unanswered: summary?.unanswered ?? [],
         },
       },
     });
@@ -332,6 +333,7 @@ export class TurnProjection {
       text: `Not accepted by Foundry: ${error.message}`,
       participants: [],
       degraded: [],
+      unanswered: [],
     };
     this.closeContext();
     this.reject(error);

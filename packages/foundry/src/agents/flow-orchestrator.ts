@@ -6,18 +6,17 @@
 // ---------------------------------------------------------------------------
 // Flow Orchestrator — wires the FLOW.md roles into a coherent pipeline
 //
-// Pre-message flow (parallel message decoration, CORE-002):
-//   1. Freeze    — capture the user message, thread state and every domain's
-//                  knowledge revision before any asynchronous work
-//   2. Assess    — every enabled domain assesses that frozen input, in a
-//                  bounded pool; each assessment has its own deadline and
-//                  the whole plan may have one too
-//   3. Compose   — merge in configured order into a sealed, immutable plan
-//                  with explicit decisions, provenance, omissions, conflicts
-//                  and still-outstanding calls
-//   4. Prepare   — hydrateDelta warms and composes the decoration; it does
-//                  NOT commit the delivery ledger, and it reports assessed
-//                  versus delivered revisions separately
+// Foundry holds no Warden. A project's Wardens run on its hosted Chorus, reached through Kingdom;
+// at each trigger point the orchestrator makes one `chorus.*` call and delivers what comes back.
+//
+// Pre-message flow:
+//   1. Freeze    — capture the user message and thread state before any asynchronous work
+//   2. Ask       — one call to the chorus (one per catch-up group of known Wardens)
+//   3. Compose   — each answered Warden is one contribution; a call that brought nothing back is
+//                  recorded once, on the call; the contribution budget turns excess chimes into
+//                  omissions; the plan is sealed
+//   4. Prepare   — hydrateDelta warms and composes the decoration; it does NOT commit the
+//                  delivery ledger
 //   5. Commit    — commitDelivery records what the executor actually received
 //
 // Delivery model (read this before changing hydration; FLOW.md "Delivery"):
@@ -28,63 +27,40 @@
 //   that; a started session resets it, compaction clears it. Stateless providers still receive
 //   every warm layer on every turn, so for them `skipped` stays informational.
 //
-// Timeouts are not cancellations. A timed-out assessment is still
-// running against its provider; the plan records it as outstanding and the
-// orchestrator counts it until it settles. Native cancellation is G5.
-//
 // Post-action flow:
-//   6. Correctness checking — Wardens guard tool observations
+//   6. Correctness checking — one `chorus.guard` over a turn's tool activity
 //   7. Signal reconciliation — Librarian already handles via signal bus
 // ---------------------------------------------------------------------------
 
 import {
   type AdviceOutcome,
-  type AnswerRepair,
   adviceSpoke,
   type ContextStack,
-  callOutcomeLabel,
   computeHash,
   copyMessageIdentity,
-  type GuardCheckOutcome,
-  type LayerState,
   type LogicalMessageIdentity,
   layerPart,
   type MessageDecoration,
   newId,
   type ParticipantRequest,
   type PromptBlock,
-  type ServedModel,
   type Signal,
   type SignalBus,
 } from '@inixiative/foundry-core';
-import { chorusOperationTimeoutMs } from '@inixiative/integrations/contracts';
 import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import {
+  type AdviceCall,
+  type CheckInEvidence,
+  type ChorusGuardOutcome,
   type ClassifiedSummary,
-  classifiedSummary,
-  type DebugReasonReading,
-  type WardenPointer,
-} from '../classify';
-import { DECISION_DEADLINE_MS, QUOTA_PAUSED_REFUSAL } from '../providers/decision-budget';
-import { type CheckInEvidence, chorusMoment } from './chorus-moment';
-import type { Librarian } from './librarian';
-import {
-  type AdviceRequestEvidence,
-  type AdviseOpts,
-  type AdviseResult,
-  activityTools,
-  adviceOutcomeOf,
-  type CacheComposition,
-  type EarlierMessages,
-  type GuardCallEvidence,
+  chorusMoment,
   type GuardFinding,
-  type GuardResult,
-  type PhaseRequestEvidence,
-  renderTurnActivity,
-  type TurnActivity,
-  type Warden,
-} from './warden';
-import { WardenCatchUp } from './warden-catch-up';
+  type UnansweredChorusCall,
+} from './chorus-moment';
+import type { Librarian } from './librarian';
+import { activityTools, type TurnActivity } from './tool-activity';
+import { type EarlierMessages, WardenCatchUp } from './warden-catch-up';
+import type { WardenPointer } from './warden-pointer';
 import type { AdviceTrigger, TriggerPoint } from './warden-triggers';
 import { clipMomentText } from './work-items';
 
@@ -92,39 +68,22 @@ import { clipMomentText } from './work-items';
 // Types
 // ---------------------------------------------------------------------------
 
-/** The three named inputs a domain worked from. Explicit, never inferred. */
-export interface ContributionSegments {
-  /** Stable role guidance the domain advises with. */
-  readonly instructions: string;
-  /** The knowledge revision the domain assessed (frozen at capture). */
-  readonly domainKnowledge: string;
-  /** The thread-state revision the domain assessed (frozen at capture). */
-  readonly threadKnowledge: string;
-}
-
+/** When and against what one Warden's answer was asked. */
 export interface ContributionProvenance {
   readonly inputHash: string;
-  /** Hash of the knowledge revision the domain assessed. */
-  readonly cacheHash: string;
-  readonly cacheState: LayerState;
-  readonly cacheLastWarmed: number | null;
-  /** Hash of the global thread-state the domain was shown. */
+  /** Hash of the thread state the call carried. */
   readonly threadStateHash: string;
-  /** Revision of this domain's own thread knowledge that it assessed with. */
-  readonly threadKnowledgeRevision: number;
-  readonly threadKnowledgeHash: string;
+  /** The Chorus roster the answer came from. */
+  readonly rosterRevision: string;
   readonly startedAt: number;
-  readonly finishedAt?: number;
-  readonly elapsedMs?: number;
+  readonly finishedAt: number;
+  readonly elapsedMs: number;
 }
 
-/** One domain's recorded participation in a turn. */
+/** One Warden's recorded answer at a moment, read off an answered chorus call. */
 export interface WardenContribution {
   readonly domain: string;
-  /**
-   * How its advice call ended: not sent (cold, not held, not admitted), failed (timeout,
-   * provider error, invalid response), or answered (spoke, no-comment, or omitted by the budget).
-   */
+  /** How its answer ended: answered (spoke, no comment, or omitted by the budget), failed, or not sent. */
   readonly outcome: AdviceOutcome;
   /** The trigger point it was asked at. */
   readonly trigger: TriggerPoint;
@@ -134,49 +93,18 @@ export interface WardenContribution {
   readonly confidence: number;
   /** The charter's pointer read off the snippets (`Look over here: …`). */
   readonly pointer?: WardenPointer;
-  /** The sloppy shapes the answer was let in from (protocol `AnswerRepair`); absent when it was exact. */
-  readonly repairs?: readonly AnswerRepair[];
-  readonly segments: ContributionSegments;
-  readonly provenance: ContributionProvenance;
-  /**
-   * The exact provider input this domain was given at this phase, or why no call was made.
-   * Observed at the call boundary; a late answer cannot rewrite it. Not evidence of native receipt.
-   */
-  readonly request: ParticipantRequest;
-  /** A Warden with configured stages: its run, stage by stage (classify), and why it did or did not reach the thread. */
+  /** Its staged run, as Chorus reported it. */
   readonly classified?: ClassifiedSummary;
-  /** The exact input of every stage past the first (the first is `request`), each with its own composition. */
-  readonly stageRequests?: readonly ParticipantRequest[];
+  readonly provenance: ContributionProvenance;
+  /** The call it was asked in, exactly as sent. Not evidence of native receipt. */
+  readonly request: ParticipantRequest;
   /** Skipped unsent on a user message (`not-held`): asked on it with the next one, so not degraded. */
   readonly catchesUp?: true;
   /** The missed user messages it was asked on with this one (`user-message` only). */
   readonly earlier?: { readonly count: number; readonly dropped: number };
 }
 
-/** Live debug: asks one Warden call's why, a call of its own, once its decision is journalled. */
-export type DebugReasonAsk = () => Promise<DebugReasonReading>;
-
-/** A contribution as `_assess` returns it: the ask rides beside it until the plan seals, never in it. */
-type AssessedContribution = WardenContribution & { readonly askDebugReason?: DebugReasonAsk };
-
-/** Splits the asks off the assessed contributions, so the sealed plan holds only data. */
-function contributionsWithoutAsks(assessed: readonly AssessedContribution[]): {
-  contributions: WardenContribution[];
-  asks: Map<string, DebugReasonAsk>;
-} {
-  const asks = new Map<string, DebugReasonAsk>();
-  const contributions = assessed.map(({ askDebugReason, ...contribution }) => {
-    if (askDebugReason) asks.set(contribution.domain, askDebugReason);
-    return contribution;
-  });
-  return { contributions, asks };
-}
-
-/** A cold Warden was given nothing: no call, so no inputs and no missed messages. */
-export const givenNothing = (outcome: AdviceOutcome): boolean =>
-  outcome.status === 'not-sent' && outcome.cause === 'cold';
-
-/** The immutable input every participant assessed. */
+/** The frozen input every call of a moment carried. */
 export interface PlanInput {
   readonly message: string;
   readonly currentMessage?: LogicalMessageIdentity;
@@ -186,66 +114,43 @@ export interface PlanInput {
   readonly capturedAt: number;
 }
 
-/** A provider call that had not settled when the plan was sealed. */
-export interface OutstandingCall {
-  readonly kind: 'advise';
-  readonly participant: string;
-  readonly startedAt: number;
+/** What a moment's calls brought back: each Warden's answer, and every call that brought none. */
+export interface ChorusAnswers {
+  /** Every Warden the answered calls reported, in answer order. */
+  readonly contributions: WardenContribution[];
+  /** The moment's calls that brought back no result, each once. */
+  readonly unanswered: UnansweredChorusCall[];
+  /** The roster the first answered call came from. */
+  readonly rosterRevision?: string;
+  /** A call to the whole chorus (no `domains`) was answered: the chorus's catch-up cursor moves. */
+  readonly wholeChorusAnswered: boolean;
+  /** Known Wardens an answered call covered but did not answer for: they left the roster. */
+  readonly leftRoster: string[];
 }
 
 /** Result of the pre-message flow — a sealed plan of what to inject. */
-export interface InjectionPlan {
+export interface InjectionPlan extends ChorusAnswers {
   /** Layer IDs to hydrate and include. */
   layers: string[];
-  /** Inline snippets from contributing domains, in configured domain order. */
+  /** Inline snippets from contributing Wardens, in answer order. */
   snippets: string[];
   /** Time taken for the full pre-message flow (ms). */
   elapsed: number;
   /** Whether this plan was generated fresh or is a reuse of a previous plan. */
   fresh: boolean;
-  /** The frozen input all participants saw. */
+  /** The frozen input the calls carried. */
   readonly input: PlanInput;
-  /** Every enabled domain, in configured order, with its decision. */
-  readonly contributions: WardenContribution[];
-  /** Domains excluded by policy (budget), never silently. */
+  /** Wardens excluded by policy (budget), never silently. */
   readonly omissions: Array<{ readonly domain: string; readonly reason: string }>;
-  /** Disagreements the composer noticed but did not resolve. */
-  readonly conflicts: Array<{
-    readonly kind: string;
-    readonly domain: string;
-    readonly detail: string;
-  }>;
-  /** Provider calls still running when the plan was sealed. Not cancelled. */
-  readonly outstanding: OutstandingCall[];
   /** When the plan was sealed. Nothing may change it afterwards. */
   readonly sealedAt: number;
 }
 
-/** A call's frozen input as a journalled request, with the model that answered when known. */
-function suppliedRequest(e: PhaseRequestEvidence, served?: ServedModel | null): ParticipantRequest {
-  return {
-    status: 'supplied',
-    phase: e.phase,
-    providerId: e.providerId,
-    messages: e.messages,
-    capturedAt: e.capturedAt,
-    ...(served ? { served } : {}),
-    ...(e.composition ? { composition: e.composition } : {}),
-    ...(e.stage !== undefined ? { stage: e.stage } : {}),
-  };
-}
-
-/** Assessed versus prepared revision of one layer. */
+/** One layer the plan asked for, as prepared. */
 export interface LayerRevision {
   readonly id: string;
-  /** Domain whose cache this layer is, when a domain assessed it. */
-  readonly domain?: string;
-  /** Hash the domain assessed; absent when no domain owns the layer. */
-  readonly assessedHash?: string;
   /** Hash of the content prepared for delivery. */
   readonly deliveredHash: string;
-  /** True when the layer changed between assessment and preparation. */
-  readonly changed: boolean;
 }
 
 /** Result of delta-aware hydration — prepared, not yet delivered. */
@@ -260,7 +165,7 @@ export interface HydrationResult {
   reinjected: string[];
   /** Ledger records to commit once delivery is evidenced. */
   pending: Array<{ id: string; hash: string }>;
-  /** Assessed versus prepared revision for every plan layer that was warm. */
+  /** The prepared revision of every plan layer that was warm. */
   revisions: LayerRevision[];
   /** The composed decoration for the executor. */
   decoration: MessageDecoration;
@@ -292,54 +197,30 @@ export interface InvalidationEvent {
   source?: string;
 }
 
-/** One domain guard's outcome for one observation. Only an `answered` outcome certifies its findings. */
-export interface GuardOutcome {
-  readonly domain: string;
-  /** How the check ended; only `answered` certifies its findings. */
-  readonly outcome: GuardCheckOutcome;
-  readonly findings: number;
-  /** What this domain said (its findings' descriptions), when it spoke. */
-  readonly notes?: readonly string[];
-  /** The check completed with NO_COMMENT: nothing to add. */
-  readonly noComment?: true;
-  /** The sloppy shapes the answer was let in from (protocol `AnswerRepair`); absent when it was exact. */
-  readonly repairs?: readonly AnswerRepair[];
-  readonly error?: string;
-  /** Provider lifecycle classification of a failed call, "unknown", or "not-admitted" when the call was refused before the provider. */
-  readonly admission?: GuardCallEvidence | 'unknown' | 'not-admitted';
-  /** Revision of the domain's own thread understanding that was supplied. */
-  readonly threadKnowledgeRevision?: number;
-  /** The exact guard request supplied to the domain's provider, or why none was made. */
-  readonly request?: ParticipantRequest;
-  /** A Warden with configured stages: its run, stage by stage (classify). */
-  readonly classified?: ClassifiedSummary;
-  /** The exact input of every stage past the first (the first is `request`), each with its own composition. */
-  readonly stageRequests?: readonly ParticipantRequest[];
-}
-
-/** Caller hooks for the post-action flow. `onRequest` fires at each domain's call boundary, before its answer. */
+/** Caller hooks for the post-action flow. */
 export interface GuardPhaseHooks {
-  /** Ask only these Wardens (a retry of the ones that were degraded, FEAT-008); the rest are not asked. */
-  only?: ReadonlySet<string>;
-  onRequest?: (
-    domain: string,
-    request: PhaseRequestEvidence,
-    threadKnowledgeRevision: number,
-  ) => void;
+  /** Name only these Wardens (a retry of the ones that were degraded, FEAT-008). */
+  domains?: readonly string[];
+  /** Called with the call as it will be sent, before it is sent. A throw keeps it unsent. */
+  onRequest?: (request: ParticipantRequest) => void;
 }
 
-/** Result of the post-action flow — findings from guard checks, and which checks did not complete. */
+/** Result of the post-action flow — the guard call's findings and each Warden's check. */
 export interface GuardReport {
-  /** All findings across all domains. */
+  /** All findings across all Wardens. */
   findings: GuardFinding[];
-  /** Which domain guards were triggered (completed or not). */
+  /** Wardens whose check completed. */
   wardensChecked: string[];
-  /** Domains whose guard triggers name none of the activity's tools: not asked. */
-  skipped: string[];
-  /** Per-domain outcome, in configured order. Distinguishes a completed all-clear from a failed or malformed check. */
-  outcomes: GuardOutcome[];
-  /** Domains whose check did not complete: any failure, or not sent because not held, not admitted or over budget. No all-clear exists for them. */
+  /** Per-Warden outcome, as the answer reported it. */
+  outcomes: ChorusGuardOutcome[];
+  /** Wardens whose check did not complete: no all-clear exists for them. */
   failed: string[];
+  /** The guard call, when it brought back no result. */
+  unanswered: UnansweredChorusCall[];
+  /** The roster the answer came from. */
+  rosterRevision?: string;
+  /** The call as sent, or why it was not. */
+  request?: ParticipantRequest;
   /** Time taken for the full guard flow (ms). */
   elapsed: number;
 }
@@ -396,16 +277,12 @@ export interface HandBackMoment {
 
 /**
  * The chorus's answers at a moment between turns: a handoff (`subagent-spawn`, the brief), a work
- * item (`consumed`), a milestone call or a hand-back. Every Warden's decision, delivered on the next
- * turn, or beside a milestone call when it was asked before the call ran.
+ * item (`consumed`), a milestone call, a hand-back, a check-in or a Retry. Delivered on the next
+ * turn, or beside a call when it was asked before the call ran.
  */
-export interface BriefReport {
-  /** The moment the Wardens were given, frozen: the handoff or work item as text. */
+export interface BriefReport extends ChorusAnswers {
+  /** The moment the chorus was given, frozen: the handoff or work item as text. */
   readonly input: PlanInput;
-  /** Per Warden, in configured order: its call outcome (spoke with the brief, no comment, not sent or failed). */
-  readonly contributions: WardenContribution[];
-  /** Calls that timed out and are still running. */
-  readonly outstanding: OutstandingCall[];
   readonly elapsed: number;
   readonly sealedAt: number;
 }
@@ -413,26 +290,17 @@ export interface BriefReport {
 /** Timing and budget settings for the pre-message flow. All bounds are validated. */
 export interface FlowTimingConfig {
   /**
-   * Concurrency bound for domain assessment. Every enabled domain is still
-   * consulted; this only limits how many assess at once. Positive integer.
-   * Default: every domain at once, so advice costs one decision's latency.
+   * How long a layer may take to warm before the turn goes on without it. Default 60 s, the same as
+   * the chorus's own advice call (`chorusOperationTimeoutMs['chorus.advise']`): no turn waits
+   * longer on a cache than on the chorus.
    */
-  maxAdviseParallel?: number;
-  /** Deadline per domain assessment. A late answer is recorded as a timeout. Default: `DECISION_DEADLINE_MS`. */
-  adviseTimeoutMs?: number;
-  /**
-   * Deadline for the whole pre-message flow. Started participants past it are
-   * timeouts; queued ones are excluded. Default: none (per-call deadlines only).
-   */
-  planTimeoutMs?: number;
-  /** Total snippet characters accepted per plan. Excess domains are recorded as omitted. Default: unlimited. */
+  warmTimeoutMs?: number;
+  /** Total snippet characters accepted per plan. Excess Wardens are recorded as omitted. Default: unlimited. */
   contributionBudget?: number;
 }
 
 /** Configuration for the flow orchestrator. */
 export interface FlowOrchestratorConfig extends FlowTimingConfig {
-  /** Wardens, keyed by domain name. Map order is the configured order. */
-  wardens: Map<string, Warden>;
   /** The signal reconciliation coordinator. */
   librarian: Librarian;
   /** The thread's context stack. */
@@ -440,62 +308,38 @@ export interface FlowOrchestratorConfig extends FlowTimingConfig {
   /** Signal bus for emitting orchestration events. */
   signals: SignalBus;
   /**
-   * Dev mode's remote Chorus (R-2026-11-25-05), asked at every moment: while it answers one, each
-   * moment's advice and each turn's guard is one `chorus.*` call shared by the Wardens asked.
+   * The project's hosted Chorus, read at every moment. Undefined: the thread has no Wardens, no
+   * call is made and the moment has no Warden contributions.
    */
-  chorus?: () => ChorusRemote | undefined;
+  chorus: () => ChorusRemote | undefined;
 }
 
-/** How one Warden is asked at a moment: its own `advise`, or its share of the moment's remote call. */
-type AskAdvice = (domain: string, opts: AdviseOpts) => Promise<AdviseResult>;
+/** One call of a moment: the Wardens it names (the whole chorus when absent) and what they missed. */
+interface MomentCall {
+  readonly domains?: readonly string[];
+  readonly earlier?: EarlierMessages;
+}
+
+const WARM_TIMEOUT_MS = 60_000;
+
+const NO_ANSWERS: ChorusAnswers = Object.freeze({
+  contributions: [],
+  unanswered: [],
+  wholeChorusAnswered: false,
+  leftRoster: [],
+});
 
 // ---------------------------------------------------------------------------
 // Flow Orchestrator
 // ---------------------------------------------------------------------------
 
-interface Participant {
-  warden: Warden;
-  cache: string;
-  /** What `cache` is composed of and left out, frozen with it. */
-  cacheComposition: CacheComposition;
-  cacheHash: string;
-  cacheState: LayerState;
-  cacheLastWarmed: number | null;
-  /** This domain's own thread understanding, frozen at capture. */
-  threadKnowledge: string;
-  threadKnowledgeRevision: number;
-  threadKnowledgeHash: string;
-}
-
-/** Shared deadline for one pre-message run. */
-interface PlanClock {
-  readonly deadlineAt?: number;
-  readonly planTimeoutMs?: number;
-  passed(): boolean;
-  /** Milliseconds left before the plan deadline, or undefined when unbounded. */
-  remaining(): number | undefined;
-}
-
-type Raced<T> = { timedOut: false; value: T } | { timedOut: true; reason: string };
-
 export class FlowOrchestrator {
-  /**
-   * Each sealed plan's, brief's and guard report's debug asks by domain. Kept beside the sealed object,
-   * never on it: a plan is cloned as executor evidence, and a function cannot be.
-   */
-  private _debugReasonAsks = new WeakMap<object, ReadonlyMap<string, DebugReasonAsk>>();
-  private _domains: Map<string, Warden>;
   private _librarian: Librarian;
   private _stack: ContextStack;
   private _signals: SignalBus;
-  private _maxAdviseParallel: number;
-  private _adviseTimeoutMs: number;
-  private _planTimeoutMs: number | undefined;
+  private _warmTimeoutMs: number;
   private _contributionBudget: number;
-  private _chorus: (() => ChorusRemote | undefined) | undefined;
-
-  /** Provider calls that timed out but are still running. */
-  private _outstanding = new Set<symbol>();
+  private _chorus: () => ChorusRemote | undefined;
 
   /** The last injection plan produced by preMessage(). */
   private _lastPlan: InjectionPlan | null = null;
@@ -515,42 +359,19 @@ export class FlowOrchestrator {
    * running turn (CLAUDE.md, Communication Channels).
    */
   private _pendingNotes: PromptBlock[] = [];
-  /** Each Warden's cursor over the thread's user messages: what it missed, it is asked on next. */
+  /** The cursors over the thread's user messages: what a Warden missed, it is asked on next. */
   readonly catchUp = new WardenCatchUp();
 
   constructor(config: FlowOrchestratorConfig) {
-    this._domains = config.wardens;
     this._librarian = config.librarian;
     this._stack = config.stack;
     this._signals = config.signals;
-    this._maxAdviseParallel = positiveInteger(
-      'maxAdviseParallel',
-      config.maxAdviseParallel,
-      Number.MAX_SAFE_INTEGER,
-    );
-    this._adviseTimeoutMs = positiveFiniteMs(
-      'adviseTimeoutMs',
-      config.adviseTimeoutMs,
-      DECISION_DEADLINE_MS,
-    )!;
-    this._planTimeoutMs = positiveFiniteMs('planTimeoutMs', config.planTimeoutMs, undefined);
+    this._warmTimeoutMs = positiveFiniteMs('warmTimeoutMs', config.warmTimeoutMs, WARM_TIMEOUT_MS);
     this._contributionBudget = positiveBudget('contributionBudget', config.contributionBudget);
     this._chorus = config.chorus;
 
     // Subscribe to signals that invalidate the current plan
     this._unsubscribes.push(this._signals.onAny((signal) => this._handleInvalidation(signal)));
-  }
-
-  /** The deadlines, concurrency bound and contribution budget this orchestrator runs under, as resolved. */
-  get timing(): Required<Omit<FlowTimingConfig, 'planTimeoutMs'>> & {
-    readonly planTimeoutMs: number | undefined;
-  } {
-    return {
-      maxAdviseParallel: this._maxAdviseParallel,
-      adviseTimeoutMs: this._adviseTimeoutMs,
-      planTimeoutMs: this._planTimeoutMs,
-      contributionBudget: this._contributionBudget,
-    };
   }
 
   /** Whether the current injection plan is stale and should be re-fired. */
@@ -561,14 +382,6 @@ export class FlowOrchestrator {
   /** Pending invalidation events since last preMessage(). */
   get pendingInvalidations(): ReadonlyArray<InvalidationEvent> {
     return this._pendingInvalidations;
-  }
-
-  /**
-   * Provider calls that timed out and have not settled yet. A timeout only
-   * stops waiting; it does not cancel the native request.
-   */
-  get outstandingCalls(): number {
-    return this._outstanding.size;
   }
 
   /** Register a listener for invalidation events (e.g., to trigger re-injection). */
@@ -587,15 +400,13 @@ export class FlowOrchestrator {
   }
 
   // -----------------------------------------------------------------------
-  // Pre-message flow — parallel decoration
+  // Pre-message flow
   // -----------------------------------------------------------------------
 
   /**
-   * Run the pre-message flow: freeze the input, let every enabled domain
-   * assess it concurrently, and compose a sealed plan.
+   * Run the pre-message flow: freeze the input, ask the chorus, and compose a sealed plan.
    *
-   * The full message is passed to advising — no compression, no digestion.
-   * Layers are decorators around the message, not summaries of it.
+   * The full message is passed to the chorus — no compression, no digestion.
    */
   async preMessage(
     message: string,
@@ -639,112 +450,63 @@ export class FlowOrchestrator {
     currentMessage?: LogicalMessageIdentity,
   ): Promise<InjectionPlan> {
     const start = Date.now();
-
-    // 1. Freeze: everything a participant may read is captured now, before
-    //    any await, so every domain sees the same revision.
-    const threadState = this._librarian.layer.content;
     const input: PlanInput = {
-      message,
+      ...this._freeze(message, start),
       ...(currentMessage ? { currentMessage: copyMessageIdentity(currentMessage) } : {}),
-      hash: computeHash(message),
-      threadState,
-      threadStateHash: computeHash(threadState),
-      capturedAt: start,
     };
-    const participants = this._participants();
-    const clock = this._clock(start);
-    const outstanding: OutstandingCall[] = [];
     // A re-fire asks on the same message again; a fresh message is the next one in the thread, and a
     // second prepare of the same logical message keeps its number.
     const seq =
       fresh || !this.catchUp.current
         ? this.catchUp.message(message, currentMessage?.messageId)
         : this.catchUp.current;
-
-    // 2. Assess: the user-message trigger point asks every Warden; each decides under the charter
-    //    (bounded pool).
-    const missed = new Map(
-      participants.map((p) => [p.warden.domain, this.catchUp.missedBy(p.warden.domain, seq)]),
-    );
-    const ask = this._remoteAdvice('user-message', input, participants, missed);
-    const assessments = runBounded(participants, this._maxAdviseParallel, (p) =>
-      this._assess(
-        p,
-        input,
-        clock,
-        outstanding,
-        'user-message',
-        missed.get(p.warden.domain),
-        true,
-        ask,
-      ),
-    );
-    const { contributions, asks } = contributionsWithoutAsks(await assessments);
-    this.catchUp.answered(seq, contributions);
-
-    // 3. Compose in configured order and seal.
-    const plan = this._compose(input, contributions, outstanding, start, fresh);
-    return this._sealedWithAsks(plan, asks);
+    const answers = await this._ask('user-message', input, this._userMessageCalls(seq));
+    this.catchUp.answered(seq, answers.contributions, answers);
+    return this._compose(input, answers, start, fresh);
   }
 
   /**
-   * The debug asks of a sealed plan, brief or guard report, by domain, handed over once: whoever
-   * journals the decision takes them, and a second take gets none, so no call's why is asked twice.
+   * The calls a user message makes: the known Wardens grouped by what they missed. One group, or no
+   * Warden known yet, is one call to the whole chorus (so regions added to the roster appear) with
+   * that group's missed messages, or the chorus's own; more than one group is one call per group,
+   * naming its Wardens.
    */
-  takeDebugReasons(
-    sealed: InjectionPlan | BriefReport | GuardReport,
-  ): ReadonlyMap<string, DebugReasonAsk> {
-    const asks = this._debugReasonAsks.get(sealed) ?? new Map<string, DebugReasonAsk>();
-    this._debugReasonAsks.delete(sealed);
-    return asks;
+  private _userMessageCalls(seq: number): MomentCall[] {
+    const groups = new Map<string, { domains: string[]; earlier?: EarlierMessages }>();
+    for (const domain of this.catchUp.known.keys()) {
+      const earlier = this.catchUp.missedBy(domain, seq);
+      const key = JSON.stringify(earlier ?? null);
+      const group = groups.get(key) ?? { domains: [], ...(earlier ? { earlier } : {}) };
+      group.domains.push(domain);
+      groups.set(key, group);
+    }
+    if (groups.size > 1) return [...groups.values()];
+    const [only] = groups.values();
+    const earlier = only ? only.earlier : this.catchUp.missedByChorus(seq);
+    return [earlier ? { earlier } : {}];
   }
 
-  private _sealedWithAsks<T extends object>(
-    sealed: T,
-    asks: ReadonlyMap<string, DebugReasonAsk>,
-  ): T {
-    if (asks.size) this._debugReasonAsks.set(sealed, asks);
-    return sealed;
-  }
-
-  /** Every Warden with what it would assess against, frozen now, before any await. */
-  private _participants(): Participant[] {
-    return [...this._domains.values()].map((warden) => ({
-      warden,
-      cache: warden.cache.content,
-      cacheComposition: warden.cacheComposition(),
-      cacheHash: warden.cache.hash,
-      cacheState: warden.cache.checkStaleness(),
-      cacheLastWarmed: warden.cache.lastWarmed,
-      threadKnowledge: warden.threadKnowledge.content,
-      threadKnowledgeRevision: warden.threadKnowledge.revision,
-      threadKnowledgeHash: warden.threadKnowledge.hash,
-    }));
-  }
-
-  /** The shared deadline of one fan-out to the chorus, from `start`. */
-  private _clock(start: number, cap?: number): PlanClock {
-    const planTimeoutMs =
-      cap === undefined ? this._planTimeoutMs : Math.min(cap, this._planTimeoutMs ?? cap);
-    const deadlineAt = planTimeoutMs !== undefined ? start + planTimeoutMs : undefined;
+  /** The message and thread state, frozen before any await, so every call of the moment sees the same. */
+  private _freeze(message: string, capturedAt: number): PlanInput {
+    const threadState = this._librarian.layer.content;
     return {
-      deadlineAt,
-      planTimeoutMs,
-      passed: () => deadlineAt !== undefined && Date.now() >= deadlineAt,
-      remaining: () =>
-        deadlineAt === undefined ? undefined : Math.max(0, deadlineAt - Date.now()),
+      message,
+      hash: computeHash(message),
+      threadState,
+      threadStateHash: computeHash(threadState),
+      capturedAt,
     };
   }
 
   // -----------------------------------------------------------------------
-  // Handoff brief — the subagent-spawn trigger point
+  // Moments between turns
   // -----------------------------------------------------------------------
 
   /**
    * The agent handed a task to a subagent: ask the chorus, once, what the subagent must know that
-   * the task text leaves out. Every Warden decides under the charter through the advice protocol
-   * (NO_COMMENT expected). Asked at the call (Claude's pre-use, `ThreadRuntime.briefHandoff`), it is awaited up to
-   * its deadline and rides into the subagent's text; asked when the subagent starts, it never blocks.
+   * the task text leaves out (NO_COMMENT expected). Asked at the call (Claude's pre-use,
+   * `ThreadRuntime.briefHandoff`), it is awaited up to its deadline and rides into the subagent's
+   * text; asked when the subagent starts, it never blocks.
    */
   async brief(handoff: HandoffMoment): Promise<BriefReport> {
     return this._between('subagent-spawn', handoffText(handoff));
@@ -752,8 +514,7 @@ export class FlowOrchestrator {
 
   /**
    * The agent took in a work item (the `consumed` trigger): ask the chorus, once, what of its domain
-   * the work touches. Every Warden answers under the charter through the advice protocol (NO_COMMENT
-   * expected); like a brief, it never blocks, and what is said rides with the next turn.
+   * the work touches (NO_COMMENT expected); it never blocks, and what is said rides with the next turn.
    */
   async consume(item: WorkItemMoment): Promise<BriefReport> {
     return this._between('consumed', workItemText(item));
@@ -761,10 +522,9 @@ export class FlowOrchestrator {
 
   /**
    * The agent is about to reach a milestone (the `milestone` trigger): ask the chorus, once, what its
-   * domain says must happen first. Every Warden answers under the charter through the advice protocol
-   * (NO_COMMENT expected). Asked at the call (Claude's pre-use, `ThreadRuntime.adviseMilestone`), it is
-   * awaited up to its deadline and rides beside the call; asked when the call is observed, it never
-   * blocks and rides the next turn.
+   * domain says must happen first (NO_COMMENT expected). Asked at the call (Claude's pre-use,
+   * `ThreadRuntime.adviseMilestone`), it is awaited up to its deadline and rides beside the call;
+   * asked when the call is observed, it never blocks and rides the next turn.
    */
   async milestone(moment: MilestoneMoment): Promise<BriefReport> {
     return this._between('milestone', milestoneText(moment));
@@ -778,6 +538,11 @@ export class FlowOrchestrator {
     return this._between('hand-back', handBackText(moment));
   }
 
+  /** The agent or its harness asks while a turn runs, over the turn's activity so far. */
+  checkIn(moment: string, evidence: CheckInEvidence): Promise<BriefReport> {
+    return this._between('check-in', moment, [{}], evidence);
+  }
+
   /**
    * Ask the named Wardens again on a moment where they were degraded (FEAT-008): the same moment
    * text, under its own trigger, with the current thread state. Like a brief, it never blocks, and
@@ -788,59 +553,46 @@ export class FlowOrchestrator {
     message: string,
     domains: readonly string[],
   ): Promise<BriefReport> {
-    const report = await this._between(trigger, message, new Set(domains));
+    const report = await this._between(trigger, message, [{ domains }]);
     // A Retry on a user message that answers moves the Warden's cursor, so it is not asked again on it.
-    if (trigger === 'user-message') this.catchUp.answeredMoment(message, report.contributions);
+    if (trigger === 'user-message')
+      this.catchUp.answeredMoment(message, report.contributions, report);
     return report;
   }
 
-  checkIn(moment: string, evidence: CheckInEvidence): Promise<BriefReport> {
-    return this._between('check-in', moment, undefined, evidence);
+  /**
+   * Ask a call that brought back no result again, exactly as it was sent (FEAT-008). A user
+   * message's call that answers moves the cursors it would have moved.
+   */
+  async resend(trigger: AdviceTrigger, unanswered: UnansweredChorusCall): Promise<BriefReport> {
+    const start = Date.now();
+    const moment = sentMoment(unanswered.request);
+    const input = this._freeze(moment, start);
+    const remote = this._chorus();
+    const answers = remote
+      ? await this._answers(trigger, input, [
+          {
+            call: unanswered.domains ? { domains: unanswered.domains } : {},
+            answer: chorusMoment.resendAdvice(remote, unanswered),
+          },
+        ])
+      : NO_ANSWERS;
+    if (trigger === 'user-message')
+      this.catchUp.answeredMoment(moment, answers.contributions, answers);
+    return deepFreeze({ input, ...answers, elapsed: Date.now() - start, sealedAt: Date.now() });
   }
 
-  /** Share the same fan-out for all advice, including an in-flight check-in. */
+  /** One moment between turns: a call to the whole chorus, or the calls given. */
   private async _between(
     trigger: AdviceTrigger,
     message: string,
-    only?: ReadonlySet<string>,
+    calls: readonly MomentCall[] = [{}],
     checkIn?: CheckInEvidence,
   ): Promise<BriefReport> {
     const start = Date.now();
-    const threadState = this._librarian.layer.content;
-    let input: PlanInput = {
-      message,
-      hash: computeHash(message),
-      threadState,
-      threadStateHash: computeHash(threadState),
-      capturedAt: start,
-    };
-    const participants = this._participants().filter((p) => !only || only.has(p.warden.domain));
-    const clock = this._clock(start, checkIn && chorusOperationTimeoutMs['chorus.checkIn']);
-    const outstanding: OutstandingCall[] = [];
-    const ask = this._remoteAdvice(trigger, input, participants, undefined, checkIn);
-    if (checkIn && !ask) {
-      const body = [
-        ...checkIn.earlier.messages,
-        renderTurnActivity(checkIn.activity),
-        `## Current work (check-in)\n${message}`,
-      ].join('\n\n');
-      input = { ...input, message: body, hash: computeHash(body) };
-    }
-    const { contributions, asks } = contributionsWithoutAsks(
-      await runBounded(participants, this._maxAdviseParallel, (p) =>
-        this._assess(p, input, clock, outstanding, trigger, undefined, false, ask),
-      ),
-    );
-    return this._sealedWithAsks(
-      deepFreeze({
-        input,
-        contributions,
-        outstanding,
-        elapsed: Date.now() - start,
-        sealedAt: Date.now(),
-      }),
-      asks,
-    );
+    const input = this._freeze(message, start);
+    const answers = await this._ask(trigger, input, calls, checkIn);
+    return deepFreeze({ input, ...answers, elapsed: Date.now() - start, sealedAt: Date.now() });
   }
 
   /**
@@ -856,254 +608,110 @@ export class FlowOrchestrator {
     return this._pendingNotes;
   }
 
-  /** The moment's shared remote call, when dev mode's Chorus serves it; otherwise each Warden advises. */
-  private _remoteAdvice(
+  /** Ask the chorus at a moment, one call per entry of `calls`; no chorus, no call. */
+  private async _ask(
     trigger: AdviceTrigger,
     input: PlanInput,
-    participants: readonly Participant[],
-    missed?: ReadonlyMap<string, EarlierMessages | undefined>,
+    calls: readonly MomentCall[],
     checkIn?: CheckInEvidence,
-  ): AskAdvice | undefined {
-    const remote = this._chorus?.();
-    if (!remote) return undefined;
-    return chorusMoment.advice(remote, {
+  ): Promise<ChorusAnswers> {
+    const remote = this._chorus();
+    if (!remote) return NO_ANSWERS;
+    return this._answers(
       trigger,
-      checkIn,
-      message: input.message,
-      threadState: input.threadState,
-      members: participants.map((p) => {
-        const earlier = missed?.get(p.warden.domain);
-        return {
-          domain: p.warden.domain,
-          threadKnowledge: p.threadKnowledge,
-          ...(earlier ? { earlier } : {}),
-        };
-      }),
-    });
-  }
-
-  private async _assess(
-    p: Participant,
-    input: PlanInput,
-    clock: PlanClock,
-    outstanding: OutstandingCall[],
-    trigger: AdviceTrigger = 'user-message',
-    earlier?: EarlierMessages,
-    /** A user message's own advice: served warm or skipped, and what it skips it catches up on. */
-    catchingUp = false,
-    /** Dev mode's remote Chorus asked instead: it holds the Warden's instructions and knowledge. */
-    remote?: AskAdvice,
-  ): Promise<AssessedContribution> {
-    const startedAt = Date.now();
-    // Three separately owned segments: configured instructions, configured
-    // domain knowledge, and this domain's own generated understanding of the
-    // thread. The global Librarian thread-state is passed to advise as a
-    // fourth input but is never presented as the domain's thread knowledge.
-    const segments: ContributionSegments = {
-      instructions: remote ? '' : p.warden.advisePrompt,
-      domainKnowledge: remote ? '' : p.cache,
-      threadKnowledge: p.threadKnowledge,
-    };
-    const provenance = (): ContributionProvenance => ({
-      inputHash: input.hash,
-      cacheHash: p.cacheHash,
-      cacheState: p.cacheState,
-      cacheLastWarmed: p.cacheLastWarmed,
-      threadStateHash: input.threadStateHash,
-      threadKnowledgeRevision: p.threadKnowledgeRevision,
-      threadKnowledgeHash: p.threadKnowledgeHash,
-      startedAt,
-      finishedAt: Date.now(),
-      elapsedMs: Date.now() - startedAt,
-    });
-    // Invocation-scoped: the exact input this participant's provider was given, observed at the
-    // call boundary by a closure that belongs to this assessment alone, so concurrent domains can
-    // never be misattributed. A timed-out or failed call keeps its request; a call never made
-    // records why. Recorded input is what the provider interface was given, not native receipt.
-    let observed: AdviceRequestEvidence | null = null;
-    let served: ServedModel | null = null;
-    const request = (outcome: AdviceOutcome, reason: string | undefined): ParticipantRequest =>
-      observed
-        ? suppliedRequest(observed, served)
-        : {
-            status: 'not-sent',
-            phase: 'advice',
-            reason: reason ?? `${callOutcomeLabel(outcome)} before any provider call`,
-          };
-    const decided = (
-      outcome: AdviceOutcome,
-      extra: Partial<
-        Pick<
-          AssessedContribution,
-          | 'reason'
-          | 'layers'
-          | 'snippets'
-          | 'confidence'
-          | 'pointer'
-          | 'repairs'
-          | 'classified'
-          | 'stageRequests'
-          | 'catchesUp'
-          | 'askDebugReason'
-        >
-      > = {},
-    ): AssessedContribution => ({
-      domain: p.warden.domain,
-      outcome,
-      trigger,
-      layers: [],
-      snippets: [],
-      confidence: 0,
-      ...extra,
-      ...(earlier && !givenNothing(outcome)
-        ? { earlier: { count: earlier.messages.length, dropped: earlier.dropped } }
-        : {}),
-      segments: givenNothing(outcome)
-        ? { instructions: '', domainKnowledge: '', threadKnowledge: '' }
-        : segments,
-      provenance: provenance(),
-      request: request(outcome, extra.reason),
-    });
-    const notSent = (cause: Extract<AdviceOutcome, { status: 'not-sent' }>['cause']) =>
-      ({ status: 'not-sent', cause }) as const;
-    const failed = (cause: Extract<AdviceOutcome, { status: 'failed' }>['cause']) =>
-      ({ status: 'failed', cause }) as const;
-
-    if (!remote && !p.cache) return decided(notSent('cold'), { reason: 'cold-cache' });
-    // Queued behind the pool until the plan deadline passed: never sent.
-    if (clock.passed()) return decided(notSent('not-admitted'), { reason: 'deadline-queued' });
-
-    const opts: AdviseOpts = {
-      cache: p.cache,
-      cacheComposition: p.cacheComposition,
-      threadKnowledge: p.threadKnowledge,
-      observeRequest: (evidence) => {
-        observed = evidence;
-      },
-      observeServed: (value) => {
-        served = value;
-      },
-      timeoutMs: Math.min(this._adviseTimeoutMs, clock.remaining() ?? Number.POSITIVE_INFINITY),
-      trigger,
-      ...(earlier ? { earlier } : {}),
-      ...(catchingUp ? { heldOnly: true } : {}),
-    };
-    const task = (
-      remote
-        ? remote(p.warden.domain, opts)
-        : p.warden.advise(input.message, input.threadState, opts)
-    ).then(
-      (result) => ({ kind: 'result' as const, result }),
-      (err: unknown) => ({
-        kind: 'error' as const,
-        error: (err as Error)?.message ?? String(err),
-      }),
+      input,
+      calls.map((call) => ({
+        call,
+        answer: chorusMoment.advice(remote, {
+          trigger,
+          message: input.message,
+          threadState: input.threadState,
+          ...(call.domains ? { domains: call.domains } : {}),
+          ...(call.earlier ? { earlier: call.earlier } : {}),
+          ...(checkIn ? { checkIn } : {}),
+        }),
+      })),
     );
-    const raced = await this._raceDeadline(task, this._adviseTimeoutMs, 'advise', clock);
+  }
 
-    if (raced.timedOut) {
-      // The late answer, whenever it arrives, is ignored: the plan is sealed.
-      // The provider call itself is still running; count it until it settles.
-      this._trackOutstanding(task);
-      outstanding.push({ kind: 'advise', participant: p.warden.domain, startedAt });
-      return decided(failed('timeout'), { reason: raced.reason });
+  /** Each answered call's Wardens as contributions, each call that brought nothing back once. */
+  private async _answers(
+    trigger: AdviceTrigger,
+    input: PlanInput,
+    asked: ReadonlyArray<{ readonly call: MomentCall; readonly answer: Promise<AdviceCall> }>,
+  ): Promise<ChorusAnswers> {
+    const startedAt = Date.now();
+    const known = [...this.catchUp.known.keys()];
+    const settled = await Promise.all(
+      asked.map(async ({ call, answer }) => ({ call, answer: await answer })),
+    );
+    const finishedAt = Date.now();
+    const contributions: WardenContribution[] = [];
+    const unanswered: UnansweredChorusCall[] = [];
+    const leftRoster: string[] = [];
+    let rosterRevision: string | undefined;
+    let wholeChorusAnswered = false;
+    for (const { call, answer } of settled) {
+      if (!answer.answered) {
+        unanswered.push(answer.unanswered);
+        continue;
+      }
+      rosterRevision ??= answer.rosterRevision;
+      if (!call.domains) wholeChorusAnswered = true;
+      const provenance: ContributionProvenance = {
+        inputHash: input.hash,
+        threadStateHash: input.threadStateHash,
+        rosterRevision: answer.rosterRevision,
+        startedAt,
+        finishedAt,
+        elapsedMs: finishedAt - startedAt,
+      };
+      const earlier = call.earlier
+        ? { earlier: { count: call.earlier.messages.length, dropped: call.earlier.dropped } }
+        : {};
+      for (const c of answer.contributions)
+        contributions.push({
+          ...c,
+          trigger,
+          provenance,
+          request: answer.request,
+          ...earlier,
+          // Skipped unsent on a user message: it catches up on the next one, so it is not degraded.
+          ...(trigger === 'user-message' &&
+          c.outcome.status === 'not-sent' &&
+          c.outcome.cause === 'not-held'
+            ? { catchesUp: true as const }
+            : {}),
+        });
+      const heard = new Set(answer.contributions.map((c) => c.domain));
+      for (const domain of call.domains ?? known)
+        if (!heard.has(domain) && !leftRoster.includes(domain)) leftRoster.push(domain);
     }
-    const settled = raced.value;
-    if (settled.kind === 'error')
-      return decided(failed('provider-error'), { reason: settled.error });
-    const { result } = settled;
-    // A staged Warden's run is journalled whatever it decided, with every later stage's exact input.
-    const staged = {
-      ...(result.classified ? { classified: classifiedSummary(result.classified) } : {}),
-      ...(result.stageRequests?.length
-        ? { stageRequests: result.stageRequests.map((e) => suppliedRequest(e)) }
-        : {}),
+    return {
+      contributions,
+      unanswered,
+      ...(rosterRevision ? { rosterRevision } : {}),
+      wholeChorusAnswered,
+      leftRoster,
     };
-    const outcome = adviceOutcomeOf(result);
-    if (outcome.status === 'failed') return decided(outcome, { reason: result.error, ...staged });
-    if (outcome.status === 'not-sent')
-      return decided(outcome, {
-        reason: result.notSent?.reason,
-        // Skipped unsent on a user message: it catches up on the next one, so it is not degraded.
-        // A used-up quota is said once in the strip, not as a degraded Warden every round.
-        ...(catchingUp &&
-        (outcome.cause === 'not-held' || result.notSent?.reason === QUOTA_PAUSED_REFUSAL)
-          ? { catchesUp: true as const }
-          : {}),
-        ...staged,
-      });
-    const repaired = {
-      ...(result.repairs?.length ? { repairs: result.repairs } : {}),
-      ...(result.askDebugReason ? { askDebugReason: result.askDebugReason } : {}),
-    };
-    if (outcome.result === 'no-comment') return decided(outcome, { ...repaired, ...staged });
-    return decided(outcome, {
-      layers: [...result.layers],
-      snippets: [...result.snippets],
-      confidence: result.confidence,
-      ...(result.pointer ? { pointer: result.pointer } : {}),
-      ...repaired,
-      ...staged,
-    });
   }
 
   /**
-   * Wait for `task` up to its own deadline or the plan deadline, whichever is
-   * sooner. Reports which deadline fired. Never cancels the task.
-   */
-  private async _raceDeadline<T>(
-    task: Promise<T>,
-    perCallMs: number,
-    kind: 'advise',
-    clock: PlanClock,
-  ): Promise<Raced<T>> {
-    const remaining = clock.remaining();
-    const planBound = remaining !== undefined && remaining < perCallMs;
-    const waitMs = planBound ? remaining : perCallMs;
-    const reason = planBound
-      ? `plan deadline ${clock.planTimeoutMs}ms reached before ${kind} answered`
-      : `no answer within ${perCallMs}ms`;
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), waitMs);
-    });
-    try {
-      const outcome = await Promise.race([task.then((value) => ({ value })), deadline]);
-      if (outcome === 'timeout') return { timedOut: true, reason };
-      return { timedOut: false, value: outcome.value };
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  }
-
-  private _trackOutstanding(task: Promise<unknown>): void {
-    const token = Symbol('outstanding');
-    this._outstanding.add(token);
-    void task.finally(() => {
-      this._outstanding.delete(token);
-    });
-  }
-
-  /**
-   * Merge contributions into a sealed plan. Order is the configured domain
-   * order regardless of completion order. Budget exclusions become omissions.
-   * The user message is carried verbatim, never rewritten.
+   * Seal the plan in answer order. Budget exclusions become omissions. The user message is carried
+   * verbatim, never rewritten.
    */
   private _compose(
     input: PlanInput,
-    assessed: WardenContribution[],
-    outstanding: OutstandingCall[],
+    answers: ChorusAnswers,
     startTime: number,
     fresh: boolean,
   ): InjectionPlan {
     const layerSet = new Set<string>();
     const snippets: string[] = [];
     const omissions: Array<{ domain: string; reason: string }> = [];
-    const conflicts: Array<{ kind: string; domain: string; detail: string }> = [];
     let budgetUsed = 0;
 
-    const contributions = assessed.map((c) => {
+    const contributions = answers.contributions.map((c) => {
       if (!adviceSpoke(c.outcome)) return c;
       const size = c.snippets.join('\n').length;
       if (budgetUsed + size > this._contributionBudget) {
@@ -1120,19 +728,17 @@ export class FlowOrchestrator {
       return c;
     });
 
-    const plan: InjectionPlan = {
+    return deepFreeze({
+      ...answers,
+      contributions,
       layers: [...layerSet],
       snippets,
       elapsed: Date.now() - startTime,
       fresh,
       input,
-      contributions,
       omissions,
-      conflicts,
-      outstanding,
       sealedAt: Date.now(),
-    };
-    return deepFreeze(plan);
+    });
   }
 
   /**
@@ -1150,20 +756,11 @@ export class FlowOrchestrator {
    *
    * Nothing is committed here. The ledger only changes through
    * commitDelivery(), after the executor has demonstrably received the turn.
-   *
-   * The plan assessed a frozen revision; preparation reads the layer as it is
-   * now. Both hashes are reported per layer so a changed cache is visible
-   * rather than mislabelled as the assessed one.
    */
   async hydrateDelta(plan: InjectionPlan): Promise<HydrationResult> {
     const layerIds = new Set(plan.layers);
     const ledger = this._librarian.state.injectedLayers;
     const ledgerMap = new Map(ledger.map((r) => [r.id, r]));
-    const assessedByLayer = new Map<string, { domain: string; hash: string }>();
-    for (const c of plan.contributions) {
-      const cacheId = this._domains.get(c.domain)?.cache.id;
-      if (cacheId) assessedByLayer.set(cacheId, { domain: c.domain, hash: c.provenance.cacheHash });
-    }
 
     // Point selecting sources at the frozen message. Only layers with a
     // focusable source go stale for this; the executor includes every warm
@@ -1191,13 +788,7 @@ export class FlowOrchestrator {
       const layer = this._stack.getLayer(id);
       if (!layer?.isWarm || !layer.content) continue;
 
-      const assessed = assessedByLayer.get(id);
-      revisions.push({
-        id,
-        ...(assessed ? { domain: assessed.domain, assessedHash: assessed.hash } : {}),
-        deliveredHash: layer.hash,
-        changed: assessed !== undefined && assessed.hash !== layer.hash,
-      });
+      revisions.push({ id, deliveredHash: layer.hash });
 
       const prev = ledgerMap.get(id);
       // The ledger keys a layer by the hash of the part the executor assembles (prompt + content).
@@ -1222,9 +813,6 @@ export class FlowOrchestrator {
       parts.push(plan.snippets.join('\n'));
     }
 
-    const deliveredByDomain = new Map<string, string>();
-    for (const [domain, warden] of this._domains) deliveredByDomain.set(domain, warden.cache.hash);
-
     return {
       content: parts.join('\n\n---\n\n'),
       injected,
@@ -1233,25 +821,19 @@ export class FlowOrchestrator {
       pending,
       revisions,
       // Notes that arrived since the last turn (handoff briefs) ride with this one.
-      decoration: composeDecoration(
-        plan,
-        deliveredByDomain,
-        this._pendingNotes.splice(0),
-        this._librarian,
-      ),
+      decoration: composeDecoration(plan, this._pendingNotes.splice(0), this._librarian),
       warmShortfalls,
     };
   }
 
   /**
-   * Warm caches without ever holding the turn: each gets the advise deadline, and a timeout or a
+   * Warm caches without ever holding the turn: each gets the warm deadline, and a timeout or a
    * failure comes back as a shortfall instead of throwing. A late warm keeps running and lands for a
    * later turn.
    */
   async warmWithin(
     warms: ReadonlyArray<{ id: string; warm: () => Promise<unknown> }>,
   ): Promise<WarmShortfall[]> {
-    const unbounded: PlanClock = { passed: () => false, remaining: () => undefined };
     const results = await Promise.all(
       warms.map(async ({ id, warm }): Promise<WarmShortfall | null> => {
         const settled = Promise.resolve()
@@ -1260,10 +842,14 @@ export class FlowOrchestrator {
             () => null,
             (error: unknown) => (error instanceof Error ? error.message : String(error)),
           );
-        const raced = await this._raceDeadline(settled, this._adviseTimeoutMs, 'advise', unbounded);
-        if (raced.timedOut)
-          return { id, outcome: 'timeout', reason: `not warm within ${this._adviseTimeoutMs}ms` };
-        return raced.value === null ? null : { id, outcome: 'error', reason: raced.value };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<'late'>((resolve) => {
+          timer = setTimeout(() => resolve('late'), this._warmTimeoutMs);
+        });
+        const outcome = await Promise.race([settled, late]).finally(() => clearTimeout(timer));
+        if (outcome === 'late')
+          return { id, outcome: 'timeout', reason: `not warm within ${this._warmTimeoutMs}ms` };
+        return outcome === null ? null : { id, outcome: 'error', reason: outcome };
       }),
     );
     return results.filter((shortfall): shortfall is WarmShortfall => shortfall !== null);
@@ -1312,140 +898,71 @@ export class FlowOrchestrator {
   // Post-action flow — correctness checking
   // -----------------------------------------------------------------------
 
-  /** Whether some Warden's guard triggers name this tool: the calls a turn's activity collects. */
-  guardsTool(tool: string): boolean {
-    for (const warden of this._domains.values()) if (warden.guardTriggers.has(tool)) return true;
-    return false;
-  }
-
   /**
-   * Run the post-action flow over a turn's activity (one call in `per-call` mode): trigger-gate it
-   * to the right Wardens, ask each once, and collect findings.
+   * Run the post-action flow over a turn's activity (one call in `per-call` mode): one
+   * `chorus.guard`, each Warden's check read off the answer. No chorus, no call.
    */
   async postAction(activity: TurnActivity, hooks?: GuardPhaseHooks): Promise<GuardReport> {
     const start = Date.now();
-    const threadState = this._librarian.layer.content;
-
-    // The agent-action trigger point asks every domain whose guard triggers name a call of the activity.
-    const domainsToCheck: Warden[] = [];
-    const skipped: string[] = [];
-    for (const [, warden] of this._domains) {
-      if (hooks?.only && !hooks.only.has(warden.domain)) continue;
-      if (warden.guards(activity)) domainsToCheck.push(warden);
-      else skipped.push(warden.domain);
+    const remote = this._chorus();
+    if (!remote)
+      return {
+        findings: [],
+        wardensChecked: [],
+        outcomes: [],
+        failed: [],
+        unanswered: [],
+        elapsed: 0,
+      };
+    const domains = hooks?.domains;
+    const built = chorusMoment.guardRequest(remote, {
+      activity,
+      threadState: this._librarian.layer.content,
+      ...(domains ? { domains } : {}),
+    });
+    // The call as it will be sent is handed to the caller first; a refusal there keeps it unsent.
+    let refused: string | undefined;
+    try {
+      hooks?.onRequest?.(built.request);
+    } catch (error) {
+      refused = (error as Error)?.message ?? String(error);
     }
-
-    // Freeze each domain's OWN thread understanding before any await, so every guard checks
-    // against one revision and no other domain's private interpretation can enter its request.
-    const frozen = domainsToCheck.map((d) => ({
-      threadKnowledge: d.threadKnowledge.content,
-      threadKnowledgeRevision: d.threadKnowledge.revision,
-    }));
-
-    // Run guards in parallel. Each domain's exact request is observed at its call boundary (and handed to
-    // the caller's hook before any answer). A guard that throws is a failed check, never an all-clear; if it
-    // threw before its request was observed, the request is unobserved, not "not sent".
-    const observed: Array<PhaseRequestEvidence | null> = domainsToCheck.map(() => null);
-    // Dev mode's remote Chorus checks every gated Warden in one call, built once and sent as journalled.
-    const remote = this._chorus?.();
-    const remoteGuard = remote
-      ? chorusMoment.guard(remote, {
-          activity,
-          threadState,
-          members: domainsToCheck.map((d, i) => ({
-            domain: d.domain,
-            threadKnowledge: frozen[i].threadKnowledge,
-          })),
-          deadlineMs: this._adviseTimeoutMs,
-        })
-      : undefined;
-    const results: GuardResult[] = await Promise.all(
-      domainsToCheck.map((d, i) => {
-        const opts = {
-          ...frozen[i],
-          observeRequest: (evidence: PhaseRequestEvidence) => {
-            observed[i] = evidence;
-            hooks?.onRequest?.(d.domain, evidence, frozen[i].threadKnowledgeRevision);
+    const call = refused
+      ? ({
+          answered: false,
+          unanswered: {
+            operation: 'chorus.guard',
+            ...(domains ? { domains } : {}),
+            kind: 'not-sent',
+            reason: refused.slice(0, 500),
+            request: built.request,
           },
+        } as const)
+      : await chorusMoment.guard(remote, built, domains);
+    const report: GuardReport = call.answered
+      ? {
+          findings: [...call.findings],
+          wardensChecked: call.outcomes
+            .filter((o) => o.outcome.status === 'answered')
+            .map((o) => o.domain),
+          outcomes: [...call.outcomes],
+          failed: call.outcomes.filter((o) => o.outcome.status !== 'answered').map((o) => o.domain),
+          unanswered: [],
+          rosterRevision: call.rosterRevision,
+          request: call.request,
+          elapsed: Date.now() - start,
+        }
+      : {
+          findings: [],
+          wardensChecked: [],
+          outcomes: [],
+          failed: [],
+          unanswered: [call.unanswered],
+          request: built.request,
+          elapsed: Date.now() - start,
         };
-        return (
-          remoteGuard ? remoteGuard(d.domain, opts) : d.guard(activity, threadState, opts)
-        ).catch((err: unknown): GuardResult => {
-          // A refusal raised at the boundary (e.g. the caller's journal refused the request) is not a provider error:
-          // no provider call was admitted. The prepared input is retained either way.
-          const refused = (err as { admission?: unknown })?.admission === 'not-admitted';
-          return {
-            findings: [],
-            outcome: refused
-              ? { status: 'not-sent', cause: 'not-admitted' }
-              : { status: 'failed', cause: 'provider-error' },
-            admission: refused ? 'not-admitted' : 'unknown',
-            error: String((err as Error)?.message ?? err).slice(0, 200),
-            threadKnowledgeRevision: frozen[i].threadKnowledgeRevision,
-            request: observed[i]
-              ? {
-                  status: 'supplied',
-                  phase: observed[i]!.phase,
-                  providerId: observed[i]!.providerId,
-                  messages: observed[i]!.messages,
-                  capturedAt: observed[i]!.capturedAt,
-                }
-              : {
-                  status: 'unobserved',
-                  phase: 'guard',
-                  reason: 'guard threw before its request was observed',
-                },
-          };
-        });
-      }),
-    );
 
-    // Collect findings and per-domain outcomes
-    const findings: GuardFinding[] = [];
-    const wardensChecked: string[] = [];
-    const outcomes: GuardOutcome[] = [];
-    const asks = new Map<string, DebugReasonAsk>();
-    for (let i = 0; i < domainsToCheck.length; i++) {
-      const r = results[i];
-      wardensChecked.push(domainsToCheck[i].domain);
-      const answered = r.outcome.status === 'answered';
-      if (answered) findings.push(...r.findings);
-      outcomes.push({
-        domain: domainsToCheck[i].domain,
-        outcome: r.outcome,
-        findings: answered ? r.findings.length : 0,
-        ...(answered && r.findings.length
-          ? { notes: r.findings.slice(0, 8).map((f) => f.description.slice(0, 500)) }
-          : {}),
-        ...(answered && r.noComment ? { noComment: true as const } : {}),
-        ...(answered && r.repairs?.length ? { repairs: r.repairs } : {}),
-        ...(r.error !== undefined ? { error: r.error } : {}),
-        ...(r.admission !== undefined ? { admission: r.admission } : {}),
-        ...(r.threadKnowledgeRevision !== undefined
-          ? { threadKnowledgeRevision: r.threadKnowledgeRevision }
-          : {}),
-        request: r.request,
-        ...(r.classified ? { classified: classifiedSummary(r.classified) } : {}),
-        ...(r.stageRequests?.length
-          ? {
-              stageRequests: r.stageRequests.map((e) => suppliedRequest(e)),
-            }
-          : {}),
-      });
-      if (r.askDebugReason) asks.set(domainsToCheck[i].domain, r.askDebugReason);
-    }
-    // Not completed: failed, or refused unsent by the queue or role budget (a cold Warden has nothing to check yet).
-    const failed = outcomes
-      .filter(
-        (o) =>
-          o.outcome.status === 'failed' ||
-          (o.outcome.status === 'not-sent' &&
-            (o.outcome.cause === 'not-admitted' ||
-              o.outcome.cause === 'not-held' ||
-              o.outcome.cause === 'over-budget')),
-      )
-      .map((o) => o.domain);
-
+    await this._emitFindings(report.findings, activity);
     // Emit tool observation signal for the Librarian's thread-state
     await this._signals.emit({
       id: newId('flow-obs'),
@@ -1460,26 +977,93 @@ export class FlowOrchestrator {
           ...(o.callId ? { callId: o.callId } : {}),
         })),
         filesAffected: [...new Set(activity.observations.flatMap((o) => o.filesAffected ?? []))],
-        guardsRan: wardensChecked,
-        guardsSkipped: skipped,
-        guardOutcomes: outcomes,
-        guardsFailed: failed,
-        findingsCount: findings.length,
+        guardsRan: report.wardensChecked,
+        guardOutcomes: report.outcomes,
+        guardsFailed: report.failed,
+        findingsCount: report.findings.length,
       },
       timestamp: Date.now(),
     });
 
-    return this._sealedWithAsks(
-      {
-        findings,
-        wardensChecked,
-        skipped,
-        outcomes,
-        failed,
+    return report;
+  }
+
+  /**
+   * Ask a guard call that brought back no result again, exactly as it was sent (FEAT-008), under the
+   * same caller hooks as a guard.
+   */
+  async resendGuard(
+    unanswered: UnansweredChorusCall,
+    hooks?: Pick<GuardPhaseHooks, 'onRequest'>,
+  ): Promise<GuardReport> {
+    const start = Date.now();
+    const remote = this._chorus();
+    if (!remote)
+      return {
+        findings: [],
+        wardensChecked: [],
+        outcomes: [],
+        failed: [],
+        unanswered: [],
+        elapsed: 0,
+      };
+    hooks?.onRequest?.(unanswered.request);
+    const call = await chorusMoment.resendGuard(remote, unanswered);
+    if (!call.answered)
+      return {
+        findings: [],
+        wardensChecked: [],
+        outcomes: [],
+        failed: [],
+        unanswered: [call.unanswered],
+        request: unanswered.request,
         elapsed: Date.now() - start,
-      },
-      asks,
-    );
+      };
+    await this._emitFindings(call.findings);
+    return {
+      findings: [...call.findings],
+      wardensChecked: call.outcomes
+        .filter((o) => o.outcome.status === 'answered')
+        .map((o) => o.domain),
+      outcomes: [...call.outcomes],
+      failed: call.outcomes.filter((o) => o.outcome.status !== 'answered').map((o) => o.domain),
+      unanswered: [],
+      rosterRevision: call.rosterRevision,
+      request: call.request,
+      elapsed: Date.now() - start,
+    };
+  }
+
+  /**
+   * Each guard finding as a signal for the Librarian: audit evidence, never a human correction, so
+   * it is never pinned. A resent call's activity is not at hand; its findings carry none.
+   */
+  private async _emitFindings(
+    findings: readonly GuardFinding[],
+    activity?: TurnActivity,
+  ): Promise<void> {
+    const tools = activity ? activityTools(activity) : [];
+    for (const finding of findings)
+      await this._signals.emit({
+        id: newId(`${finding.domain}-guard`),
+        kind: 'guard_finding',
+        source: `${finding.domain}-warden`,
+        content: {
+          domain: finding.domain,
+          severity: finding.severity,
+          description: finding.description,
+          location: finding.location,
+          ...(activity
+            ? {
+                tool: tools.join(', '),
+                tools,
+                turnId: activity.turnId,
+                calls: activity.observations.length,
+              }
+            : {}),
+        },
+        timestamp: Date.now(),
+      });
   }
 
   // -----------------------------------------------------------------------
@@ -1553,19 +1137,7 @@ export class FlowOrchestrator {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function positiveInteger(name: string, value: number | undefined, fallback: number): number {
-  if (value === undefined) return fallback;
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer, got ${value}`);
-  }
-  return value;
-}
-
-function positiveFiniteMs(
-  name: string,
-  value: number | undefined,
-  fallback: number | undefined,
-): number | undefined {
+function positiveFiniteMs(name: string, value: number | undefined, fallback: number): number {
   if (value === undefined) return fallback;
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     throw new Error(`${name} must be a finite positive number of milliseconds, got ${value}`);
@@ -1581,28 +1153,29 @@ function positiveBudget(name: string, value: number | undefined): number {
   return value;
 }
 
-/** Run `fn` over `items` with at most `limit` in flight; results keep item order. */
-async function runBounded<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await fn(items[index], index);
-    }
-  });
-  await Promise.all(workers);
-  return results;
+/** The moment a journalled call carried: its `input.moment`, read off the request as sent. */
+function sentMoment(request: ParticipantRequest): string {
+  if (request.status !== 'supplied') return '';
+  try {
+    const sent = JSON.parse(String(request.messages[0]?.content ?? '')) as {
+      input?: { moment?: unknown };
+    };
+    return typeof sent.input?.moment === 'string' ? sent.input.moment : '';
+  } catch {
+    return '';
+  }
 }
+
+/** Every Warden decoration participant carries empty segments: Foundry composes no Warden text. */
+const EMPTY_SEGMENTS = Object.freeze({
+  instructions: '',
+  domainKnowledge: '',
+  threadKnowledge: '',
+});
 
 /** Build the executor-facing decoration from a sealed plan, plus notes held for this turn. */
 function composeDecoration(
   plan: InjectionPlan,
-  deliveredByDomain: Map<string, string>,
   notes: readonly PromptBlock[],
   librarian: Librarian,
 ): MessageDecoration {
@@ -1613,20 +1186,13 @@ function composeDecoration(
   const decisions = plan.contributions
     .filter((c) => c.outcome.status === 'answered' && c.outcome.result === 'omitted-budget')
     .map((c) => `${c.domain}: omitted${c.reason ? ` (${c.reason})` : ''}`);
-  if (decisions.length || plan.conflicts.length)
+  if (decisions.length)
     blocks.push({
       role: 'content',
       id: 'decoration:decisions',
       source: 'foundry',
       segment: 'warden-decisions',
-      text: [
-        ...(decisions.length ? [`Domain decisions: ${decisions.join('; ')}.`] : []),
-        ...(plan.conflicts.length
-          ? [
-              `Unresolved conflicts: ${plan.conflicts.map((c) => `${c.domain} ${c.kind}`).join('; ')}.`,
-            ]
-          : []),
-      ].join('\n'),
+      text: `Domain decisions: ${decisions.join('; ')}.`,
     });
 
   // Wardens are fresh each call and never hold the conversation: each one that contributed is
@@ -1656,28 +1222,22 @@ function composeDecoration(
       ...(plan.input.currentMessage ? { currentMessage: plan.input.currentMessage } : {}),
     },
     blocks,
-    participants: plan.contributions.map((c) => {
-      const deliveredCacheHash = deliveredByDomain.get(c.domain);
-      return {
-        id: c.domain,
-        outcome: c.outcome,
-        ...(c.reason ? { reason: c.reason } : {}),
-        segments: c.segments,
-        request: c.request,
-        provenance: {
-          ...c.provenance,
-          layers: c.layers,
-          snippets: c.snippets,
-          confidence: c.confidence,
-          ...(c.pointer ? { pointer: c.pointer } : {}),
-          ...(deliveredCacheHash !== undefined
-            ? { deliveredCacheHash, revisionDrift: deliveredCacheHash !== c.provenance.cacheHash }
-            : {}),
-        },
-      };
-    }),
+    participants: plan.contributions.map((c) => ({
+      id: c.domain,
+      outcome: c.outcome,
+      ...(c.reason ? { reason: c.reason } : {}),
+      segments: EMPTY_SEGMENTS,
+      request: c.request,
+      provenance: {
+        ...c.provenance,
+        layers: c.layers,
+        snippets: c.snippets,
+        confidence: c.confidence,
+        ...(c.pointer ? { pointer: c.pointer } : {}),
+      },
+    })),
     omissions: plan.omissions.map((o) => ({ id: o.domain, reason: o.reason })),
-    conflicts: plan.conflicts.map((c) => ({ kind: c.kind, id: c.domain, detail: c.detail })),
+    conflicts: [],
   });
 }
 

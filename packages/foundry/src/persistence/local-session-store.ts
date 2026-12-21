@@ -24,14 +24,12 @@ import {
   type TurnChorus,
   turnChorus,
 } from '../agents/chorus-degraded';
-import type { PhaseRecordInput, ThreadKnowledgeBundle } from '../agents/thread-runtime';
-import type { ReviewJob } from '../agents/warden';
+import type { PhaseRecordInput } from '../agents/thread-runtime';
 import {
   RAW_MIDDLEWARE_PHASES,
   REDUCED_PHASE,
   reduceMiddleware,
 } from '../archives/reduced-middleware';
-import type { CompositionBody } from '../audit/compositions';
 import type { ScheduleRun } from '../scheduler/types';
 import { type CheckpointImport, checkpointSpans } from './checkpoint-import';
 import {
@@ -232,12 +230,6 @@ function isSummaryValue(value: unknown): boolean {
   return value.every(flatRecord);
 }
 
-export interface StoredLearning {
-  threadId: string;
-  signal: Signal;
-  storedAt: number;
-}
-
 /** One immutable phase record (routing, advice, guard request or guard outcome) as stored. */
 export interface StoredPhase {
   id: string;
@@ -252,7 +244,6 @@ export interface StoredPhase {
 function checksum(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
-class StaleKnowledge extends Error {}
 
 /** A stored record without a worker: startup's stamping couldn't tell which runtime it ran on. */
 export const UNSTAMPED_RECORD = 'names no worker';
@@ -445,16 +436,6 @@ export class LocalSessionStore {
         thread_id TEXT NOT NULL REFERENCES session_threads(id),
         turn_id TEXT NOT NULL UNIQUE REFERENCES session_turns(id), record TEXT NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS session_knowledge (
-        thread_id TEXT PRIMARY KEY REFERENCES session_threads(id),
-        record TEXT NOT NULL, checksum TEXT NOT NULL, stored_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS session_learning (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT, signal_id TEXT NOT NULL UNIQUE,
-        thread_id TEXT NOT NULL REFERENCES session_threads(id),
-        record TEXT NOT NULL, checksum TEXT NOT NULL, stored_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS session_learning_thread ON session_learning(thread_id, seq);
       CREATE TABLE IF NOT EXISTS session_native (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, admission_id TEXT NOT NULL,
         thread_id TEXT NOT NULL REFERENCES session_threads(id), turn_id TEXT NOT NULL,
@@ -487,11 +468,6 @@ export class LocalSessionStore {
         parent TEXT NOT NULL, child TEXT NOT NULL, PRIMARY KEY(parent, child)
       );
       CREATE INDEX IF NOT EXISTS session_content_ref_child ON session_content_ref(child);
-      CREATE TABLE IF NOT EXISTS composition_version (
-        id TEXT PRIMARY KEY, role TEXT NOT NULL, slot TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
-        parts_hash TEXT NOT NULL, created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS composition_version_parts ON composition_version(parts_hash);
       CREATE TABLE IF NOT EXISTS session_journal (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT NOT NULL REFERENCES session_threads(id),
         source TEXT NOT NULL, ref TEXT NOT NULL UNIQUE
@@ -588,174 +564,6 @@ export class LocalSessionStore {
         );
       }
     })();
-  }
-
-  /** Append outcome evidence without replacing knowledge or a newer live thread's metadata. */
-  appendLearning(thread: Pick<Thread, 'id' | 'meta'>, signal: Signal): void {
-    const content = signal.content as {
-      owner?: { threadId?: string; projectId?: string };
-      domain?: string;
-    };
-    if (
-      signal.kind !== 'warden_learning' ||
-      !signal.id ||
-      !content?.domain ||
-      content.owner?.threadId !== thread.id ||
-      content.owner.projectId !== thread.meta.projectId
-    )
-      throw Error('Learning audit owner mismatch');
-    this.db.transaction(() => {
-      const record = this.encode(signal, { bytes: LEARNING_RECORD_LIMIT, what: 'learning audit' });
-      const priorOwner = this.query('SELECT meta FROM session_threads WHERE id=?').get(
-        thread.id,
-      ) as { meta: string } | null;
-      if (priorOwner && JSON.parse(priorOwner.meta).projectId !== content.owner!.projectId)
-        throw Error('Stored learning audit owner mismatch');
-      if (!priorOwner) this.saveThread(thread);
-      const prior = this.query(
-        'SELECT thread_id, record FROM session_learning WHERE signal_id=?',
-      ).get(signal.id) as { thread_id: string; record: string } | null;
-      if (prior) {
-        if (prior.thread_id !== thread.id || !this.sameRecord(prior.record, record, signal))
-          throw Error('Learning audit identity conflict');
-        return;
-      }
-      this.query(
-        'INSERT INTO session_learning(signal_id, thread_id, record, checksum, stored_at) VALUES (?, ?, ?, ?, ?)',
-      ).run(signal.id, thread.id, record, checksum(record), Date.now());
-    })();
-  }
-
-  /** Latest explicit capacity evidence per domain, independent of the hot history limit. */
-  learningCapacity(threadId: string): Signal[] {
-    const rows = this.query(`SELECT record, checksum FROM session_learning WHERE seq IN (
-      SELECT MAX(seq) FROM session_learning WHERE thread_id=? AND json_extract(record, '$.content.capacity') IS NOT NULL
-      GROUP BY json_extract(record, '$.content.domain'))`).all(threadId) as {
-      record: string;
-      checksum: string;
-    }[];
-    return rows.map((row) => {
-      if (checksum(row.record) !== row.checksum) throw Error('Learning capacity checksum mismatch');
-      return this.decode<Signal>(row.record);
-    });
-  }
-
-  /** The update and its evidence are committed together, not as separate sinks. */
-  saveKnowledge(
-    thread: Pick<Thread, 'id' | 'meta'>,
-    bundle: ThreadKnowledgeBundle,
-    signal: Signal,
-    expected?: { job: ReviewJob; eligible: () => boolean },
-  ): 'committed' | 'duplicate' | 'stale' {
-    if (bundle.threadId !== thread.id || bundle.projectId !== thread.meta.projectId)
-      throw new Error('Knowledge owner mismatch');
-    if (!bundle.domains || typeof bundle.domains !== 'object' || Array.isArray(bundle.domains))
-      throw new Error('Invalid knowledge domain map');
-    for (const snapshot of Object.values(bundle.domains)) {
-      if (
-        !snapshot ||
-        snapshot.threadId !== thread.id ||
-        snapshot.projectId !== thread.meta.projectId
-      )
-        throw new Error('Knowledge child owner mismatch');
-    }
-    if (signal.kind !== 'warden_learning' || !signal.id)
-      throw new Error('Expected an identified learning event');
-    const record = JSON.stringify(bundle);
-    if (Buffer.byteLength(record) > 2_000_000)
-      throw new Error('Knowledge journal record exceeds size limit');
-    try {
-      return this.db.transaction(() => {
-        const event = this.encode(signal, { bytes: LEARNING_RECORD_LIMIT, what: 'learning event' });
-        if (
-          expected &&
-          (!expected.eligible() ||
-            expected.job.threadId !== thread.id ||
-            expected.job.projectId !== thread.meta.projectId ||
-            !expected.job.generation ||
-            signal.id !== expected.job.id)
-        )
-          throw new StaleKnowledge();
-        const existingOwner = this.query('SELECT meta FROM session_threads WHERE id=?').get(
-          thread.id,
-        ) as { meta: string } | null;
-        if (existingOwner && JSON.parse(existingOwner.meta).projectId !== bundle.projectId)
-          throw new Error('Stored knowledge project owner mismatch');
-        const previousEvent = this.query(
-          'SELECT thread_id, record FROM session_learning WHERE signal_id=?',
-        ).get(signal.id) as { thread_id: string; record: string } | null;
-        if (previousEvent) {
-          if (
-            previousEvent.thread_id !== thread.id ||
-            !this.sameRecord(previousEvent.record, event, signal)
-          )
-            throw new Error('Learning event identity conflict');
-          return 'duplicate' as const;
-        }
-        const previous = this.knowledge(thread.id);
-        const update = signal.content as { domain?: string; decision?: string; revision?: number };
-        const domain = update?.domain;
-        if (!domain || !bundle.domains[domain])
-          throw new Error('Learning event names an unknown domain');
-        let committed = previous;
-        if (update.decision === 'learned') {
-          const next = bundle.domains[domain];
-          const prior = previous?.domains[domain];
-          if (expected) {
-            const job = expected.job;
-            if (
-              job.domain !== domain ||
-              (prior?.revision ?? 0) !== job.base.revision ||
-              (prior?.hash ?? computeHash('')) !== job.base.hash ||
-              next.revision !== job.base.revision + 1 ||
-              next.hash !== computeHash(next.content) ||
-              next.evidence.at(-1)?.id !== job.evidence.id ||
-              (signal.content as { job?: ReviewJob }).job?.generation !== job.generation
-            )
-              throw new StaleKnowledge();
-            if (prior?.evidence.some((e) => e.id === job.evidence.id)) return 'duplicate' as const;
-          }
-          if (
-            update.revision !== next.revision ||
-            (prior &&
-              (next.revision < prior.revision ||
-                (next.revision === prior.revision && next.hash !== prior.hash)))
-          ) {
-            throw new Error(`Knowledge revision cannot move backwards or conflict: ${domain}`);
-          }
-          // Another domain may already have learned while this signal was being
-          // delivered. Commit only the domain whose evidence is in this transaction.
-          committed = { ...bundle, domains: { ...previous?.domains, [domain]: next } };
-        }
-        this.saveThread(thread);
-        const at = Date.now();
-        this.query(
-          'INSERT INTO session_learning(signal_id, thread_id, record, checksum, stored_at) VALUES (?, ?, ?, ?, ?)',
-        ).run(signal.id, thread.id, event, checksum(event), at);
-        if (committed) {
-          const snapshotRecord = JSON.stringify(committed);
-          this.query(
-            'INSERT INTO session_knowledge(thread_id, record, checksum, stored_at) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET record=excluded.record, checksum=excluded.checksum, stored_at=excluded.stored_at',
-          ).run(thread.id, snapshotRecord, checksum(snapshotRecord), at);
-        }
-        // A deadline crossed during synchronous SQL work cannot escape as a valid commit.
-        if (expected && !expected.eligible()) throw new StaleKnowledge();
-        return 'committed' as const;
-      })();
-    } catch (error) {
-      if (error instanceof StaleKnowledge) return 'stale';
-      throw error;
-    }
-  }
-
-  knowledge(threadId: string): ThreadKnowledgeBundle | undefined {
-    const row = this.query('SELECT record, checksum FROM session_knowledge WHERE thread_id=?').get(
-      threadId,
-    ) as { record: string; checksum: string } | null;
-    if (!row) return undefined;
-    if (checksum(row.record) !== row.checksum)
-      throw new Error('Knowledge journal checksum mismatch');
-    return JSON.parse(row.record);
   }
 
   /** Append one phase record; returns when it was stored. Idempotent for the same id and bytes; a different record under a known id is a conflict. */
@@ -1034,70 +842,9 @@ export class LocalSessionStore {
   }
 
   /**
-   * The composition version with exactly these parts (written once): its id. Parts name their
-   * source version and the hash of the text it contributed, so the text and its provenance stay
-   * reachable from the version (`session_content_ref`).
-   */
-  compositionVersion(role: string, slot: string, body: CompositionBody): string {
-    const { parts } = body;
-    const json = JSON.stringify(body);
-    const key = contentHash(JSON.stringify([role, slot, json]));
-    const found = this.query('SELECT id FROM composition_version WHERE key=?').get(key) as {
-      id: string;
-    } | null;
-    if (found) return found.id;
-    const partsHash = this.content.put(
-      json,
-      parts.flatMap((part) => ('text' in part ? [part.text] : [])),
-    );
-    const id = `cv_${Bun.randomUUIDv7()}`;
-    this.query(
-      'INSERT INTO composition_version(id, role, slot, key, parts_hash, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO NOTHING',
-    ).run(id, role, slot, key, partsHash, Date.now());
-    return (this.query('SELECT id FROM composition_version WHERE key=?').get(key) as { id: string })
-      .id;
-  }
-
-  getCompositionVersion(
-    id: string,
-  ): (CompositionBody & { id: string; role: string; slot: string; createdAt: number }) | null {
-    const row = this.query(
-      'SELECT id, role, slot, parts_hash, created_at FROM composition_version WHERE id=?',
-    ).get(id) as {
-      id: string;
-      role: string;
-      slot: string;
-      parts_hash: string;
-      created_at: number;
-    } | null;
-    if (!row) return null;
-    return {
-      id: row.id,
-      role: row.role,
-      slot: row.slot,
-      ...(JSON.parse(this.content.get(row.parts_hash)) as CompositionBody),
-      createdAt: row.created_at,
-    };
-  }
-
-  /** Composition versions one of whose parts' text holds `marker` (a feedback rule's `(fb_…)`). */
-  compositionsHolding(marker: string, holding = this.contentHolding(marker)): Set<string> {
-    const ids = new Set<string>();
-    if (!holding.size) return ids;
-    for (const row of this.query(
-      'SELECT id, parts_hash FROM composition_version',
-    ).iterate() as Iterable<{
-      id: string;
-      parts_hash: string;
-    }>)
-      if (holding.has(row.parts_hash)) ids.add(row.id);
-    return ids;
-  }
-
-  /**
-   * Advice and guard-request rows stored at or after `since` whose composed input held `marker` (by
-   * the versions they name, or their recorded text): the calls that had a feedback rule in front of a
-   * Warden; after retention, their reduced rows. Roles are the participants that had it.
+   * Advice and guard-request rows stored at or after `since` whose recorded composed input held
+   * `marker`: the calls that had a feedback rule in front of a role. Roles are the participants that
+   * had it.
    */
   phasesContaining(
     marker: string,
@@ -1113,8 +860,6 @@ export class LocalSessionStore {
     // Composed input is stored by reference: a row matches when it holds the marker inline, or a
     // reference that leads, through section lists and nested records, to content holding it.
     const holding = this.contentHolding(marker);
-    const held = this.compositionsHolding(marker, holding);
-    const compositions = [...held];
     const rows: Array<{
       thread_id: string;
       turn_id: string | null;
@@ -1128,8 +873,7 @@ export class LocalSessionStore {
     ).iterate(since) as Iterable<(typeof rows)[number]>) {
       if (
         row.record.includes(marker) ||
-        referencedHashes(row.record).some((hash) => holding.has(hash)) ||
-        compositions.some((id) => row.record.includes(id))
+        referencedHashes(row.record).some((hash) => holding.has(hash))
       )
         rows.push(row);
       if (rows.length >= limit) break;
@@ -1139,36 +883,21 @@ export class LocalSessionStore {
     return rows
       .reverse()
       .map((row) => {
-        type Versions = { instructions?: string; domainKnowledge?: string };
         const record = this.decode<{
           domain?: string;
-          request?: { messages?: Array<{ role?: string; content?: unknown }>; versions?: Versions };
-          participants?: Array<{
-            domain?: string;
-            segments?: unknown;
-            request?: { versions?: Versions };
-          }>;
+          request?: { messages?: Array<{ role?: string; content?: unknown }> };
+          participants?: Array<{ domain?: string; segments?: unknown }>;
         }>(row.record);
-        // A call names the composition versions it was made of; one holding the marker is exposure.
-        const composed = (versions?: Versions) =>
-          !!versions &&
-          [versions.instructions, versions.domainKnowledge].some((id) => !!id && held.has(id));
         const roles =
           row.phase === 'guard-request'
             ? record.domain &&
-              (composed(record.request?.versions) ||
-                (record.request?.messages ?? []).some(
-                  (m) => m.role === 'system' && JSON.stringify(m.content ?? '').includes(marker),
-                ))
+              (record.request?.messages ?? []).some(
+                (m) => m.role === 'system' && JSON.stringify(m.content ?? '').includes(marker),
+              )
               ? [record.domain]
               : []
             : (record.participants ?? [])
-                .filter(
-                  (p) =>
-                    p.domain &&
-                    (composed(p.request?.versions) ||
-                      JSON.stringify(p.segments ?? '').includes(marker)),
-                )
+                .filter((p) => p.domain && JSON.stringify(p.segments ?? '').includes(marker))
                 .map((p) => p.domain as string);
         return {
           threadId: row.thread_id,
@@ -1178,72 +907,7 @@ export class LocalSessionStore {
           storedAt: row.stored_at,
         };
       })
-      .filter((row) => row.roles.length > 0)
-      .concat(this.reducedExposure(held, since, limit));
-  }
-
-  /**
-   * Exposure from reduced rows whose raw row retention removed: a call counts once, from its raw row
-   * while it exists, then from its reduced row. Matched by the versions the call was composed of.
-   */
-  private reducedExposure(held: ReadonlySet<string>, since: number, limit: number) {
-    if (!held.size) return [];
-    const out: Array<{
-      threadId: string;
-      turnId: string | null;
-      phase: string;
-      roles: string[];
-      storedAt: number;
-    }> = [];
-    const rawExists = this.query('SELECT 1 FROM session_phase WHERE id=?');
-    for (const row of this.query(
-      `SELECT thread_id, turn_id, record, stored_at FROM session_phase
-        WHERE phase='${REDUCED_PHASE}' AND COALESCE(json_extract(record, '$.at'), stored_at) >= ?
-        ORDER BY seq`,
-    ).iterate(since) as Iterable<{
-      thread_id: string;
-      turn_id: string | null;
-      record: string;
-      stored_at: number;
-    }>) {
-      if (out.length >= limit) break;
-      if (![...held].some((id) => row.record.includes(id))) continue;
-      const reduced = this.decode<{
-        callId: string;
-        role: string;
-        at?: number;
-        state?: { versions?: { instructions?: string; domainKnowledge?: string } };
-      }>(row.record);
-      const versions = reduced.state?.versions;
-      if (
-        !versions ||
-        ![versions.instructions, versions.domainKnowledge].some((id) => !!id && held.has(id))
-      )
-        continue;
-      if (rawExists.get(reduced.callId.split(':')[0]!)) continue;
-      out.push({
-        threadId: row.thread_id,
-        turnId: row.turn_id,
-        phase: REDUCED_PHASE,
-        roles: [reduced.role],
-        // When the call ran, not when it was reduced.
-        storedAt: reduced.at ?? row.stored_at,
-      });
-    }
-    return out;
-  }
-
-  learningHistory(threadId: string, limit = 100): StoredLearning[] {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
-      throw new Error('Learning history limit must be an integer between 1 and 1000');
-    const rows = this.query(
-      'SELECT record, checksum, stored_at FROM session_learning WHERE thread_id=? ORDER BY seq DESC LIMIT ?',
-    ).all(threadId, limit) as Array<{ record: string; checksum: string; stored_at: number }>;
-    return rows.reverse().map((row) => {
-      if (checksum(row.record) !== row.checksum)
-        throw new Error('Learning event checksum mismatch');
-      return { threadId, signal: this.decode<Signal>(row.record), storedAt: row.stored_at };
-    });
+      .filter((row) => row.roles.length > 0);
   }
 
   /**
@@ -1939,7 +1603,7 @@ export class LocalSessionStore {
       ).map((row) => row.id),
     );
     let added = 0;
-    for (const reduced of reduceMiddleware(rows, (text) => this.content.put(text))) {
+    for (const reduced of reduceMiddleware(rows)) {
       const id = `mw:${reduced.callId}`;
       if (done.has(id)) continue;
       this.appendPhase(thread, {
@@ -2002,13 +1666,12 @@ export class LocalSessionStore {
   }
 
   /**
-   * Release journal content no record references: a mark from every table's records (and the
-   * composition versions' parts) through the content references, then a sweep of the rest.
+   * Release journal content no record references: a mark from every table's records through the
+   * content references, then a sweep of the rest.
    */
   collectContent(): number {
     const marked = new Set<string>();
-    // Every 64-hex string a record holds counts: content references, and plain hashes such as a
-    // call's retrieved text (`versions.retrieved[].hash`). Marking more than needed is safe.
+    // Every 64-hex string a record holds counts. Marking more than needed is safe.
     const mark = (text: string | null | undefined) => {
       if (!text) return;
       for (const match of text.matchAll(/"([0-9a-f]{64})"/g)) marked.add(match[1]!);
@@ -2017,8 +1680,6 @@ export class LocalSessionStore {
       ['session_threads', 'meta'],
       ['session_messages', 'record'],
       ['session_traces', 'record'],
-      ['session_knowledge', 'record'],
-      ['session_learning', 'record'],
       ['session_native', 'record'],
       ['session_native_tools', 'record'],
       ['checkpoint_traces', 'record'],
@@ -2028,12 +1689,6 @@ export class LocalSessionStore {
         text: string;
       }>)
         mark(row.text);
-    for (const row of this.query(
-      'SELECT parts_hash FROM composition_version',
-    ).iterate() as Iterable<{
-      parts_hash: string;
-    }>)
-      marked.add(row.parts_hash);
     let frontier = [...marked];
     while (frontier.length) {
       const next: string[] = [];
@@ -2335,11 +1990,12 @@ export class LocalSessionStore {
         `SELECT turn_id AS turnId, COUNT(*) AS n FROM session_native_tools WHERE thread_id=? AND turn_id IN (${marks}) GROUP BY turn_id`,
       ).all(threadId, ...turnIds) as Array<{ turnId: string; n: number }>)
         toolCounts.set(row.turnId, row.n);
-      // A turn's chorus rows, read from the fields each row records for this (`degraded`, `retryOf`, `of`).
+      // A turn's chorus rows, read from the fields each row records for this (`degraded`, `unanswered`, `retryOf`, `of`).
       const chorusRows = new Map<string, ChorusRow[]>();
       for (const row of this.query(
         `SELECT id, turn_id AS turnId, phase, json_extract(record, '$.trigger') AS trigger,
-            json_extract(record, '$.degraded') AS degraded, json_extract(record, '$.retryOf') AS retryOf,
+            json_extract(record, '$.degraded') AS degraded, json_extract(record, '$.unanswered') AS unanswered,
+            json_extract(record, '$.retryOf') AS retryOf,
             json_extract(record, '$.of') AS ofRows
           FROM session_phase WHERE thread_id=? AND turn_id IN (${marks})
             AND phase IN (${CHORUS_PHASES.map(() => '?').join(',')}) ORDER BY seq`,
@@ -2349,6 +2005,7 @@ export class LocalSessionStore {
         phase: string;
         trigger: unknown;
         degraded: string | null;
+        unanswered: string | null;
         retryOf: unknown;
         ofRows: string | null;
       }>) {
@@ -2361,6 +2018,7 @@ export class LocalSessionStore {
           }
         };
         const degraded = parse(row.degraded);
+        const unanswered = parse(row.unanswered);
         const of = parse(row.ofRows);
         const list = chorusRows.get(row.turnId) ?? [];
         list.push({
@@ -2368,6 +2026,7 @@ export class LocalSessionStore {
           phase: row.phase,
           ...(typeof row.trigger === 'string' ? { trigger: row.trigger } : {}),
           ...(degraded ? { degraded } : {}),
+          ...(unanswered ? { unanswered } : {}),
           ...(typeof row.retryOf === 'string' ? { retryOf: row.retryOf } : {}),
           ...(of ? { of } : {}),
         });
@@ -3077,10 +2736,9 @@ export class LocalSessionStore {
 
 /** Row limits after text references; a record over its limit spills its bulk, never refused. */
 const PHASE_RECORD_LIMIT = 200_000;
-const LEARNING_RECORD_LIMIT = 100_000;
 const TRACE_RECORD_LIMIT = 200_000;
 /** Root keys the store reads in SQL (`$.content.domain`, `$.summary`); spilling moves only what is below them. */
-const SQL_READ_KEYS = ['content', 'summary', 'meta', 'degraded', 'of'];
+const SQL_READ_KEYS = ['content', 'summary', 'meta', 'degraded', 'unanswered', 'of'];
 const CONTENT_CACHE_CHARS = 16_000_000;
 /**
  * Phase rows that take a place in a thread's one journal order beside its messages: what a

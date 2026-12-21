@@ -10,40 +10,35 @@
  */
 import {
   ADVICE_RESULTS,
-  DEBUG_REASON_RESULTS,
   GUARD_CHECK_RESULTS,
   recordedOutcomeLabel,
 } from '@inixiative/foundry-core';
 
 /** Phase rows that carry a middleware call's full input, reduced at the end of their turn. */
-export const RAW_MIDDLEWARE_PHASES = [
-  'advice',
-  'guard-request',
-  'guard-outcome',
-  'warden-debug',
-] as const;
+export const RAW_MIDDLEWARE_PHASES = ['advice', 'guard-request', 'guard-outcome'] as const;
 
-/** One Warden's call on a decision row: the id a reduced call carries and a debug reason wraps. */
+/** One Warden's answer on a chorus row: the id its reduced entry carries. */
 export const wardenCallId = (rowId: string, domain: string): string => `${rowId}:${domain}`;
 
 export const REDUCED_PHASE = 'middleware-reduced';
 
 export interface ReducedMiddleware {
-  /** Stable per call: `<source row id>`, `<source row id>:<domain>`, or `<that call id>:debug` for a debug reason. */
+  /** Stable per entry: `<source row id>:<domain>`, or `<source row id>:unanswered:<n>` for a call that brought nothing back. */
   readonly callId: string;
-  /** The Warden's domain. */
+  /** The Warden's domain; `chorus` for a call that brought nothing back. */
   readonly role: string;
   readonly trigger: string;
-  /** What it was asked about: `turn:<id>` for a message or a turn's actions, a tool call id (`guard: per-call`), `handoff:<child>` for a brief, the call id a debug reason explains. */
+  /** What it was asked about: `turn:<id>` for a message or a turn's actions, a tool call id (`guard: per-call`), `handoff:<child>` for a brief. */
   readonly wraps: string;
-  /** How the call ended: a Warden call's `callOutcomeLabel` (`answered:spoke`, `not-sent:cold`). */
+  /** How it ended: a Warden's `callOutcomeLabel` (`answered:spoke`, `failed:timeout`), or the unanswered call's kind. */
   readonly outcome: string;
   readonly reason?: string;
   /** What it said: snippets or notes; null when it had nothing to add. */
   readonly result: unknown;
-  /** The versions it ran with (spec B) and its thread knowledge revision; no composed text. */
+  /** The Chorus roster the answer came from; no composed text. */
   readonly state: Record<string, unknown>;
-  readonly served?: { readonly model: string; readonly effort?: string };
+  /** The model of the layer that gave its reading, when Chorus named one. */
+  readonly served?: { readonly model: string };
   readonly at: number;
   /** The raw rows this entry reduces: retention deletes a raw row only when an entry names it. */
   readonly sources: readonly string[];
@@ -62,114 +57,91 @@ const obj = (value: unknown): Rec | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Rec) : undefined;
 const outcomeLabel = (value: unknown, results: readonly string[]) =>
   recordedOutcomeLabel(value, results) ?? 'unknown';
-const served = (request: unknown) => {
-  const s = obj(obj(request)?.served);
-  return typeof s?.model === 'string'
-    ? { model: s.model, ...(typeof s.effort === 'string' ? { effort: s.effort } : {}) }
-    : undefined;
+const served = (classified: unknown) => {
+  const run = obj(classified);
+  const stage =
+    Array.isArray(run?.stages) && typeof run.finalStage === 'number'
+      ? obj(run.stages[run.finalStage])
+      : undefined;
+  return typeof stage?.model === 'string' ? { served: { model: stage.model } } : {};
 };
 
-/**
- * One turn's middleware rows as reduced entries, in row order. Rows of other phases are ignored.
- * `keep` stores text the entry refers to by hash (a call's thread knowledge, stored raw).
- */
-export function reduceMiddleware(
-  rows: readonly PhaseRow[],
-  keep: (text: string) => string = () => '',
+/** A row's calls that brought nothing back, one entry each, so retention can reduce the row. */
+function unansweredEntries(
+  row: PhaseRow,
+  trigger: string,
+  wraps: string,
+  sources: readonly string[],
 ): ReducedMiddleware[] {
+  const calls = Array.isArray(row.record.unanswered) ? (row.record.unanswered as Rec[]) : [];
+  return calls.map((call, index) => ({
+    callId: `${row.id}:unanswered:${index}`,
+    role: 'chorus',
+    trigger,
+    wraps,
+    outcome: `unanswered:${String(call.kind)}`,
+    ...(typeof call.reason === 'string' ? { reason: call.reason } : {}),
+    result: null,
+    state: {
+      operation: call.operation,
+      ...(Array.isArray(call.domains) ? { domains: call.domains } : {}),
+    },
+    at: row.storedAt,
+    sources,
+  }));
+}
+
+/** One turn's middleware rows as reduced entries, in row order. Rows of other phases are ignored. */
+export function reduceMiddleware(rows: readonly PhaseRow[]): ReducedMiddleware[] {
   const requests = new Map(rows.filter((r) => r.phase === 'guard-request').map((r) => [r.id, r]));
   const out: ReducedMiddleware[] = [];
   for (const row of rows) {
     const r = row.record;
     // A row says what it wraps (a handoff, a call, a turn); one that does not wraps its turn.
     const wraps = typeof r.wraps === 'string' ? r.wraps : `turn:${row.turnId ?? 'none'}`;
+    const roster = typeof r.rosterRevision === 'string' ? { rosterRevision: r.rosterRevision } : {};
     if (row.phase === 'advice') {
+      const trigger = String(r.trigger ?? 'user-message');
       for (const p of (r.participants as Rec[] | undefined) ?? []) {
         const snippets = Array.isArray(p.snippets) ? (p.snippets as string[]) : [];
-        const knowledge = obj(p.segments)?.threadKnowledge;
         out.push({
           callId: wardenCallId(row.id, String(p.domain)),
           role: String(p.domain),
-          trigger: String(r.trigger ?? 'user-message'),
+          trigger,
           wraps,
           outcome: outcomeLabel(p.outcome, ADVICE_RESULTS),
           ...(typeof p.reason === 'string' ? { reason: p.reason } : {}),
           result: snippets.length ? snippets : null,
-          state: {
-            ...(typeof r.charter === 'string' ? { charter: r.charter } : {}),
-            ...(obj(obj(p.request)?.versions) ? { versions: obj(obj(p.request)?.versions) } : {}),
-            ...(typeof p.threadKnowledgeRevision === 'number'
-              ? {
-                  threadKnowledge: {
-                    revision: p.threadKnowledgeRevision,
-                    ...(typeof knowledge === 'string' ? { hash: keep(knowledge) } : {}),
-                  },
-                }
-              : {}),
-            ...(typeof p.cacheHash === 'string' ? { cacheHash: p.cacheHash } : {}),
-          },
-          ...(served(p.request) ? { served: served(p.request)! } : {}),
+          state: roster,
+          ...served(p.classified),
           at: row.storedAt,
           sources: [row.id],
         });
       }
+      out.push(...unansweredEntries(row, trigger, wraps, [row.id]));
       continue;
     }
     if (row.phase === 'guard-outcome') {
+      const trigger = String(r.trigger ?? 'agent-action');
+      const requestRow =
+        typeof r.requestRecord === 'string' ? requests.get(r.requestRecord) : undefined;
+      const sources = requestRow ? [row.id, requestRow.id] : [row.id];
       for (const o of (r.outcomes as Rec[] | undefined) ?? []) {
-        const requestRow =
-          typeof o.requestRecord === 'string' ? requests.get(o.requestRecord) : undefined;
-        const request = obj(requestRow?.record.request);
         const notes = Array.isArray(o.notes) ? o.notes : [];
         out.push({
           callId: wardenCallId(row.id, String(o.domain)),
           role: String(o.domain),
-          trigger: String(r.trigger ?? 'agent-action'),
+          trigger,
           wraps,
           outcome: outcomeLabel(o.outcome, GUARD_CHECK_RESULTS),
           ...(typeof o.error === 'string' ? { reason: o.error } : {}),
           result: notes.length ? notes : null,
-          state: {
-            ...(typeof r.charter === 'string' ? { charter: r.charter } : {}),
-            ...(obj(request?.versions) ? { versions: obj(request?.versions) } : {}),
-            ...(typeof o.threadKnowledgeRevision === 'number'
-              ? { threadKnowledge: { revision: o.threadKnowledgeRevision } }
-              : {}),
-          },
-          ...(o.served && obj(o.served)?.model
-            ? { served: served({ served: o.served })! }
-            : served(request)
-              ? { served: served(request)! }
-              : {}),
+          state: roster,
           at: row.storedAt,
-          sources: requestRow ? [row.id, requestRow.id] : [row.id],
+          sources,
         });
       }
-    }
-    if (row.phase === 'warden-debug') {
-      // Its own call, linked to the decision it explains by that call's id (`wraps`).
-      out.push({
-        callId: `${wraps}:debug`,
-        role: String(r.domain),
-        trigger: 'debug',
-        wraps,
-        outcome: outcomeLabel(r.outcome, DEBUG_REASON_RESULTS),
-        ...(typeof r.error === 'string' ? { reason: r.error } : {}),
-        result:
-          typeof r.why === 'string' || typeof r.revised === 'string'
-            ? {
-                ...(typeof r.why === 'string' ? { why: r.why } : {}),
-                ...(typeof r.revised === 'string' ? { revised: r.revised } : {}),
-              }
-            : null,
-        state: {
-          explains: r.explains,
-          explainsOutcome: r.explainsOutcome,
-          stage: r.stage,
-        },
-        at: row.storedAt,
-        sources: [row.id],
-      });
+      out.push(...unansweredEntries(row, trigger, wraps, sources));
     }
     // A guard request is reduced with its outcome; a request whose outcome never came stays raw.
   }

@@ -1,22 +1,19 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createRequire } from 'node:module';
 import {
-  ContextLayer,
   ContextStack,
   Harness,
   type NativeOwner,
   type PromptBlock,
   Thread,
 } from '@inixiative/foundry-core';
-import type { ChorusToolObservation } from '@inixiative/integrations/contracts';
-import { createChorusRemote } from '@inixiative/integrations/providers/chorus/services/createChorusRemote';
-import { makeDirectChorusTransport } from '@inixiative/integrations/providers/chorus/services/makeDirectChorusTransport';
 import { Librarian } from '../src/agents/librarian';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
 import { TurnCheckIns } from '../src/agents/turn-check-ins';
 import { createFoundryMcp } from '../src/mcp/server';
 import { type ChorusSettings, starterConfig, validateChorusSettings } from '../src/viewer/config';
+import { fakeChorus } from './helpers/fake-chorus';
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -245,53 +242,16 @@ test('settings reject bad delivery values and allow pull-only mode', () => {
   expect(() => validateChorusSettings('chorus', { checkIn: { intervalMs: -1 } })).toThrow();
 });
 
-// Real native MCP tool and dispatch, controlled executor and local Chorus transport.
+// Real native MCP tool and dispatch, controlled executor and a fake hosted Chorus.
 test('a pull is bound to its admission and sends the live evidence to chorus.checkIn', async () => {
   const resolve = createRequire(new URL('../package.json', import.meta.url)).resolve;
   const { Client } = await import(resolve('@modelcontextprotocol/sdk/client/index.js'));
   const { InMemoryTransport } = await import(resolve('@modelcontextprotocol/sdk/inMemory.js'));
-  const requests: Array<{
-    moment: string;
-    earlier: { messages: string[] };
-    observations: ChorusToolObservation[];
-    domains: string[];
-    sourceThreadId: string;
-  }> = [];
-  let unavailable = false;
-  const host = Bun.serve({
-    port: 0,
-    hostname: '127.0.0.1',
-    async fetch(req) {
-      const check = new URL(req.url).pathname === '/operations/chorus.checkIn';
-      if (check && unavailable) return Response.json({ ok: false, refusal: 'chorus_unavailable' });
-      if (check) requests.push(((await req.json()) as { input: (typeof requests)[number] }).input);
-      return Response.json({
-        ok: true,
-        result: {
-          rosterRevision: '1',
-          elapsedMs: 2,
-          contributions: [
-            {
-              callId: Bun.randomUUIDv7(),
-              domain: 'permissions',
-              outcome: check ? 'spoke' : 'no-comment',
-              layers: [],
-              confidence: 1,
-              snippets: check ? ['Look over here: inquiryPartyRule'] : [],
-            },
-          ],
-        },
-      });
-    },
-  });
-  cleanups.push(() => {
-    host.stop(true);
-  });
-  const remote = createChorusRemote({
-    projectId: 'P',
-    endpoint: host.url.origin,
-    transport: makeDirectChorusTransport({ baseUrl: host.url.origin }, async () => 'local-test'),
-  });
+  const chorus = fakeChorus(['permissions']);
+  chorus.speakOn['chorus.checkIn'] = { permissions: ['Look over here: inquiryPartyRule'] };
+  const requests = () =>
+    chorus.sent.filter((call) => call.operation === 'chorus.checkIn').map((call) => call.input);
+  const remote = chorus.remote;
   const config = starterConfig('controlled', 'controlled');
   config.projects = {
     P: {
@@ -312,9 +272,7 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
       enabled: true,
     },
   };
-  const layer = new ContextLayer({ id: 'permissions', segment: 'domain-knowledge' });
-  layer.set('Pointers');
-  const stack = new ContextStack([layer]);
+  const stack = new ContextStack([]);
   const provider = {
     id: 'controlled',
     async complete() {
@@ -323,10 +281,7 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
   };
   const runtime = new ThreadRuntimeManager({
     config,
-    codeWardens: [{ domain: 'permissions', layerId: 'permissions', guardTriggers: [] }],
     chorusRemote: () => remote,
-    learning: { enabled: false },
-    llm: provider,
     log() {},
     warn() {},
   });
@@ -394,7 +349,7 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
       content: { ...read, dispatchId: ctx.dispatchId },
     });
     reply = await pull();
-    unavailable = true;
+    chorus.refuseNext(1, 'chorus_unavailable');
     failed = await pull();
     return next();
   });
@@ -403,13 +358,13 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
   expect(reply).toContain('inquiryPartyRule');
   expect(failed).toContain('could not answer');
   expect(await pull()).toContain('No active Warden');
-  expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({
+  expect(requests()).toHaveLength(2);
+  expect(requests()[0]).toMatchObject({
     sourceThreadId: thread.id,
-    domains: ['permissions'],
     earlier: { messages: ['Check permissions'] },
     moment: 'Where is the membership rule?',
     observations: [{ tool: 'Read' }],
   });
-  expect(JSON.stringify(requests)).not.toContain('sensitive file content');
+  expect(requests()[0]!.domains).toBeUndefined();
+  expect(JSON.stringify(requests())).not.toContain('sensitive file content');
 });

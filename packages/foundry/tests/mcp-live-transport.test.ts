@@ -147,8 +147,8 @@ async function fixture(opts: { projectId?: string; slowRead?: () => Promise<void
   tools.register(MemoryToolAdapter.from('file', slow), 'Project memory');
   const layer = new ContextLayer({ id: 'memory-conventions' });
   layer.set('CURRENT_OWNER_FACT: layer content without the omitted fact');
-  const knowledge = new ContextLayer({ id: 'thread-knowledge:conventions' });
-  knowledge.set('THREAD_KNOWLEDGE_V1');
+  const knowledge = new ContextLayer({ id: 'project-notes' });
+  knowledge.set('LAYER_FACT_V1');
   const owner = new Thread('owner', new ContextStack([layer, knowledge]));
   owner.meta.projectId = opts.projectId ?? 'project-A';
   const sibling = new Thread('sibling', new ContextStack([new ContextLayer({ id: 'x' })]));
@@ -253,24 +253,24 @@ test('loopback HTTP SDK client retrieves scoped records, sees fresh knowledge, a
   expect(text(threads)).toContain('SAME_PROJECT_SUMMARY');
   expect(JSON.stringify(threads)).not.toMatch(/PRIVATE_PROJECT_B|foreign/);
   const before = await client.callTool({
-    name: 'foundry_conventions',
-    arguments: { domain: 'conventions' },
+    name: 'foundry_query',
+    arguments: { topic: 'LAYER_FACT', detail: 'full' },
   });
   const frozen = JSON.stringify(before);
-  expect(text(before)).toContain('THREAD_KNOWLEDGE_V1');
-  f.knowledge.set('THREAD_KNOWLEDGE_V2_FRESH_COMMIT');
+  expect(text(before)).toContain('LAYER_FACT_V1');
+  f.knowledge.set('LAYER_FACT_V2_FRESH_COMMIT');
   const after = await client.callTool({
-    name: 'foundry_conventions',
-    arguments: { domain: 'conventions' },
+    name: 'foundry_query',
+    arguments: { topic: 'LAYER_FACT', detail: 'full' },
   });
-  expect(text(after)).toContain('THREAD_KNOWLEDGE_V2_FRESH_COMMIT');
+  expect(text(after)).toContain('LAYER_FACT_V2_FRESH_COMMIT');
   expect(JSON.stringify(before)).toBe(frozen);
   expect(invocation(after).digest).toBe(sha((after.content as any[])[0].text));
   const topics = [
     'OWN_OMITTED',
     'SIBLING_PUBLISHED',
     'CURRENT_OWNER_FACT',
-    'THREAD_KNOWLEDGE',
+    'LAYER_FACT',
     'nothing-here',
   ];
   const results = await Promise.all(
@@ -291,7 +291,7 @@ test('loopback HTTP SDK client retrieves scoped records, sees fresh knowledge, a
   expect(text(results[0])).toContain('OWN_OMITTED_FACT');
   expect(text(results[1])).toContain('SIBLING_PUBLISHED_FACT');
   expect(text(results[2])).toContain('CURRENT_OWNER_FACT');
-  expect(text(results[3])).toContain('THREAD_KNOWLEDGE_V2_FRESH_COMMIT');
+  expect(text(results[3])).toContain('LAYER_FACT_V2_FRESH_COMMIT');
   expect(invocation(results[4]).status).toBe('missing');
   const requestIds = results.map((r) => invocation(r).sdkRequestId);
   expect(new Set(requestIds).size).toBe(5);

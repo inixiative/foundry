@@ -9,23 +9,22 @@ import type {
   GuardCheckOutcome,
   NativeEvidence,
 } from '@inixiative/foundry-core';
-import type { ClassifiedSummary } from '../classify';
-import { QUOTA_PAUSED_REFUSAL } from '../providers/decision-budget';
-import type { ToolObservation } from './warden';
+import type { ClassifiedSummary, UnansweredChorusCall } from './chorus-moment';
+import type { ToolObservation } from './tool-activity';
 import type { AdviceTrigger } from './warden-triggers';
 
 /**
- * A Warden the system, not the Warden, kept quiet at one moment: its call timed out, failed or was
- * never admitted, at Layer 1 (`stages[0]`) or Layer 2 (`stages[1]`). Wardens are a chorus, so the
- * turn went on without it; this is what the thread shows and what Retry asks again (FEAT-008).
+ * A Warden an answered call reported quiet through no answer of its own at one moment: its check
+ * timed out, failed or was never started, at Layer 1 (`stages[0]`) or Layer 2 (`stages[1]`).
+ * Wardens are a chorus, so the turn went on without it; this is what the thread shows and what Retry
+ * asks again (FEAT-008). A call that brought back nothing is recorded once, on the call
+ * (`UnansweredChorusCall`), never as a row per Warden.
  */
 export interface DegradedWarden {
   readonly domain: string;
   readonly kind: 'timeout' | 'error' | 'not-started';
-  /** 1-based layer that failed; null when the call never reported a stage (an orchestrator deadline). */
+  /** 1-based layer that failed; null when the answer reported no stage. */
   readonly layer: number | null;
-  /** True when the Warden said nothing. False: a pointing Layer 1's answer stood, unconfirmed. */
-  readonly silent: boolean;
   readonly reason: string | null;
 }
 
@@ -34,7 +33,7 @@ export interface ChorusAnswer {
   readonly domain: string;
   readonly outcome: AdviceOutcome;
   readonly reason?: string;
-  readonly classified?: Pick<ClassifiedSummary, 'fallback' | 'stages'>;
+  readonly classified?: Pick<ClassifiedSummary, 'stages'>;
   /** Not held warm on a user message: it catches up on the next one (warden-catch-up). */
   readonly catchesUp?: boolean;
 }
@@ -47,103 +46,44 @@ function failedStage(stages: readonly ClassifyStageTrace[] | undefined) {
   return last && (last.timedOut || last.error) ? last : undefined;
 }
 
-/** What the writer knows that a row alone does not say. */
-export interface DegradedContext {
-  /** How many layers a Warden runs: a one-layer Warden's failure is at Layer 1 by definition. */
-  readonly stageCount?: (domain: string) => number | undefined;
-  /** Wardens whose cache was not warm within the deadline (`warmWithin` shortfalls): skipped as cold. */
-  readonly notWarm?: ReadonlySet<string>;
-}
-
 /**
  * Whether one Warden's answer was degraded, and how. Undefined when it was a real answer or a skip
- * (trigger-gated, cold with nothing to know yet). The failing stage is the last trace:
- * `runStages` stops at the first stage that fails. A budget omission is not degraded: the Warden spoke
- * and the composition policy chose (it is in `omissions`), and asking again hits the same budget.
+ * that catches up. A budget omission is not degraded: the Warden spoke and the composition policy
+ * chose (it is in `omissions`), and asking again hits the same budget.
  */
-export function degradedAnswer(
-  answer: ChorusAnswer,
-  context: DegradedContext = {},
-): DegradedWarden | undefined {
+export function degradedAnswer(answer: ChorusAnswer): DegradedWarden | undefined {
   const { domain, outcome, classified } = answer;
   const failed = failedStage(classified?.stages);
-  const single = context.stageCount?.(domain) === 1;
-  const layer = failed ? failed.stage + 1 : single ? 1 : null;
+  const layer = failed ? failed.stage + 1 : null;
   const reason = clip(failed?.error ?? answer.reason);
   if (outcome.status === 'failed')
     return outcome.cause === 'timeout'
-      ? { domain, kind: 'timeout', layer, silent: true, reason }
-      : { domain, kind: failed?.timedOut ? 'timeout' : 'error', layer, silent: true, reason };
-  if (outcome.status === 'not-sent') {
-    // A used-up login is said once in the strip (its pause), not as a degraded Warden every round.
-    if (answer.reason === QUOTA_PAUSED_REFUSAL) return undefined;
-    if (
-      outcome.cause === 'not-admitted' ||
-      outcome.cause === 'over-budget' ||
-      (outcome.cause === 'not-held' && !answer.catchesUp)
-    )
-      return { domain, kind: 'not-started', layer, silent: true, reason };
-    if (outcome.cause === 'cold' && context.notWarm?.has(domain))
-      return { domain, kind: 'not-started', layer, silent: true, reason: 'not warm in time' };
-    return undefined;
-  }
-  // A later layer failed and the earlier layer's outcome stood (classify `runStages`'s fallback).
-  if (classified?.fallback && failed)
-    return {
-      domain,
-      kind: failed.timedOut ? 'timeout' : 'error',
-      layer,
-      silent: outcome.result !== 'spoke',
-      reason,
-    };
+      ? { domain, kind: 'timeout', layer, reason }
+      : { domain, kind: failed?.timedOut ? 'timeout' : 'error', layer, reason };
+  if (outcome.status === 'not-sent' && !(outcome.cause === 'not-held' && answer.catchesUp))
+    return { domain, kind: 'not-started', layer, reason };
   return undefined;
 }
 
 /** The degraded Wardens of one advice row's participants. */
-export function degradedWardens(
-  answers: readonly ChorusAnswer[],
-  context: DegradedContext = {},
-): DegradedWarden[] {
+export function degradedWardens(answers: readonly ChorusAnswer[]): DegradedWarden[] {
   return answers.flatMap((answer) => {
-    const degraded = degradedAnswer(answer, context);
+    const degraded = degradedAnswer(answer);
     return degraded ? [degraded] : [];
   });
 }
 
-/** Every Warden asked at a moment whose whole fan-out failed: none of them was heard. */
-export function allDegraded(
-  domains: readonly string[],
-  error: string,
-  context: DegradedContext = {},
-): DegradedWarden[] {
-  return domains.map((domain) => ({
-    domain,
-    kind: 'error' as const,
-    layer: context.stageCount?.(domain) === 1 ? 1 : null,
-    silent: true,
-    reason: clip(error),
-  }));
-}
-
-/** A guard outcome as the journal keeps it: how it ended, and its staged run when it had one. */
+/** A guard outcome as the journal keeps it: how it ended. */
 export interface GuardAnswer {
   readonly domain: string;
   readonly outcome: GuardCheckOutcome;
   readonly noComment?: boolean;
   readonly findings?: number;
   readonly error?: string;
-  readonly classified?: Pick<ClassifiedSummary, 'fallback' | 'stages'>;
 }
 
-/**
- * The degraded Wardens of one guard over a moment: a check that failed or was refused unsent, plus an
- * answered check whose Layer 2 failed. A guard's stages run under no per-stage deadline, so a slow
- * guard is a provider error, never a stage timeout.
- */
-export function degradedGuards(
-  outcomes: readonly GuardAnswer[],
-  context: DegradedContext = {},
-): DegradedWarden[] {
+/** The degraded Wardens of one guard over a moment: a check that failed or was not started. */
+export function degradedGuards(outcomes: readonly GuardAnswer[]): DegradedWarden[] {
   return degradedWardens(
     outcomes.map((o) => ({
       domain: o.domain,
@@ -152,24 +92,36 @@ export function degradedGuards(
           ? { status: 'answered', result: !o.noComment && o.findings ? 'spoke' : 'no-comment' }
           : o.outcome,
       ...(o.error ? { reason: o.error } : {}),
-      ...(o.classified ? { classified: o.classified } : {}),
     })),
-    context,
   );
 }
 
-/** The journal field: present only when some Warden was degraded. */
-export const degradedField = (degraded: readonly DegradedWarden[]) =>
-  degraded.length ? { degraded: [...degraded] } : {};
+/** The journal fields: present only when some Warden was degraded, or some call went unanswered. */
+export const degradedField = (
+  degraded: readonly DegradedWarden[],
+  unanswered: readonly UnansweredChorusCall[] = [],
+) => ({
+  ...(degraded.length ? { degraded: [...degraded] } : {}),
+  ...(unanswered.length ? { unanswered: [...unanswered] } : {}),
+});
 
 /**
- * One journalled row asked again (FEAT-008): the degraded Wardens of an advice row on its own moment,
- * or of a guard row on the turn's tool activity rebuilt from the journal.
+ * One journalled row asked again (FEAT-008): an unanswered call exactly as it was sent, the
+ * degraded Wardens of an advice row on its own moment, or of a guard row on the turn's tool activity
+ * rebuilt from the journal.
  */
 export type ChorusRetry =
   | {
-      readonly kind: 'advice';
+      readonly kind: 'resend';
       /** The phase row being retried. */
+      readonly of: string;
+      readonly turnId: string | null;
+      /** The row's trigger point; `agent-action` for a guard call. */
+      readonly trigger: AdviceTrigger | 'agent-action';
+      readonly call: UnansweredChorusCall;
+    }
+  | {
+      readonly kind: 'advice';
       readonly of: string;
       readonly turnId: string | null;
       readonly trigger: AdviceTrigger;
@@ -190,18 +142,21 @@ export interface ChorusRow {
   readonly phase: string;
   readonly trigger?: string;
   readonly degraded?: readonly DegradedWarden[];
+  readonly unanswered?: readonly UnansweredChorusCall[];
   readonly retryOf?: string;
   /** `chorus-dismiss`: the rows it dismissed. */
   readonly of?: readonly string[];
 }
 
-/** One row's degraded Wardens, and whether it was asked again. */
+/** One row's degraded Wardens and unanswered calls, and whether it was asked again. */
 export interface ChorusNotice {
   readonly rowId: string;
   /** The row's trigger point (`user-message`, `subagent-spawn`, `consumed`, `milestone`, `hand-back`, `agent-action`). */
   readonly trigger: string;
   readonly degraded: readonly DegradedWarden[];
-  /** The row that asked these Wardens again, when one did. */
+  /** The row's calls that brought back no result: one line each ("the Wardens were not heard"). */
+  readonly unanswered: readonly Pick<UnansweredChorusCall, 'operation' | 'kind' | 'reason'>[];
+  /** The row that asked again, when one did. */
   readonly retriedBy: string | null;
 }
 
@@ -223,11 +178,18 @@ export function turnChorus(rows: readonly ChorusRow[]): TurnChorus | undefined {
     if (row.phase === 'chorus-dismiss') for (const id of row.of ?? []) dismissed.add(id);
   }
   const notices = rows
-    .filter((row) => row.phase !== 'chorus-dismiss' && row.degraded?.length)
+    .filter(
+      (row) => row.phase !== 'chorus-dismiss' && (row.degraded?.length || row.unanswered?.length),
+    )
     .map((row) => ({
       rowId: row.id,
       trigger: row.trigger ?? (row.phase === 'guard-outcome' ? 'agent-action' : 'user-message'),
-      degraded: row.degraded!,
+      degraded: row.degraded ?? [],
+      unanswered: (row.unanswered ?? []).map(({ operation, kind, reason }) => ({
+        operation,
+        kind,
+        reason,
+      })),
       retriedBy: retriedBy.get(row.id) ?? null,
     }));
   if (!notices.length) return undefined;
@@ -254,6 +216,9 @@ export function chorusRows(phases: readonly PhaseRow[]): ChorusRow[] {
       ...(typeof p.record.trigger === 'string' ? { trigger: p.record.trigger } : {}),
       ...(Array.isArray(p.record.degraded)
         ? { degraded: p.record.degraded as DegradedWarden[] }
+        : {}),
+      ...(Array.isArray(p.record.unanswered)
+        ? { unanswered: p.record.unanswered as UnansweredChorusCall[] }
         : {}),
       ...(typeof p.record.retryOf === 'string' ? { retryOf: p.record.retryOf } : {}),
       ...(Array.isArray(p.record.of)
@@ -311,8 +276,9 @@ export function journalActivity(
 }
 
 /**
- * The retries Retry starts for a turn: one per open degraded row, asking only its degraded Wardens,
- * each on its own moment. A row whose moment the journal does not hold is reported, not guessed.
+ * The retries Retry starts for a turn: for each open row, each unanswered call asked again as it was
+ * sent, and one call naming its degraded Wardens on its own moment. A row whose moment the journal
+ * does not hold is reported, not guessed.
  */
 export function chorusRetries(source: RetrySource): {
   retries: ChorusRetry[];
@@ -324,8 +290,12 @@ export function chorusRetries(source: RetrySource): {
   for (const rowId of health?.open ?? []) {
     const notice = health!.notices.find((n) => n.rowId === rowId)!;
     const record = source.phases.find((p) => p.id === rowId)!.record;
+    const trigger = notice.trigger as AdviceTrigger | 'agent-action';
+    for (const call of (record.unanswered ?? []) as UnansweredChorusCall[])
+      retries.push({ kind: 'resend', of: rowId, turnId: source.turnId, trigger, call });
     const domains = [...new Set(notice.degraded.map((d) => d.domain))];
-    if (notice.trigger === 'agent-action') {
+    if (!domains.length) continue;
+    if (trigger === 'agent-action') {
       const rebuilt = journalActivity(record, source.nativeHistory);
       if ('unavailable' in rebuilt) unavailable.push({ rowId, reason: rebuilt.unavailable });
       else
@@ -343,14 +313,7 @@ export function chorusRetries(source: RetrySource): {
       unavailable.push({ rowId, reason: 'the journal does not hold the moment it was asked on' });
       continue;
     }
-    retries.push({
-      kind: 'advice',
-      of: rowId,
-      turnId: source.turnId,
-      trigger: notice.trigger as AdviceTrigger,
-      moment,
-      domains,
-    });
+    retries.push({ kind: 'advice', of: rowId, turnId: source.turnId, trigger, moment, domains });
   }
   return { retries, unavailable };
 }

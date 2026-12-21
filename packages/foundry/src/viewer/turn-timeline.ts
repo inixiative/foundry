@@ -8,24 +8,21 @@ import {
   ADVICE_RESULTS,
   type AdviceOutcome,
   adviceSpoke,
-  type CallOutcome,
   type ClassifyStageTrace,
-  DEBUG_REASON_RESULTS,
-  type DebugReasonResult,
   GUARD_CHECK_RESULTS,
   type GuardCheckOutcome,
   type NativeEvidence,
   parseCallOutcome,
 } from '@inixiative/foundry-core';
-import { REDUCED_PHASE, wardenCallId } from '../archives/reduced-middleware';
-import { parseWardenPointer, type WardenPointer } from '../classify';
-import type { StoredLearning, StoredPhase, TurnDetail } from '../persistence/local-session-store';
+import { parseWardenPointer, type WardenPointer } from '../agents/warden-pointer';
+import { REDUCED_PHASE } from '../archives/reduced-middleware';
+import type { StoredPhase, TurnDetail } from '../persistence/local-session-store';
 
 /**
  * One turn as the ordered steps Foundry already recorded (the turn view): the input, routing, each
  * chorus layer per region, the sealed plan, what reached the session (and what it already held),
- * every tool call with its input and output, handoffs, the post-turn guard per region, writeback,
- * feedback and Archive capture. A projection of the journal only: nothing here is computed that the
+ * every tool call with its input and output, handoffs, the post-turn guard per region, feedback and
+ * Archive capture. A projection of the journal only: nothing here is computed that the
  * turn did not record, and nothing here changes what a later turn receives. `saidBefore` on a chime
  * marks that the same region said the same pointer on an earlier turn of this thread (record-only).
  */
@@ -45,12 +42,7 @@ export interface ChorusLayer {
   readonly layer: number;
   readonly task: ClassifyStageTrace['task'];
   readonly outcome: ClassifyStageTrace['outcome'] | null;
-  readonly why: string | null;
-  /** The verdict its own follow-up (`reason: followup`) revised to, when it changed its mind. */
-  readonly revised?: string;
-  readonly remarks: readonly string[];
   readonly model: string | null;
-  readonly effort: string | null;
   readonly elapsedMs: number | null;
   readonly error?: string;
   readonly timedOut?: true;
@@ -64,21 +56,15 @@ export interface ChorusRegion {
   /** What it said (empty for NO_COMMENT). */
   readonly said: readonly string[];
   readonly pointer: WardenPointer | null;
-  /** A Warden with configured stages: each layer it ran. A single-stage Warden has none; `outcome` is its answer. */
+  /** Each layer it ran, as Chorus reported it; none when the answer named none. */
   readonly layers: readonly ChorusLayer[];
-  readonly served: { model: string; effort?: string } | null;
-  /** Its debug reason, asked after the decision (`warden-debug`); null when none was asked or it has not landed. */
-  readonly debugReason: WardenDebugReason | null;
 }
 
-/** A `warden-debug` row's reading: the deciding layer's why, asked after its decision, and any revision. */
-export interface WardenDebugReason {
-  /** 1-based, as `ChorusLayer.layer`. */
-  readonly layer: number | null;
-  readonly why: string | null;
-  readonly revised: string | null;
-  /** How the debug call ended (core `CallOutcome`); null when the row holds none. */
-  readonly outcome: CallOutcome<DebugReasonResult> | null;
+/** A chorus call of the moment that brought back no result: the Wardens were not heard. */
+export interface UnheardCall {
+  readonly operation: string;
+  readonly kind: string;
+  readonly reason: string;
 }
 
 export interface DeliveredChime {
@@ -102,7 +88,7 @@ export type TimelineStep =
       at: number | null;
       trigger: string;
       regions: ChorusRegion[];
-      skipped: Record<string, string[]>;
+      unheard: UnheardCall[];
     }
   | {
       kind: 'plan';
@@ -150,19 +136,10 @@ export type TimelineStep =
         outcome: GuardCheckOutcome | null;
         findings: number;
         notes: string[];
-        layers: ChorusLayer[];
-        debugReason: WardenDebugReason | null;
       }[];
       notes: { severity: string; description: string; location?: string }[];
       failed: string[];
-    }
-  | {
-      kind: 'writeback';
-      at: number | null;
-      region: string;
-      decision: string;
-      reason: string | null;
-      revision: number | null;
+      unheard: UnheardCall[];
     }
   | {
       kind: 'feedback';
@@ -188,8 +165,6 @@ export interface ArchiveCaptureState {
 export interface TurnTimelineSources {
   /** Earlier advice rows of this thread, for `saidBefore`. */
   readonly earlierAdvice?: readonly StoredPhase[];
-  /** This thread's learning history (writeback outcomes are those whose evidence names this turn). */
-  readonly learning?: readonly StoredLearning[];
   readonly archive?: ArchiveCaptureState | null;
 }
 
@@ -199,25 +174,11 @@ function chorusLayers(classified: unknown): ChorusLayer[] {
     layer: stage.stage + 1,
     task: stage.task,
     outcome: stage.outcome ?? null,
-    why: stage.why ?? null,
-    // A revision to the answer it already gave is a keep (as `askDebugReason` reads it).
-    ...(stage.revised && stage.revised !== 'keep' && stage.revised !== stage.outcome
-      ? { revised: stage.revised }
-      : {}),
-    remarks: [...(stage.remarks ?? [])],
     model: stage.model ?? null,
-    effort: stage.effort ?? null,
     elapsedMs: stage.elapsedMs ?? null,
     ...(stage.error ? { error: stage.error } : {}),
     ...(stage.timedOut ? { timedOut: true as const } : {}),
   }));
-}
-
-function served(request: unknown): ChorusRegion['served'] {
-  const s = isObject(request) && isObject(request.served) ? request.served : null;
-  return s && typeof s.model === 'string'
-    ? { model: s.model, ...(typeof s.effort === 'string' ? { effort: s.effort } : {}) }
-    : null;
 }
 
 /** A journalled participant that chimed in. */
@@ -234,10 +195,15 @@ function pointerKey(region: string, said: readonly string[]): string | null {
   return separatedKey(region, what.trim().toLowerCase());
 }
 
-function chorusRegion(
-  participant: Record<string, unknown>,
-  debugReason: WardenDebugReason | undefined,
-): ChorusRegion {
+/** A row's calls that brought back no result, as the strip and the turn view say them. */
+const unheard = (record: Record<string, unknown>): UnheardCall[] =>
+  (Array.isArray(record.unanswered) ? record.unanswered.filter(isObject) : []).map((call) => ({
+    operation: str(call.operation) ?? '',
+    kind: str(call.kind) ?? '',
+    reason: str(call.reason) ?? '',
+  }));
+
+function chorusRegion(participant: Record<string, unknown>): ChorusRegion {
   const said = strings(participant.snippets);
   const pointer = said.length ? parseWardenPointer(said) : null;
   return {
@@ -247,8 +213,6 @@ function chorusRegion(
     said,
     pointer: pointer?.relevant ? pointer : null,
     layers: chorusLayers(participant.classified),
-    served: served(participant.request),
-    debugReason: debugReason ?? null,
   };
 }
 
@@ -293,8 +257,8 @@ function toolSteps(detail: TurnDetail): TimelineStep[] {
   return [...native, ...foundry];
 }
 
-/** The guard over the turn: its outcome row, with each region's layers from its request rows' outcomes. */
-function guardStep(row: StoredPhase, debug: ReadonlyMap<string, WardenDebugReason>): TimelineStep {
+/** The guard over the turn: its outcome row, each region's check as the answer reported it. */
+function guardStep(row: StoredPhase): TimelineStep {
   const r = row.record;
   const outcomes = Array.isArray(r.outcomes) ? r.outcomes.filter(isObject) : [];
   return {
@@ -306,8 +270,6 @@ function guardStep(row: StoredPhase, debug: ReadonlyMap<string, WardenDebugReaso
       outcome: parseCallOutcome(o.outcome, GUARD_CHECK_RESULTS) ?? null,
       findings: num(o.findings) ?? 0,
       notes: strings(o.notes),
-      layers: chorusLayers(o.classified),
-      debugReason: debug.get(wardenCallId(row.id, str(o.domain) ?? '')) ?? null,
     })),
     notes: (Array.isArray(r.notes) ? r.notes.filter(isObject) : []).map((n) => ({
       severity: str(n.severity) ?? 'advisory',
@@ -315,6 +277,7 @@ function guardStep(row: StoredPhase, debug: ReadonlyMap<string, WardenDebugReaso
       ...(str(n.location) ? { location: str(n.location)! } : {}),
     })),
     failed: strings(r.failed),
+    unheard: unheard(r),
   };
 }
 
@@ -342,37 +305,17 @@ export function turnTimeline(detail: TurnDetail, sources: TurnTimelineSources = 
       ...(inputAuthor(user.meta) ? { from: inputAuthor(user.meta) } : {}),
     });
 
-  // Each Warden call's debug reason, by the call it explains (`<row id>:<domain>`).
-  const debug = new Map<string, WardenDebugReason>(
-    phases
-      .filter((p) => p.phase === 'warden-debug' && str(p.record.wraps))
-      .map((p) => {
-        const stage = num(p.record.stage);
-        return [
-          str(p.record.wraps)!,
-          {
-            layer: stage === null ? null : stage + 1,
-            why: str(p.record.why) ?? null,
-            revised: str(p.record.revised) ?? null,
-            outcome: parseCallOutcome(p.record.outcome, DEBUG_REASON_RESULTS) ?? null,
-          },
-        ];
-      }),
-  );
   const adviceRows = phases.filter((p) => p.phase === 'advice');
   const chorus = (row: StoredPhase): TimelineStep => {
     const r = row.record;
-    const skipped = isObject(r.skipped)
-      ? Object.fromEntries(Object.entries(r.skipped).map(([k, v]) => [k, strings(v)]))
-      : {};
     return {
       kind: 'chorus',
       at: num(r.sealedAt) ?? row.storedAt,
       trigger: str(r.trigger) ?? 'user-message',
-      regions: (Array.isArray(r.participants) ? r.participants.filter(isObject) : []).map((p) =>
-        chorusRegion(p, debug.get(wardenCallId(row.id, str(p.domain) ?? ''))),
+      regions: (Array.isArray(r.participants) ? r.participants.filter(isObject) : []).map(
+        chorusRegion,
       ),
-      skipped,
+      unheard: unheard(r),
     };
   };
   // A retry (FEAT-008) asked on the message again later: its chimes ride with the next turn, not this one.
@@ -458,23 +401,9 @@ export function turnTimeline(detail: TurnDetail, sources: TurnTimelineSources = 
         agentType: str(row.record.agentType) ?? null,
       });
     else if (row.phase === 'advice' && !onMessage.includes(row)) work.push(chorus(row));
-    else if (row.phase === 'guard-outcome') work.push(guardStep(row, debug));
+    else if (row.phase === 'guard-outcome') work.push(guardStep(row));
   }
   steps.push(...work.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)));
-
-  for (const entry of sources.learning ?? []) {
-    const content = isObject(entry.signal.content) ? entry.signal.content : {};
-    const evidence = isObject(content.evidence) ? content.evidence : {};
-    if (evidence.messageId !== turn.id || typeof content.domain !== 'string') continue;
-    steps.push({
-      kind: 'writeback',
-      at: num(content.at) ?? entry.storedAt,
-      region: content.domain,
-      decision: str(content.decision) ?? 'unknown',
-      reason: str(content.reason) ?? null,
-      revision: num(content.revision),
-    });
-  }
 
   for (const row of phases.filter((p) => p.phase === 'feedback-capture'))
     steps.push({

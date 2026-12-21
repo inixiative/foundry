@@ -10,35 +10,15 @@ import {
   registryModel,
   SUBSCRIPTION_WORKER_MODELS,
 } from '@inixiative/foundry-core';
-import { chorusWorkingCopyDir } from '../agents/chorus-working-copy';
-import {
-  type ChorusLayerRegions,
-  type ChorusRegion,
-  chorusLayers,
-  composeChorus,
-  countRegions,
-  type MissingRegionDoc,
-  missingRegionDocs,
-  REPOSITORY_SETTINGS_FILE,
-  type RegionRole,
-  type RegionSummary,
-  RegionsUnreadable,
-  regionWardens,
-  WORKING_COPY_SETTINGS_FILE,
-} from '../agents/region-roster';
-import { wardenBriefNode, wardenComposition } from '../agents/warden-brief';
-import { defaultStages, type StageConfig, validateStages } from '../classify';
 import { writeFileAtomic } from '../client/private-file';
 import { SUBSCRIPTION_WORKERS } from '../models/registry';
-import { effectiveThreadRole, resolveInstructionLadder } from '../prompts/instruction-settings';
+import { effectiveThreadRole } from '../prompts/instruction-settings';
 import {
   type AgentExtension,
   type AgentSettingsConfig,
   type BrowserConfig,
   type BrowserConfigOverride,
-  type ChorusSettings,
   checkProjectView,
-  devHost,
   type FoundryConfig,
   isAgentExtension,
   type LayerSettingsConfig,
@@ -49,9 +29,11 @@ import {
   REPOSITORY_SETTING_KEYS,
   type RepositorySettingKey,
   UNSAFE_SETTING_SEGMENTS,
-  validateChorusSettings,
   validateRepositoryProject,
 } from './config';
+
+/** The repository's own settings file, under the checkout (`<project>/.foundry/project.json`). */
+export const REPOSITORY_SETTINGS_FILE = '.foundry/project.json';
 
 export type MergeOrigin = 'global' | 'project' | 'merged';
 export type MergeStrategy =
@@ -61,9 +43,7 @@ export type MergeStrategy =
   | 'merge'
   | 'extend'
   | 'clear'
-  | 'project-only'
-  /** Derived from the project's regions directory, never written in settings. */
-  | 'generated';
+  | 'project-only';
 
 /** Where one composed chunk of a resolved value came from. */
 export interface ChunkProvenance {
@@ -86,11 +66,9 @@ export interface FieldProvenance {
 
 export interface ResolvedAgentDefinition {
   id: string;
-  scope: 'global' | 'project-extension' | 'project-standalone' | 'project-generated';
+  scope: 'global' | 'project-extension' | 'project-standalone';
   /** The global agent a project extension composes with. */
   extends?: string;
-  /** A generated region Warden: the `region.json` it was derived from. */
-  generatedFrom?: string;
   config: AgentSettingsConfig;
   fields: Record<string, FieldProvenance>;
 }
@@ -101,48 +79,6 @@ export type SettingLayer = 'settings' | 'repository' | 'default';
 /** Which layer a setting came from: this machine's settings over the repository's file over the default. */
 export const settingLayer = (mineSet: boolean, theirsSet: boolean): SettingLayer =>
   mineSet ? 'settings' : theirsSet ? 'repository' : 'default';
-
-/** The chorus a project view carries: whether its region Wardens run, what they were built from, and why. */
-export interface ResolvedChorus {
-  /** Whether region Wardens run: the chorus is enabled and its layers held regions. Off, the project has no Wardens. */
-  on: boolean;
-  /** What was asked for (`chorus.enabled`; false when neither the settings nor the working copy say). */
-  enabled: boolean;
-  /** Which layer `chorus.enabled` came from: the machine's (personal) project settings, the working copy's `project.json`, or neither. */
-  enabledBy: SettingLayer;
-  /** Which layer the directories (`regions` or `layers`, one unit) came from. */
-  directoriesFrom: SettingLayer;
-  /** The consumed trigger: whether it is on, and which layer said so. */
-  consumed: { enabled: boolean; from: SettingLayer };
-  /** The reception charter: whether threads of this chorus hold it, and which layer said so. */
-  reception: { on: boolean; from: SettingLayer };
-  /**
-   * How each role's regions classify: the resolved stages (defaults filled) and which layer gave
-   * them. Heralds are not built: their regions never run, and `built: false` says so.
-   */
-  roles: {
-    warden: { stages: readonly StageConfig[]; from: SettingLayer; regions: number };
-    herald: { stages: readonly StageConfig[]; from: SettingLayer; regions: number; built: false };
-  };
-  /** Docs a region lacks for its role's stages: while any is missing the chorus is not built. */
-  missingDocs?: MissingRegionDoc[];
-  /** Why the project's regions could not be read (`RegionsUnreadable`): its Wardens are not built. */
-  unreadable?: string;
-  /** The working copy's `project.json`, when it exists: what it said, or why it was not read. */
-  repository?: { file: string; chorus?: ChorusSettings; error?: string };
-  /** Regions present in the configured layers but not run, because the chorus is not enabled. */
-  available?: number;
-  /** When enabled: each layer as read, in order, missing or empty directories included. */
-  layers: ChorusLayerRegions[];
-  /** The composed chorus, in id order: each region with the layer it came from. */
-  regions: ChorusRegion[];
-  /** Why no Warden runs although regions were asked for or are present: nothing is skipped silently. */
-  reason?: string;
-  /** Settings picks for a region Warden that were not applied (a `general` naming nodes), and why. */
-  ignoredComposition?: string[];
-  /** Dev mode's Chorus host, when it serves this running chorus's Warden calls instead of this machine. */
-  remote?: string;
-}
 
 export interface ResolvedLayerDefinition {
   id: string;
@@ -155,34 +91,6 @@ export interface ResolvedProjectView {
   config: FoundryConfig;
   layers: ResolvedLayerDefinition[];
   agents: ResolvedAgentDefinition[];
-  chorus: ResolvedChorus;
-}
-
-/**
- * A region Warden in the project view: a standalone project agent whose every field was derived from
- * its region (`region.json`, `knowledge.md`); its provenance says so, per field.
- */
-function generatedAgent(
-  agent: AgentSettingsConfig,
-  region: RegionSummary,
-): ResolvedAgentDefinition {
-  const fields: Record<string, FieldProvenance> = {};
-  for (const [key, value] of Object.entries(agent))
-    if (key !== 'id')
-      fields[key] = {
-        origin: 'project',
-        strategy: 'generated',
-        projectValue: value,
-        resolvedValue: value,
-        chunks: [{ origin: 'project', from: region.path, heading: `Region ${region.id}`, value }],
-      };
-  return {
-    id: agent.id,
-    scope: 'project-generated',
-    generatedFrom: region.path,
-    config: agent,
-    fields,
-  };
 }
 
 function dedupe<T>(items: readonly T[]): T[] {
@@ -470,7 +378,6 @@ function standaloneAgent(
 const EXTENSION_KEYS = new Set([
   'extends',
   'prompt',
-  'domainKnowledge',
   'override',
   'provider',
   'model',
@@ -483,18 +390,16 @@ const EXTENSION_KEYS = new Set([
   'enabled',
   'invocation',
   'description',
-  'guardTriggers',
   'browser',
 ]);
 
-/** A project agent extending a global one. Instructions compose here; domain knowledge on its layer. */
+/** A project agent extending a global one: its instructions compose here. */
 function extendAgent(
   id: string,
   base: AgentSettingsConfig,
   extension: AgentExtension,
   projectId: string,
   project: ProjectSettingsConfig,
-  known: ReadonlySet<string>,
 ): ResolvedAgentDefinition {
   const scope = 'agent-override';
   const fields: Record<string, FieldProvenance> = {};
@@ -507,7 +412,7 @@ function extendAgent(
       );
   const overrides = new Set(extension.override ?? []);
   for (const chunk of overrides)
-    if (chunk !== 'instructions' && chunk !== 'domainKnowledge')
+    if (chunk !== 'instructions')
       throw new Error(`[config] ${label}.override names unknown chunk ${JSON.stringify(chunk)}`);
   if (overrides.has('instructions') && typeof extension.prompt !== 'string')
     throw new Error(`[config] ${label} overrides instructions without a prompt`);
@@ -554,12 +459,6 @@ function extendAgent(
     chunks,
   };
 
-  const knowledge = domainKnowledgeField(extension, base, projectId, project, label, known);
-  if (knowledge) {
-    resolved.domainKnowledge = knowledge.value;
-    fields.domainKnowledge = knowledge.provenance;
-  }
-
   const scalars = [
     'provider',
     'model',
@@ -580,80 +479,11 @@ function extendAgent(
     else target[key] = field.value;
     fields[key] = field.provenance;
   }
-  const guardTriggers = listField(
-    base.guardTriggers,
-    extension.guardTriggers,
-    scope,
-    `${label}.guardTriggers`,
-  );
-  if (guardTriggers.value === undefined) delete resolved.guardTriggers;
-  else resolved.guardTriggers = guardTriggers.value;
-  fields.guardTriggers = guardTriggers.provenance;
   const browser = browserField(base.browser, extension.browser, scope, `${label}.browser`);
   if (browser.value === undefined) delete resolved.browser;
   else resolved.browser = browser.value;
   fields.browser = browser.provenance;
   return { id, scope: 'project-extension', extends: extension.extends, config: resolved, fields };
-}
-
-/** The extension's domain knowledge sources appended to (or, with `override`, replacing) the parent's. */
-function domainKnowledgeField(
-  extension: AgentExtension,
-  base: AgentSettingsConfig,
-  projectId: string,
-  project: ProjectSettingsConfig,
-  label: string,
-  known: ReadonlySet<string>,
-): { value: string[]; provenance: FieldProvenance } | undefined {
-  const override = extension.override?.includes('domainKnowledge') ?? false;
-  if (extension.domainKnowledge === undefined) {
-    if (override) throw new Error(`[config] ${label} overrides domainKnowledge without sources`);
-    return undefined;
-  }
-  if (
-    !Array.isArray(extension.domainKnowledge) ||
-    extension.domainKnowledge.some((id) => typeof id !== 'string' || !id)
-  )
-    throw new Error(`[config] ${label}.domainKnowledge must be source ids`);
-  const unknown = extension.domainKnowledge.filter((id) => !known.has(id));
-  if (unknown.length)
-    throw new Error(
-      `[config] ${label}.domainKnowledge names unknown sources: ${unknown.join(', ')}`,
-    );
-  const inherited = base.domainKnowledge ?? [];
-  // A source the parent already loads is not loaded twice.
-  const added = [...new Set(extension.domainKnowledge)].filter(
-    (id) => override || !inherited.includes(id),
-  );
-  const value = override ? added : [...inherited, ...added];
-  return {
-    value,
-    provenance: {
-      origin: override || !inherited.length ? 'project' : 'merged',
-      strategy: override ? 'override' : 'extend',
-      globalValue: inherited,
-      projectValue: extension.domainKnowledge,
-      resolvedValue: value,
-      chunks: [
-        ...(override || !inherited.length
-          ? []
-          : [
-              {
-                origin: 'global' as const,
-                from: extension.extends,
-                heading: `Global domain knowledge (${extension.extends})`,
-                value: inherited,
-              },
-            ]),
-        {
-          origin: 'project' as const,
-          from: projectId,
-          heading: `Project domain knowledge (${projectName(projectId, project)})`,
-          value: added,
-        },
-      ],
-    },
-  };
 }
 
 function resolveLayerDefinition(
@@ -737,15 +567,6 @@ type RepositorySettingsRead =
 export const readRepositorySettings = (projectPath: string) =>
   readProjectSettingsFile(join(projectPath, REPOSITORY_SETTINGS_FILE));
 
-/**
- * The `chorus` a project's Chorus working copy shares (`chorusWorkingCopyDir`; none without one), read
- * and checked as the repository's file is.
- */
-export const readWorkingCopySettings = (workingCopyDir: string | null) =>
-  workingCopyDir
-    ? readProjectSettingsFile(join(workingCopyDir, WORKING_COPY_SETTINGS_FILE))
-    : undefined;
-
 function readProjectSettingsFile(file: string): RepositorySettingsRead {
   if (!existsSync(file)) {
     repositoryCache.delete(file);
@@ -828,9 +649,9 @@ export function setAtPath(root: Record<string, unknown>, path: string[], value: 
  * repository's whole; objects (`gloss`, `feedback`) merge field by field; a scalar is the machine's,
  * else the repository's. The worker and its model are one unit (FEAT-007): the worker is the layer
  * that names it; your model wins whenever that worker runs it, else the worker's layer's, else the
- * worker's own default. `chorus`,
- * `conversations`, `steer` and `blueprintDiagrams` keep their own readers, which report each value's layer
- * (`projectChorus`, `conversationSettings`, `steerOnSend`, `blueprintDiagramsInPlansAndLoops`). Machine and person settings are the
+ * worker's own default. `conversations`, `steer` and `blueprintDiagrams` keep their own readers,
+ * which report each value's layer (`conversationSettings`, `steerOnSend`,
+ * `blueprintDiagramsInPlansAndLoops`). Machine and person settings, the chorus among them, are the
  * machine's alone.
  */
 export function effectiveProject(
@@ -945,94 +766,6 @@ function mergeDefaults(
 }
 
 /**
- * A project's chorus setting: the machine's project settings over the `chorus` of the repository's
- * Chorus working copy (`chorusWorkingCopyDir`), key by key. `enabled` from whichever says it; the
- * directories (`regions` or `layers`, one unit) likewise, relative ones under the copy. The
- * checkout's own `.foundry/project.json` holds no chorus: regions left the repositories.
- */
-export function projectChorus(project: Pick<ProjectSettingsConfig, 'path' | 'chorus'>): {
-  chorus: ChorusSettings;
-  enabledBy: SettingLayer;
-  directoriesFrom: SettingLayer;
-  consumedFrom: SettingLayer;
-  receptionFrom: SettingLayer;
-  /** Per role: the stage list as written (the machine's replaces the repository's whole), and its layer. */
-  stagesFrom: Record<RegionRole, SettingLayer>;
-  repository?: ResolvedChorus['repository'];
-  /** The Chorus working copy the regions are read from; null when the checkout has no `origin`. */
-  workingCopyDir: string | null;
-} {
-  const workingCopy = chorusWorkingCopyDir(project.path);
-  const workingCopySettings = readWorkingCopySettings(workingCopy);
-  const mine = project.chorus ?? {};
-  const theirs = workingCopySettings?.chorus ?? {};
-  const where = (c: ChorusSettings): ChorusSettings =>
-    c.layers ? { layers: c.layers } : c.regions ? { regions: c.regions } : {};
-  const directories = mine.layers || mine.regions ? where(mine) : where(theirs);
-  const enabled = mine.enabled ?? theirs.enabled;
-  // The consumed trigger merges key by key too: the machine's `enabled`, `tools`, `paths` or `maxChars` over the repository's.
-  const consumed =
-    mine.consumed || theirs.consumed ? { ...theirs.consumed, ...mine.consumed } : undefined;
-  const delivery = mine.delivery ?? theirs.delivery;
-  const checkIn =
-    mine.checkIn || theirs.checkIn ? { ...theirs.checkIn, ...mine.checkIn } : undefined;
-  const vocabulary = mine.vocabulary ?? theirs.vocabulary;
-  const reception = mine.reception ?? theirs.reception;
-  const from = settingLayer;
-  // A role's stages are one unit: the machine's list replaces the working copy's whole.
-  const wardens = mine.wardens?.stages ?? theirs.wardens?.stages;
-  const heralds = mine.heralds?.stages ?? theirs.heralds?.stages;
-  const debugReason = mine.wardens?.debugReason ?? theirs.wardens?.debugReason;
-  return {
-    chorus: {
-      ...(enabled !== undefined ? { enabled } : {}),
-      ...directories,
-      ...(consumed ? { consumed } : {}),
-      ...(delivery ? { delivery } : {}),
-      ...(checkIn ? { checkIn } : {}),
-      ...(vocabulary !== undefined ? { vocabulary } : {}),
-      ...(reception !== undefined ? { reception } : {}),
-      ...(wardens || debugReason !== undefined
-        ? {
-            wardens: {
-              ...(wardens ? { stages: wardens } : {}),
-              ...(debugReason !== undefined ? { debugReason } : {}),
-            },
-          }
-        : {}),
-      ...(heralds ? { heralds: { stages: heralds } } : {}),
-    },
-    stagesFrom: {
-      warden: from(mine.wardens?.stages !== undefined, theirs.wardens?.stages !== undefined),
-      herald: from(mine.heralds?.stages !== undefined, theirs.heralds?.stages !== undefined),
-    },
-    // Whether the trigger is on is what the view reports, so its provenance is the `enabled` key's.
-    consumedFrom: from(
-      mine.consumed?.enabled !== undefined,
-      theirs.consumed?.enabled !== undefined,
-    ),
-    receptionFrom: from(mine.reception !== undefined, theirs.reception !== undefined),
-    enabledBy: from(mine.enabled !== undefined, theirs.enabled !== undefined),
-    directoriesFrom:
-      mine.layers || mine.regions
-        ? 'settings'
-        : theirs.layers || theirs.regions
-          ? 'repository'
-          : 'default',
-    ...(workingCopySettings ? { repository: workingCopySettings } : {}),
-    workingCopyDir: workingCopy,
-  };
-}
-
-/**
- * A role's stages as written, defaults filled; absent, the default chain, or the single stage with
- * API-token decisions (no stage host serves Layer 2 there).
- */
-function stagesOf(written: unknown, apiTokens: boolean): readonly StageConfig[] {
-  return written === undefined ? defaultStages(!apiTokens) : validateStages('stages', written);
-}
-
-/**
  * `repository: false` leaves the repository's settings out: settings.json is checked on its own, so
  * a teammate's committed file never stops this machine's settings from loading (a worker it names
  * that this machine can't run is refused when a thread starts, with why).
@@ -1054,8 +787,7 @@ const unapplied = new Map<string, string>();
 /**
  * Why the repository's settings at `projectPath` don't apply here. `unreadable`: none of the file
  * applies. `unbuildable`: its merged settings don't, but `conversations`, `steer` and
- * `blueprintDiagrams`, checked and layered on their own, still do. (The chorus is the Chorus working
- * copy's, never the checkout's.)
+ * `blueprintDiagrams`, checked and layered on their own, still do.
  */
 export function repositorySettingsProblem(
   projectPath: string,
@@ -1082,10 +814,10 @@ function buildProjectView(
     ...(config.blueprintDiagrams !== undefined
       ? { blueprintDiagrams: config.blueprintDiagrams }
       : {}),
-    ...(config.learning !== undefined ? { learning: structuredClone(config.learning) } : {}),
     ...(config.composition !== undefined
       ? { composition: structuredClone(config.composition) }
       : {}),
+    ...(config.guard !== undefined ? { guard: config.guard } : {}),
     defaults: { ...config.defaults, ...project.defaults },
     vendors: config.vendors,
     agents: { ...config.agents },
@@ -1094,159 +826,6 @@ function buildProjectView(
     projects: config.projects,
   };
 
-  // The chorus: one generated Warden per composed region, the only Wardens there are (settings declare
-  // none: the hand-named roster was retired on 2026-10-17). Opt-in (Aron, 2026-10-16): region Wardens
-  // run only when the settings or the working copy's `project.json` enable them; regions merely
-  // present are reported as off, and a project without them has no chorus.
-  const setting = projectChorus(project);
-  const enabled = setting.chorus.enabled === true;
-  const configuredLayers = setting.workingCopyDir
-    ? chorusLayers({ path: setting.workingCopyDir, chorus: setting.chorus })
-    : [];
-  const asked = {
-    enabled,
-    enabledBy: setting.enabledBy,
-    directoriesFrom: setting.directoriesFrom,
-    consumed: { enabled: setting.chorus.consumed?.enabled === true, from: setting.consumedFrom },
-    // Settled below, once what runs is known: the reception charter goes with a running chorus.
-    reception: { on: false, from: setting.receptionFrom },
-    roles: {
-      warden: {
-        stages: stagesOf(setting.chorus.wardens?.stages, config.apiTokens === true),
-        from: setting.stagesFrom.warden,
-        regions: 0,
-      },
-      herald: {
-        stages: stagesOf(setting.chorus.heralds?.stages, config.apiTokens === true),
-        from: setting.stagesFrom.herald,
-        regions: 0,
-        built: false as const,
-      },
-    },
-    ...(setting.repository ? { repository: setting.repository } : {}),
-  };
-  const unread = setting.repository?.error
-    ? `; ${setting.repository.file} was not read (${setting.repository.error})`
-    : '';
-  const dirs = configuredLayers.map((l) => l.regionsDir).join(', ');
-  let chorus: ResolvedChorus = { on: false, ...asked, layers: [], regions: [] };
-  let generated: ReturnType<typeof regionWardens> = [];
-  if (enabled) {
-    // A working copy's regions never stop the daemon (Aron, 2026-11-16): one that can't be read or
-    // built leaves this project without Wardens, the reason shown, as a missing stage doc does.
-    try {
-      const composed = composeChorus(configuredLayers);
-      const wardenRegions = composed.regions.filter((r) => r.role === 'warden');
-      const heraldRegions = composed.regions.filter((r) => r.role === 'herald');
-      const roles = {
-        warden: { ...asked.roles.warden, regions: wardenRegions.length },
-        herald: { ...asked.roles.herald, regions: heraldRegions.length },
-      };
-      // Checked on the composed chorus: a later layer's region replaces an earlier one whole, docs included.
-      const missingDocs = missingRegionDocs(wardenRegions, () => roles.warden.stages);
-      const heralds = heraldRegions.length
-        ? `; ${heraldRegions.length} Herald topic${heraldRegions.length === 1 ? '' : 's'} (${heraldRegions.map((r) => r.id).join(', ')}) not run: Heralds are not built`
-        : '';
-      // A stage on its own model or effort needs its own decision host, which only subscription
-      // decisions start: with API-token decisions it is named here, not found when a thread starts.
-      const unserved =
-        config.apiTokens === true
-          ? roles.warden.stages.flatMap((stage, i) =>
-              stage.model !== undefined || stage.effort !== undefined ? [i] : [],
-            )
-          : [];
-      chorus = unserved.length
-        ? {
-            on: false,
-            ...asked,
-            roles,
-            ...composed,
-            reason: `the Wardens are not built: chorus.wardens.stages ${unserved.map((i) => `[${i}]`).join(', ')} name their own model or effort, which only subscription decisions serve (apiTokens is on)${unread}`,
-          }
-        : missingDocs.length
-          ? {
-              on: false,
-              ...asked,
-              roles,
-              ...composed,
-              missingDocs,
-              reason: `the Wardens are not built: ${missingDocs.map((m) => `topic ${m.region} has no ${m.doc} (stage ${m.stages.map((i) => i + 1).join(', ')} of chorus.wardens.stages)`).join('; ')}${heralds}${unread}`,
-            }
-          : wardenRegions.length
-            ? {
-                on: true,
-                ...asked,
-                roles,
-                ...composed,
-                ...(heralds ? { reason: heralds.slice(2) } : {}),
-              }
-            : {
-                on: false,
-                ...asked,
-                roles,
-                ...composed,
-                reason: `${heraldRegions.length ? `no Warden topics at ${dirs}${heralds}` : `no topics at ${dirs} (no <id>/region.json)`}; this project has no Wardens${unread}`,
-              };
-      generated = chorus.on ? regionWardens(wardenRegions, roles.warden.stages) : [];
-    } catch (error) {
-      if (!(error instanceof RegionsUnreadable)) throw error;
-      generated = [];
-      chorus = {
-        on: false,
-        ...asked,
-        layers: [],
-        regions: [],
-        unreadable: error.message,
-        reason: `the Wardens are not built: ${error.message}${unread}`,
-      };
-    }
-  } else {
-    let available = 0;
-    try {
-      available = configuredLayers.reduce((n, l) => n + countRegions(l.regionsDir), 0);
-    } catch (error) {
-      if (!(error instanceof RegionsUnreadable)) throw error;
-      chorus = { ...chorus, unreadable: error.message };
-    }
-    if (available || unread || chorus.unreadable || !setting.workingCopyDir)
-      chorus = {
-        ...chorus,
-        ...(available ? { available } : {}),
-        reason:
-          available && setting.workingCopyDir
-            ? `Wardens are off: ${available} topics at ${dirs} are not turned on (set "chorus": { "enabled": true } in ${join(setting.workingCopyDir, WORKING_COPY_SETTINGS_FILE)} or in this project's settings)${unread}`
-            : `this project has no Wardens${setting.workingCopyDir ? '' : ' (its checkout has no origin, so no Chorus working copy)'}${chorus.unreadable ? `; ${chorus.unreadable}` : ''}${unread}`,
-      };
-  }
-  // The view's project entry carries the effective chorus, normalized. The setting is valid and, on a
-  // raw config, resolves to the same chorus (an off chorus names no layers; the layers read stay on
-  // `view.chorus`). A view config itself is not re-resolvable: it carries the generated agents.
-  // These also apply to Wardens registered in code, even without a generated roster.
-  const { consumed, delivery, checkIn, vocabulary } = setting.chorus;
-  const triggers = {
-    ...(consumed ? { consumed } : {}),
-    ...(delivery ? { delivery } : {}),
-    ...(checkIn ? { checkIn } : {}),
-    ...(vocabulary !== undefined ? { vocabulary } : {}),
-  };
-  // The reception charter goes with a running chorus, unless turned off.
-  const receptionOn = chorus.on && setting.chorus.reception !== false;
-  const remote = chorus.on ? devHost(config, projectId)?.url : undefined;
-  chorus = {
-    ...chorus,
-    reception: { on: receptionOn, from: setting.receptionFrom },
-    ...(remote ? { remote } : {}),
-  };
-  const effectiveChorus: ChorusSettings = chorus.on
-    ? {
-        enabled: true,
-        layers: configuredLayers.map((l) => ({ label: l.label, regions: l.regionsDir })),
-        ...triggers,
-        ...(setting.chorus.reception !== undefined ? { reception: setting.chorus.reception } : {}),
-        ...(setting.chorus.wardens ? { wardens: setting.chorus.wardens } : {}),
-        ...(setting.chorus.heralds ? { heralds: setting.chorus.heralds } : {}),
-      }
-    : { enabled: false, ...triggers };
   const agents = new Map<string, ResolvedAgentDefinition>(
     Object.entries(config.agents).map(([id, agent]) => [id, globalAgent(id, agent)]),
   );
@@ -1254,64 +833,7 @@ function buildProjectView(
   /** Superseded parent id → the project agent that replaces it as a layer writer. */
   const renamed = new Map<string, string>();
   const entries = Object.entries(project.agents ?? {});
-  if (chorus.on) {
-    for (const { agent, sources, region } of generated) {
-      // A Warden is a decision role: it runs on the project's decision provider and model, never on the
-      // main-thread default (an agent with no model resolves to defaults.model, the executor's).
-      const decision = {
-        ...(resolved.defaults.decisionProvider
-          ? { provider: resolved.defaults.decisionProvider }
-          : {}),
-        ...(resolved.defaults.decisionModel ? { model: resolved.defaults.decisionModel } : {}),
-      };
-      agents.set(agent.id, generatedAgent({ ...agent, ...decision }, region));
-      for (const source of sources) resolved.sources[source.id] = source;
-    }
-    // A region Warden composes from the charter, the project's Warden brief and its region, never the
-    // CLAUDE.md / AGENTS.md ladder (Aron, 2026-11-02) and never a role file (R-2026-12-21-01): every
-    // ladder node is excluded from both slots, and the brief is a node of its own for exactly these
-    // roles. A role entry naming `general` is reported, not applied.
-    const roles = { ...resolved.composition?.roles };
-    const ladderNodes = resolveInstructionLadder(resolved.composition).map((node) => node.id);
-    const ignored: string[] = [];
-    for (const { agent } of generated) {
-      const warden = wardenComposition(agent.id, roles[agent.id], ladderNodes);
-      roles[agent.id] = warden.picks;
-      ignored.push(...warden.ignored);
-    }
-    if (ignored.length) chorus = { ...chorus, ignoredComposition: ignored };
-    const nodes = { ...resolved.composition?.nodes };
-    resolved.composition = {
-      ...resolved.composition,
-      roles,
-      nodes: {
-        ...nodes,
-        ...(setting.workingCopyDir
-          ? wardenBriefNode(
-              generated.map(({ agent }) => agent.id),
-              setting.workingCopyDir,
-            )
-          : {}),
-      },
-    };
-  }
-  // The view's project carries the effective chorus and the generated agents, so a region's settings
-  // prompt is attributed per project (`prompt:agent:<region>@project:<id>`) like any project agent's.
-  resolved.projects = {
-    ...config.projects,
-    [projectId]: {
-      ...project,
-      chorus: effectiveChorus,
-      ...(generated.length
-        ? {
-            agents: {
-              ...project.agents,
-              ...Object.fromEntries(generated.map((g) => [g.agent.id, g.agent])),
-            },
-          }
-        : {}),
-    },
-  };
+  resolved.projects = { ...config.projects, [projectId]: project };
   const targets = new Set(
     entries.flatMap(([, entry]) => (isAgentExtension(entry) ? [entry.extends] : [])),
   );
@@ -1337,10 +859,7 @@ function buildProjectView(
       agents.delete(entry.extends);
       renamed.set(entry.extends, id);
     }
-    agents.set(
-      id,
-      extendAgent(id, base, entry, projectId, project, new Set(Object.keys(resolved.sources))),
-    );
+    agents.set(id, extendAgent(id, base, entry, projectId, project));
   }
   resolved.agents = Object.fromEntries([...agents].map(([id, agent]) => [id, agent.config]));
 
@@ -1362,7 +881,7 @@ function buildProjectView(
   });
   resolved.layers = Object.fromEntries(layers.map((layer) => [layer.id, layer.config]));
 
-  return { config: resolved, layers, agents: [...agents.values()], chorus };
+  return { config: resolved, layers, agents: [...agents.values()] };
 }
 
 /**

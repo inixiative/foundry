@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ClaudeCodeSessionConfig } from '@inixiative/agent-session';
 import { ContextStack, FileMemory } from '@inixiative/foundry-core';
-import { regionRoleId } from '../src/agents/region-roster';
 import { buildLayers, createSourceResolver } from '../src/agents/thread-factory';
 import type { CorpusTier } from '../src/prompts/instruction-settings';
 import {
@@ -42,7 +41,7 @@ import {
   instructionStackSource,
   roleViewChanged,
 } from '../src/prompts/instruction-stack';
-import { roleIdIn, roleIdOfAgent, roleNamespace } from '../src/prompts/role-namespace';
+import { roleIdIn, roleNamespace } from '../src/prompts/role-namespace';
 import { nativeTextEnvironment } from '../src/providers/native-text-environment';
 import {
   ClaudeCodeSessionAdapter,
@@ -444,13 +443,12 @@ test('instruction settings are validated: tiers, parents, cycles, sources', () =
     [{ dedupe: { lines: true } }, 'composition.dedupe'],
     [{ nodes: { a: { ...node, when: { slots: ['thread'] } } } }, 'when.slots names thread'],
     [{ roles: { [CODER_ROLE]: { instructions: { exclude: ['nope'] } } } }, 'unknown nodes: nope'],
-    [{ roles: { [CODER_ROLE]: { budget: 0 } } }, 'budget must be a positive'],
     [{ roles: { [MAIN_ROLE]: { audience: 'public' } } }, 'audience must be one of'],
     [{ roles: { [MAIN_ROLE]: { slots: {} } } }, 'unknown field slots'],
     // main is the shared base under every thread role: it picks nothing, so a pick is refused by name.
     [{ roles: { [MAIN_ROLE]: { instructions: { exclude: ['org'] } } } }, 'main is the shared base'],
     // A role key carries its namespace; a bare one is refused with the fix, in roles and in when.roles.
-    [{ roles: { coder: { budget: 9 } } }, 'composition.roles.coder: "coder" is a bare name'],
+    [{ roles: { coder: { audience: 'team' } } }, 'composition.roles.coder: "coder" is a bare name'],
     [
       { nodes: { a: { ...node, when: { roles: ['coder'] } } } },
       'when.roles: "coder" is a bare name',
@@ -504,7 +502,7 @@ test('thread roles: coder for Claude Code and Codex, assistant for Muse; setting
   const settings = {
     roles: {
       [writer]: { thread: { label: 'Writer', defaultFor: ['muse'] } },
-      [CODER_ROLE]: { budget: 9 },
+      [CODER_ROLE]: { audience: 'team' as const },
     },
   };
   // A settings role naming a worker takes it from the built-in; the built-in stays choosable.
@@ -514,31 +512,22 @@ test('thread roles: coder for Claude Code and Codex, assistant for Muse; setting
   // A role a thread stored that is no longer a thread role resolves to its worker's default.
   expect(effectiveThreadRole(undefined, { role: writer, worker: 'muse' })).toBe(ASSISTANT_ROLE);
   expect(effectiveThreadRole(settings, { role: CODER_ROLE, worker: 'muse' })).toBe(CODER_ROLE);
-  // Built-in picks sit under settings, slot by slot; thread roles have no budget by default.
+  // Built-in picks sit under settings, slot by slot.
   expect(roleComposition(undefined, ASSISTANT_ROLE)).toMatchObject({
     instructions: { general: ['managed', 'global'] },
-    budget: Number.POSITIVE_INFINITY,
   });
-  expect(roleComposition(settings, CODER_ROLE).budget).toBe(9);
+  expect(roleComposition(settings, CODER_ROLE).audience).toBe('team');
   // On a built-in, a written thread field replaces only that field: a new label keeps Muse's default.
   const relabelled = { roles: { [ASSISTANT_ROLE]: { thread: { label: 'Helper' } } } };
   expect(defaultThreadRole(relabelled, 'muse')).toBe(ASSISTANT_ROLE);
   expect(threadRoles(relabelled).find((role) => role.id === ASSISTANT_ROLE)!.label).toBe('Helper');
-  // A Warden serves every main thread of its project: its audience cap is the widest thread role's.
-  const naming = regionRoleId('naming');
-  expect(roleComposition({ roles: { [CODER_ROLE]: { audience: 'team' } } }, naming).audience).toBe(
-    'team',
-  );
-  expect(roleComposition(undefined, naming).audience).toBe('personal_private');
 });
 
-test("an agent may carry a thread role's name: its role is agent:<id>; a namespaced agent id is refused", () => {
+test("an agent may carry a thread role's name; a namespaced agent id is refused", () => {
   for (const id of ['coder', 'assistant', 'main']) {
     const config = starterConfig();
     config.agents[id] = { ...config.agents.executor!, id };
     expect(() => validateConfig(config)).not.toThrow();
-    expect(roleIdOfAgent(id)).toBe(`agent:${id}`);
-    expect(roleIdOfAgent(id)).not.toBe(roleIdIn(roleNamespace.thread, id));
   }
   // A settings thread role and an agent of the same name are two roles.
   const own = starterConfig();
@@ -546,7 +535,7 @@ test("an agent may carry a thread role's name: its role is agent:<id>; a namespa
   own.agents.writer = { ...own.agents.executor!, id: 'writer' };
   expect(() => validateConfig(own)).not.toThrow();
   // A written agent's id is a bare key: a namespace in it is refused.
-  for (const id of [CODER_ROLE, regionRoleId('x')]) {
+  for (const id of [CODER_ROLE, 'region:x']) {
     const config = starterConfig();
     config.agents[id] = { ...config.agents.executor!, id };
     expect(() => validateConfig(config)).toThrow(`agents.${id}: an agent's id is a bare name`);

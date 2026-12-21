@@ -4,8 +4,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActionQueue, ContextStack, Thread, ToolRegistry } from '@inixiative/foundry-core';
-import { configuredWardens } from '../src/agents/configured-wardens';
-import { regionRoleId } from '../src/agents/region-roster';
 import { captureThread } from '../src/archives/capture';
 import {
   applyChange,
@@ -32,8 +30,6 @@ import {
 } from '../src/prompts/instruction-settings';
 import { FeedbackInboxTool } from '../src/tools/feedback-inbox';
 import { type FoundryConfig, starterConfig } from '../src/viewer/config';
-import { resolveProjectView } from '../src/viewer/config-resolve';
-import { writeRegions } from './helpers/regions';
 
 const require = createRequire(import.meta.url);
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
@@ -51,11 +47,7 @@ const tempDir = (prefix: string) => {
 const git = (cwd: string, ...args: string[]) =>
   Bun.spawnSync(['git', '-C', cwd, ...args], { stdout: 'pipe', stderr: 'pipe' });
 
-/**
- * Project P's settings; its Warden is its one region, `convention` (its role and agent id are
- * `region:convention`). The regions are written by `regionProject`; settings declare no Wardens.
- */
-const WARDEN_ROLE = regionRoleId('convention');
+/** Project P's settings; settings declare no Wardens. */
 function config(project: string, feedback?: FoundryConfig['feedback']): FoundryConfig {
   const c = starterConfig('central', 'central-model');
   c.projects.P = { id: 'P', path: project };
@@ -63,12 +55,10 @@ function config(project: string, feedback?: FoundryConfig['feedback']): FoundryC
   c.feedback = { capture: true, ...feedback };
   return c;
 }
-/** A git project whose chorus is the one region `convention`. */
-function regionProject(root: string): string {
+function gitProject(root: string): string {
   const project = join(root, 'repo');
   mkdirSync(project, { recursive: true });
   git(project, 'init', '-q');
-  writeRegions(project, [{ id: 'convention' }]);
   return project;
 }
 
@@ -82,7 +72,7 @@ function setup(
   } = {},
 ) {
   const root = tempDir('feedback-project-');
-  const project = regionProject(root);
+  const project = gitProject(root);
   const home = tempDir('feedback-home-');
   const store = new LocalSessionStore(join(tempDir('feedback-store-'), 'sessions.sqlite'));
   cleanup.push(() => store.close());
@@ -267,13 +257,10 @@ test('a detected correction is captured, routed and tuned without holding the tu
   expect(new FeedbackLifecycle(store.feedbackPhases()).get(item!.id)).toEqual(item);
 });
 
-test("the roles a rule may go to are the thread roles and main; a project's running chorus adds no region Warden", () => {
+test("the roles a rule may go to are the thread roles and main; a project's chorus adds no region Warden", () => {
   const { project } = setup();
   const c = config(project);
-  // The project's chorus runs: its one region is a Warden.
-  expect(
-    configuredWardens(resolveProjectView(c, 'P')!.config).wardens.map((w) => w.agentId),
-  ).toEqual([WARDEN_ROLE]);
+  c.projects.P!.chorus = { enabled: true };
   const choices = feedbackRoleChoices(c, 'P');
   expect(choices).toContain(CODER_ROLE);
   expect(choices).toContain(MAIN_ROLE);

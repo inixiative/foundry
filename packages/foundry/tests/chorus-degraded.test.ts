@@ -1,14 +1,13 @@
 import { expect, test } from 'bun:test';
 import type { ClassifyStageTrace } from '@inixiative/foundry-core';
 import {
-  allDegraded,
   chorusRetries,
   degradedGuards,
   degradedWardens,
   journalActivity,
   turnChorus,
 } from '../src/agents/chorus-degraded';
-import { QUOTA_PAUSED_REFUSAL } from '../src/providers/decision-budget';
+import type { UnansweredChorusCall } from '../src/agents/chorus-moment';
 
 // FEAT-008: a Warden the system kept quiet (timeout, error, never admitted) at Layer 1 or Layer 2.
 
@@ -20,7 +19,7 @@ const stage = (index: number, rest: Partial<ClassifyStageTrace> = {}): ClassifyS
   ...rest,
 });
 
-test('a Layer 1 timeout inside the stage run is a silent timeout at layer 1', () => {
+test('a Layer 1 timeout inside the stage run is a timeout at layer 1', () => {
   expect(
     degradedWardens([
       {
@@ -32,9 +31,7 @@ test('a Layer 1 timeout inside the stage run is a silent timeout at layer 1', ()
         },
       },
     ]),
-  ).toEqual([
-    { domain: 'db', kind: 'timeout', layer: 1, silent: true, reason: 'no answer within 900ms' },
-  ]);
+  ).toEqual([{ domain: 'db', kind: 'timeout', layer: 1, reason: 'no answer within 900ms' }]);
 });
 
 test('a provider error whose stage trace timed out still reads as a timeout at layer 1', () => {
@@ -49,12 +46,10 @@ test('a provider error whose stage trace timed out still reads as a timeout at l
         },
       },
     ]),
-  ).toEqual([
-    { domain: 'db', kind: 'timeout', layer: 1, silent: true, reason: 'no answer within 900ms' },
-  ]);
+  ).toEqual([{ domain: 'db', kind: 'timeout', layer: 1, reason: 'no answer within 900ms' }]);
 });
 
-test("the orchestrator's deadline (no stage reported) is a silent timeout at an unknown layer", () => {
+test('a failure with no stage reported is a timeout at an unknown layer', () => {
   expect(
     degradedWardens([
       {
@@ -63,44 +58,24 @@ test("the orchestrator's deadline (no stage reported) is a silent timeout at an 
         reason: 'no answer within 8000ms',
       },
     ]),
-  ).toEqual([
-    { domain: 'db', kind: 'timeout', layer: null, silent: true, reason: 'no answer within 8000ms' },
-  ]);
+  ).toEqual([{ domain: 'db', kind: 'timeout', layer: null, reason: 'no answer within 8000ms' }]);
 });
 
-test('a Layer 2 failure after a recognising yes is silent: the pointer was lost', () => {
+test('a Layer 2 failure is said at layer 2', () => {
   expect(
     degradedWardens([
       {
         domain: 'locks',
-        outcome: { status: 'answered', result: 'no-comment' },
+        outcome: { status: 'failed', cause: 'timeout' },
         classified: {
-          fallback: 'timeout',
           stages: [stage(0, { outcome: 'yes' }), stage(1, { timedOut: true, error: 'late' })],
         },
       },
     ]),
-  ).toEqual([{ domain: 'locks', kind: 'timeout', layer: 2, silent: true, reason: 'late' }]);
+  ).toEqual([{ domain: 'locks', kind: 'timeout', layer: 2, reason: 'late' }]);
 });
 
-test("a Layer 2 failure where a pointing Layer 1's answer stood is shown, not silent", () => {
-  expect(
-    degradedWardens([
-      {
-        domain: 'locks',
-        outcome: { status: 'answered', result: 'spoke' },
-        classified: {
-          fallback: 'error',
-          stages: [stage(0, { outcome: 'yes' }), stage(1, { error: 'provider failed' })],
-        },
-      },
-    ]),
-  ).toEqual([
-    { domain: 'locks', kind: 'error', layer: 2, silent: false, reason: 'provider failed' },
-  ]);
-});
-
-test('never admitted is not-started; real answers and skips are not degraded', () => {
+test('never admitted is not-started; real answers and a Warden that catches up are not degraded', () => {
   expect(
     degradedWardens([
       {
@@ -110,15 +85,18 @@ test('never admitted is not-started; real answers and skips are not degraded', (
       },
       { domain: 'b', outcome: { status: 'answered', result: 'no-comment' } },
       { domain: 'c', outcome: { status: 'answered', result: 'spoke' } },
-      { domain: 'd', outcome: { status: 'not-sent', cause: 'cold' }, reason: 'cold-cache' },
+      {
+        domain: 'd',
+        outcome: { status: 'not-sent', cause: 'not-held' },
+        reason: 'no session held',
+        catchesUp: true,
+      },
       { domain: 'e', outcome: { status: 'answered', result: 'omitted-budget' }, reason: 'budget' },
     ]),
-  ).toEqual([
-    { domain: 'a', kind: 'not-started', layer: null, silent: true, reason: 'deadline-queued' },
-  ]);
+  ).toEqual([{ domain: 'a', kind: 'not-started', layer: null, reason: 'deadline-queued' }]);
 });
 
-test('guard: the checks the report lists as failed, with the layer from the staged run', () => {
+test('guard: a check that failed or was skipped is degraded; an all clear and findings are not', () => {
   expect(
     degradedGuards([
       {
@@ -129,45 +107,29 @@ test('guard: the checks the report lists as failed, with the layer from the stag
       },
       { domain: 'spoke', outcome: { status: 'answered', result: 'findings' }, findings: 1 },
       {
-        domain: 'refused',
-        outcome: { status: 'not-sent', cause: 'not-admitted' },
-        error: 'queue full',
+        domain: 'skipped',
+        outcome: { status: 'not-sent', cause: 'not-held' },
+        error: 'no session held for it',
       },
       {
-        domain: 'late',
+        domain: 'escalated',
         outcome: { status: 'failed', cause: 'provider-error' },
-        error: 'stage 1 failed',
-        classified: { stages: [stage(0, { error: 'provider timed out' })] },
+        error: 'not concluded in this answer',
       },
-      { domain: 'cold', outcome: { status: 'not-sent', cause: 'cold' } },
     ]),
   ).toEqual([
-    { domain: 'refused', kind: 'not-started', layer: null, silent: true, reason: 'queue full' },
-    { domain: 'late', kind: 'error', layer: 1, silent: true, reason: 'provider timed out' },
-  ]);
-});
-
-test('a one-layer Warden fails at Layer 1 by definition; a cold Warden that missed its warm deadline is not-started', () => {
-  const context = { stageCount: () => 1, notWarm: new Set(['cold']) };
-  expect(
-    degradedWardens(
-      [
-        {
-          domain: 'db',
-          outcome: { status: 'failed', cause: 'timeout' },
-          reason: 'no answer within 8000ms',
-        },
-        { domain: 'cold', outcome: { status: 'not-sent', cause: 'cold' }, reason: 'cold-cache' },
-        { domain: 'empty', outcome: { status: 'not-sent', cause: 'cold' }, reason: 'cold-cache' },
-      ],
-      context,
-    ),
-  ).toEqual([
-    { domain: 'db', kind: 'timeout', layer: 1, silent: true, reason: 'no answer within 8000ms' },
-    { domain: 'cold', kind: 'not-started', layer: 1, silent: true, reason: 'not warm in time' },
-  ]);
-  expect(allDegraded(['a'], 'boom', context)).toEqual([
-    { domain: 'a', kind: 'error', layer: 1, silent: true, reason: 'boom' },
+    {
+      domain: 'skipped',
+      kind: 'not-started',
+      layer: null,
+      reason: 'no session held for it',
+    },
+    {
+      domain: 'escalated',
+      kind: 'error',
+      layer: null,
+      reason: 'not concluded in this answer',
+    },
   ]);
 });
 
@@ -175,7 +137,6 @@ const down = (domain: string) => ({
   domain,
   kind: 'timeout' as const,
   layer: 1,
-  silent: true,
   reason: 'late',
 });
 
@@ -189,9 +150,27 @@ test('a turn: a retried or dismissed row is no longer open; a retry that failed 
     ]),
   ).toEqual({
     notices: [
-      { rowId: 'a1', trigger: 'user-message', degraded: [down('db')], retriedBy: 'a2' },
-      { rowId: 'g1', trigger: 'agent-action', degraded: [down('locks')], retriedBy: null },
-      { rowId: 'a2', trigger: 'user-message', degraded: [down('db')], retriedBy: null },
+      {
+        rowId: 'a1',
+        trigger: 'user-message',
+        degraded: [down('db')],
+        unanswered: [],
+        retriedBy: 'a2',
+      },
+      {
+        rowId: 'g1',
+        trigger: 'agent-action',
+        degraded: [down('locks')],
+        unanswered: [],
+        retriedBy: null,
+      },
+      {
+        rowId: 'a2',
+        trigger: 'user-message',
+        degraded: [down('db')],
+        unanswered: [],
+        retriedBy: null,
+      },
     ],
     open: ['a2'],
   });
@@ -259,33 +238,44 @@ test('retries: advice on its recorded moment, the guard on exactly its recorded 
   ).toEqual({ unavailable: 'the row elided calls past its bound' });
 });
 
-test('a Warden refused because the login is used up is not degraded, in an advice row or a guard', () => {
+test('a call that brought nothing back is one open notice, and Retry sends that call as it was', () => {
+  const call: UnansweredChorusCall = {
+    operation: 'chorus.advise',
+    kind: 'not-sent',
+    refusal: 'chorus_warming',
+    reason: 'chorus_warming',
+    request: {
+      status: 'supplied',
+      phase: 'advice',
+      providerId: 'chorus',
+      messages: [],
+      capturedAt: 1,
+    },
+  };
   expect(
-    degradedWardens([
+    turnChorus([{ id: 'a1', phase: 'advice', trigger: 'user-message', unanswered: [call] }]),
+  ).toEqual({
+    notices: [
       {
-        domain: 'db',
-        outcome: { status: 'not-sent', cause: 'not-admitted' },
-        reason: QUOTA_PAUSED_REFUSAL,
+        rowId: 'a1',
+        trigger: 'user-message',
+        degraded: [],
+        unanswered: [{ operation: 'chorus.advise', kind: 'not-sent', reason: 'chorus_warming' }],
+        retriedBy: null,
       },
-    ]),
-  ).toEqual([]);
+    ],
+    open: ['a1'],
+  });
   expect(
-    degradedGuards([
-      {
-        domain: 'db',
-        outcome: { status: 'not-sent', cause: 'not-admitted' },
-        error: QUOTA_PAUSED_REFUSAL,
-      },
-    ]),
-  ).toEqual([]);
-  // Any other refusal still is.
-  expect(
-    degradedGuards([
-      {
-        domain: 'db',
-        outcome: { status: 'not-sent', cause: 'not-admitted' },
-        error: 'deadline-queued',
-      },
-    ]),
-  ).toHaveLength(1);
+    chorusRetries({
+      turnId: 't1',
+      nativeHistory: [],
+      phases: [
+        { id: 'a1', phase: 'advice', record: { trigger: 'user-message', unanswered: [call] } },
+      ],
+    }),
+  ).toEqual({
+    retries: [{ kind: 'resend', of: 'a1', turnId: 't1', trigger: 'user-message', call }],
+    unavailable: [],
+  });
 });

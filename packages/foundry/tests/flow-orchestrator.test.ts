@@ -1,137 +1,40 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
-import {
-  type CompletionResult,
-  ContextLayer,
-  ContextStack,
-  callOutcomeLabel,
-  type LLMProvider,
-  SignalBus,
-} from '@inixiative/foundry-core';
-import { FlowOrchestrator, type InjectionPlan } from '../src/agents/flow-orchestrator';
+import { ContextLayer, ContextStack, SignalBus } from '@inixiative/foundry-core';
+import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
 import { Librarian } from '../src/agents/librarian';
-import { type GuardFinding, oneCall, type TurnActivity, Warden } from '../src/agents/warden';
+import type { ToolObservation } from '../src/agents/tool-activity';
+import { fakeChorus } from './helpers/fake-chorus';
 
-// ---------------------------------------------------------------------------
-// Mock LLM — returns configurable responses per domain
-// ---------------------------------------------------------------------------
+const oneCall = (observation: ToolObservation) => ({ turnId: null, observations: [observation] });
 
-function mockLLM(responses: Record<string, string>, fallback?: string): LLMProvider {
-  return {
-    id: 'mock',
-    async complete(messages): Promise<CompletionResult> {
-      const content = messages.find((m) => m.role === 'user')?.content ?? '';
-      // Match the MOST specific (longest key) that appears in the content
-      let bestMatch = '';
-      let bestResponse =
-        fallback ?? '{"layers":[],"snippets":[],"confidence":0.5,"findings":[],"domains":[]}';
-      for (const [key, response] of Object.entries(responses)) {
-        if (content.includes(key) && key.length > bestMatch.length) {
-          bestMatch = key;
-          bestResponse = response;
-        }
-      }
-      return { content: bestResponse, model: 'mock' };
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Test setup — builds a full pipeline with mock LLMs
-// ---------------------------------------------------------------------------
-
+/** Four layers, and a hosted Chorus whose convention Warden asks for one of them. */
 function setup() {
   const signals = new SignalBus();
-
-  // Build layers
   const authConventions = new ContextLayer({ id: 'auth-conventions' });
   authConventions.set(
     'Use JWT for API auth. Rotate keys every 30 days. Validate tokens on every request.',
   );
-
   const securityPatterns = new ContextLayer({ id: 'security-patterns' });
   securityPatterns.set('OWASP top 10. SQL injection prevention. XSS sanitization. No eval().');
-
   const testingPatterns = new ContextLayer({ id: 'testing-patterns' });
   testingPatterns.set('Use bun:test. Fixtures in tests/fixtures/. Mock external APIs.');
-
   const archRules = new ContextLayer({ id: 'architecture-boundaries' });
   archRules.set('Module boundaries: auth/ cannot import from payments/. One direction dependency.');
-
   const stack = new ContextStack([authConventions, securityPatterns, testingPatterns, archRules]);
-
-  // Librarian (signal reconciliation)
   const librarian = new Librarian({ signals, stack });
-
-  // Wardens
-  const conventionLib = new Warden({
-    domain: 'convention',
-    cache: authConventions,
-    signals,
-    llm: mockLLM({
-      convention: JSON.stringify({
-        layers: ['auth-conventions'],
-        snippets: ['Always use camelCase for function names'],
-        confidence: 0.85,
-      }),
-      // Guard response
-      observation: JSON.stringify({
-        findings: [
-          {
-            severity: 'advisory',
-            description: 'Function uses snake_case',
-            location: 'src/auth/service.ts:42',
-          },
-        ],
-      }),
-    }),
-    guardTriggers: ['file_write', 'file_create'],
-    advisePrompt: 'You are the convention advisor.',
-    guardPrompt: 'You are the convention guard.',
-  });
-
-  const securityLib = new Warden({
-    domain: 'security',
-    cache: securityPatterns,
-    signals,
-    llm: mockLLM(
-      {
-        'What docs': JSON.stringify({
-          layers: ['security-patterns'],
-          snippets: [],
-          confidence: 0.9,
-        }),
-        'what context': JSON.stringify({
-          layers: ['security-patterns'],
-          snippets: [],
-          confidence: 0.9,
-        }),
-      },
-      JSON.stringify({
-        findings: [
-          {
-            severity: 'advisory',
-            description: 'eval() is banned — code injection risk',
-            location: 'src/utils.ts:10',
-          },
-        ],
-      }),
-    ),
-    guardTriggers: ['file_write', 'file_create', 'bash'],
-  });
-
-  const wardens = new Map<string, Warden>([
-    ['convention', conventionLib],
-    ['security', securityLib],
-  ]);
-
-  // Wire it all together
+  const chorus = fakeChorus(['convention', 'security']);
+  chorus.speak.convention = ['Always use camelCase for function names'];
+  chorus.layers.convention = ['auth-conventions'];
+  chorus.guard = {
+    convention: ['Function uses snake_case'],
+    security: ['eval() is banned — code injection risk'],
+  };
   const orchestrator = new FlowOrchestrator({
-    wardens,
+    chorus: () => chorus.remote,
     librarian,
     stack,
     signals,
   });
-
   return { orchestrator, signals, stack, librarian };
 }
 
@@ -141,7 +44,7 @@ function setup() {
 
 describe('FlowOrchestrator', () => {
   describe('preMessage flow', () => {
-    it('consults every domain and takes the layers of one that contributes', async () => {
+    it('takes every answered Warden and the layers of one that contributes', async () => {
       const { orchestrator } = setup();
       const plan = await orchestrator.preMessage('Fix the JWT validation in auth middleware');
 
@@ -222,7 +125,7 @@ describe('FlowOrchestrator', () => {
   });
 
   describe('postAction flow', () => {
-    it('runs convention guard on file_write', async () => {
+    it('checks the activity with every Warden of the chorus', async () => {
       const { orchestrator } = setup();
       const report = await orchestrator.postAction(
         oneCall({
@@ -234,19 +137,6 @@ describe('FlowOrchestrator', () => {
 
       expect(report.wardensChecked).toContain('convention');
       expect(report.wardensChecked).toContain('security');
-    });
-
-    it('skips convention guard on file_read', async () => {
-      const { orchestrator } = setup();
-      const report = await orchestrator.postAction(
-        oneCall({
-          tool: 'file_read',
-          input: { file_path: 'src/auth/service.ts' },
-        }),
-      );
-
-      expect(report.wardensChecked).not.toContain('convention');
-      expect(report.wardensChecked).not.toContain('security');
     });
 
     it('reports the advisory findings a Warden points at', async () => {
@@ -476,14 +366,14 @@ describe('FlowOrchestrator', () => {
 });
 
 describe('warming never holds the turn (Wardens never block)', () => {
-  it('a warm that hangs or fails comes back as a recorded shortfall within the advise deadline', async () => {
+  it('a warm that hangs or fails comes back as a recorded shortfall within the warm deadline', async () => {
     const { librarian, stack, signals } = setup();
     const orchestrator = new FlowOrchestrator({
-      wardens: new Map(),
+      chorus: () => undefined,
       librarian,
       stack,
       signals,
-      adviseTimeoutMs: 40,
+      warmTimeoutMs: 40,
     });
     const started = performance.now();
     const shortfalls = await orchestrator.warmWithin([
@@ -512,7 +402,7 @@ describe('compaction before any plan', () => {
     const stack = new ContextStack();
     const librarian = new Librarian({ signals, stack });
     const flow = new FlowOrchestrator({
-      wardens: new Map(),
+      chorus: () => undefined,
       librarian,
       stack,
       signals,
@@ -551,7 +441,7 @@ describe('compaction before any plan', () => {
     const stack = new ContextStack([instructions]);
     const librarian = new Librarian({ signals, stack });
     const flow = new FlowOrchestrator({
-      wardens: new Map(),
+      chorus: () => undefined,
       librarian,
       stack,
       signals,
@@ -562,96 +452,5 @@ describe('compaction before any plan', () => {
     expect(await flow.refreshStale()).toEqual(['instructions']);
     expect(instructions.content).toBe('RULE v2');
     expect(reads).toBe(2);
-  });
-});
-
-describe('catch-up: a Warden that missed messages is asked on them with the next one', () => {
-  function catchUp() {
-    const { librarian, stack, signals } = setup();
-    const asked: string[] = [];
-    const state = { fail: false };
-    const layer = new ContextLayer({ id: 'arch-cache' });
-    layer.set('Snapshots are column-only.');
-    const arch = new Warden({
-      domain: 'arch',
-      cache: layer,
-      signals,
-      llm: {
-        id: 'arch',
-        async complete(messages): Promise<CompletionResult> {
-          asked.push(messages.map((m) => m.content).join('\n'));
-          if (state.fail) throw Error('host starting');
-          return { content: 'NO_COMMENT', model: 'mock' };
-        },
-      },
-    });
-    const orchestrator = new FlowOrchestrator({
-      wardens: new Map([['arch', arch]]),
-      librarian,
-      stack,
-      signals,
-    });
-    const decision = (plan: InjectionPlan) =>
-      callOutcomeLabel(plan.contributions.find((c) => c.domain === 'arch')!.outcome);
-    return { orchestrator, asked, state, decision };
-  }
-  const missedSection = (text: string) =>
-    text.includes('## Messages since you last answered')
-      ? text.slice(
-          text.indexOf('## Messages since you last answered'),
-          text.indexOf('## Message\n'),
-        )
-      : '';
-
-  it('answered, then missed two (no answer moves nothing), then catches up on both; NO_COMMENT moves the cursor', async () => {
-    const { orchestrator, asked, state, decision } = catchUp();
-    expect(decision(await orchestrator.preMessage('first message'))).toBe('answered:no-comment');
-    expect(missedSection(asked.at(-1)!)).toBe('');
-    state.fail = true;
-    expect(decision(await orchestrator.preMessage('second message'))).not.toBe(
-      'answered:no-comment',
-    );
-    expect(decision(await orchestrator.preMessage('third message'))).not.toBe(
-      'answered:no-comment',
-    );
-    // The failed call on the third carried the second: a failure does not move the cursor.
-    expect(missedSection(asked.at(-1)!)).toContain('second message');
-    state.fail = false;
-    await orchestrator.preMessage('fourth message');
-    const caught = missedSection(asked.at(-1)!);
-    expect(caught).toContain('### Earlier message 1\nsecond message');
-    expect(caught).toContain('### Earlier message 2\nthird message');
-    expect(caught).not.toContain('first message');
-    expect(caught).not.toContain('not shown');
-    expect(asked.at(-1)!).toContain('## Message\nfourth message');
-    // Caught up: the next message carries nothing earlier.
-    await orchestrator.preMessage('fifth message');
-    expect(missedSection(asked.at(-1)!)).toBe('');
-  });
-
-  it('caps at five messages (the current one included) and says how many older ones it left out', async () => {
-    const { orchestrator, asked, state } = catchUp();
-    state.fail = true;
-    for (let i = 1; i <= 7; i++) await orchestrator.preMessage(`message ${i}`);
-    state.fail = false;
-    await orchestrator.preMessage('message 8');
-    const caught = missedSection(asked.at(-1)!);
-    // Missed 1..7; the four newest are shown, the three older counted.
-    expect(caught).toContain('(3 earlier messages you missed are not shown.)');
-    for (const i of [4, 5, 6, 7]) expect(caught).toContain(`\nmessage ${i}\n`);
-    for (const i of [1, 2, 3]) expect(caught).not.toContain(`\nmessage ${i}\n`);
-  });
-
-  it('caps at about 4k tokens: a long missed message is counted, not sent', async () => {
-    const { orchestrator, asked, state } = catchUp();
-    state.fail = true;
-    await orchestrator.preMessage(`long ${'x'.repeat(20_000)}`);
-    await orchestrator.preMessage('short missed');
-    state.fail = false;
-    await orchestrator.preMessage('now');
-    const caught = missedSection(asked.at(-1)!);
-    expect(caught).toContain('short missed');
-    expect(caught).not.toContain('xxxx');
-    expect(caught).toContain('(1 earlier message you missed is not shown.)');
   });
 });

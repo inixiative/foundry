@@ -40,7 +40,6 @@ import {
   type FoundryConfig,
 } from '../viewer/config';
 import { resolveProjectView, resolveThreadView } from '../viewer/config-resolve';
-import { configuredWardens } from './configured-wardens';
 import { createNativeToolProjector } from './native-tool-projection';
 import type { ThreadRuntimeManager } from './thread-runtime';
 import { toolUseLoop } from './tool-loop';
@@ -171,7 +170,6 @@ export interface BuildLayersDeps {
  * layers: nothing is composed into the session.
  */
 export function buildLayers(config: FoundryConfig, deps: BuildLayersDeps): ContextLayer[] {
-  configuredWardens(config);
   const layers: ContextLayer[] = [];
 
   for (const [id, layerCfg] of Object.entries(config.layers)) {
@@ -228,8 +226,6 @@ export function buildAgents(
 
   for (const [id, agentCfg] of Object.entries(config.agents)) {
     if (!agentCfg.enabled) continue;
-    // The runtime owns the Wardens; they are never thread agents.
-    if (agentCfg.kind === 'warden') continue;
     const providerId = agentCfg.provider || config.defaults.provider;
     const provider = deps.providers ? deps.providers.get(providerId) : deps.provider;
     if (!provider) throw new Error(`No provider registered for ${providerId} (agent ${id})`);
@@ -460,7 +456,8 @@ export class ThreadFactory {
         if (changed(before.agents[id], after.agents[id]) || !thread.getAgent(id))
           thread.register(agent);
     }
-    return [...deferred, ...(this._runtime?.reconfigure(config) ?? [])];
+    this._runtime?.reconfigure(config);
+    return deferred;
   }
 
   /** The worker a new thread in this project (or the global scope) runs on unless another is chosen. */
@@ -552,7 +549,7 @@ export class ThreadFactory {
       });
     }
     try {
-      this._runtime?.attach(thread, config, base?.layers.sourceResolver);
+      this._runtime?.attach(thread, config);
     } catch (error) {
       thread.dispose();
       throw error;

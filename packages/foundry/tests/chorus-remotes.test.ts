@@ -1,274 +1,209 @@
-// A project's remote Chorus, chosen from live settings (dev mode or hosted through Kingdom), against stand-in hosts.
+// A project's hosted Chorus, chosen from live settings and reached through Kingdom, against a stand-in Signet client.
 
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { chorusResourceKind } from '@inixiative/integrations/contracts';
-import { chorusRemotes, type HostedProjectTarget } from '../src/providers/chorus-remotes';
-import type { ProjectHostState } from '../src/providers/project-warden-hosts';
+import {
+  type ChorusHostState,
+  chorusRemotes,
+  type HostedProjectTarget,
+  projectChorusStatus,
+} from '../src/providers/chorus-remotes';
 
-/** A Chorus host stand-in: it knows every project but `gone`. */
-let server: ReturnType<typeof Bun.serve>;
-let url = '';
-const seen: Array<{ body: unknown }> = [];
+type SignetClient = Awaited<ReturnType<HostedProjectTarget['fetchSignets']>>[number];
 
-beforeAll(() => {
-  server = Bun.serve({
-    port: 0,
-    async fetch(req) {
-      const body = (await req.json()) as { projectId: string };
-      seen.push({ body });
-      if (req.headers.get('authorization') !== 'Bearer devtoken')
-        return Response.json({ error: 'unauthorized' }, { status: 401 });
-      if (new URL(req.url).pathname !== '/operations/chorus.projectActivity')
-        return Response.json({ error: 'unknown_operation' }, { status: 404 });
-      if (body.projectId === 'gone')
-        return Response.json({ ok: false, refusal: 'unknown_project' });
-      return Response.json({
-        ok: true,
-        result: {
-          projectId: body.projectId,
-          status: 'degraded',
-          expectedWardens: 3,
-          heldWardens: 2,
-          wardensDown: ['security'],
-          rosterRevision: 'r1',
-        },
-      });
+/** A Kingdom that relays one project's Chorus; `down` fails every relayed call. */
+function kingdom(key = 'k1') {
+  const kingdomProjectId = Bun.randomUUIDv7();
+  const signetId = Bun.randomUUIDv7();
+  const resources = [
+    {
+      id: Bun.randomUUIDv7(),
+      name: 'Chorus',
+      kind: chorusResourceKind,
+      externalId: kingdomProjectId,
+      integrationId: Bun.randomUUIDv7(),
+      provider: 'chorus' as const,
     },
-  });
-  url = `http://localhost:${server.port}/`;
-});
+  ];
+  const seen: Array<{ operation: string; input: unknown }> = [];
+  const state = { describes: 0, down: false };
+  const client: SignetClient = {
+    signetId,
+    describe: async () => {
+      state.describes += 1;
+      return {
+        signetId,
+        name: 'Foundry Pair',
+        expiresAt: null,
+        lifecycle: 'ongoing',
+        taskId: null,
+        currentRevision: 1,
+        remainingRequests: null,
+        dropped: [],
+        operations: [
+          { key: 'chorus.projectActivity', name: 'Project activity', resources },
+          { key: 'chorus.advise', name: 'Advise', resources },
+        ],
+      };
+    },
+    execute: async (request) => {
+      seen.push({ operation: request.operation, input: request.input });
+      if (state.down) throw Error('ECONNREFUSED');
+      return {
+        executionId: Bun.randomUUIDv7(),
+        result:
+          request.operation === 'chorus.projectActivity'
+            ? {
+                projectId: kingdomProjectId,
+                status: 'degraded',
+                expectedWardens: 3,
+                heldWardens: 2,
+                wardensDown: ['security'],
+                rosterRevision: 'r1',
+              }
+            : { rosterRevision: 'rev-hosted-1', contributions: [], elapsedMs: 12 },
+      };
+    },
+  };
+  const target: HostedProjectTarget = {
+    key,
+    endpoint: `kingdom:${key}.test`,
+    kingdomProjectId,
+    fetchSignets: async () => [client],
+  };
+  const activities = () =>
+    seen
+      .filter((call) => call.operation === 'chorus.projectActivity')
+      .map((call) => (call.input as { activity: string }).activity);
+  return { target, state, activities };
+}
 
-afterAll(() => server.stop(true));
+const unlinked = { reason: 'the project is not linked to a Kingdom project' };
 
 describe('chorusRemotes', () => {
-  test('off without dev or hosted link; dev mode wins over hosted; token read on every call; host state recorded', async () => {
-    const setting = { current: undefined as { url: string; tokenKey: string } | undefined };
-    const reads: string[] = [];
-    const hosts: Array<[string, ProjectHostState]> = [];
+  test('a project has a remote only while its settings reach a hosted Chorus, and says why when none serves', async () => {
+    const k = kingdom();
+    const live = { linked: false };
+    const hosts: Array<[string, ChorusHostState]> = [];
     const remotes = chorusRemotes({
-      devSetting: () => setting.current,
-      readToken: async (name) => {
-        reads.push(name);
-        return 'devtoken';
-      },
+      hostedProject: () => (live.linked ? k.target : unlinked),
       onHost: (id, state) => hosts.push([id, state]),
     });
     expect(remotes.remote('p1')).toBeUndefined();
-    setting.current = { url, tokenKey: 'CHORUS_DEV_TOKEN' };
+    expect(remotes.serving('p1')).toEqual(unlinked);
+    await remotes.activate('p1');
+    expect(hosts).toEqual([]);
+    live.linked = true;
     expect(remotes.remote('p1')).toBe(remotes.remote('p1')!);
     await remotes.activate('p1');
-    await remotes.activate('p1');
-    expect(reads).toEqual(['CHORUS_DEV_TOKEN', 'CHORUS_DEV_TOKEN']);
-    expect(hosts[0]).toEqual([
-      'p1',
-      {
-        status: 'serving',
-        expected: 3,
-        held: 2,
-        failures: 0,
-        wardensDown: ['security'],
-        resets: {},
-        generation: 1,
-        remote: url,
-      },
+    expect(hosts).toEqual([
+      [
+        'p1',
+        {
+          status: 'serving',
+          expected: 3,
+          held: 2,
+          failures: 0,
+          wardensDown: ['security'],
+          rosterRevision: 'r1',
+          generation: 1,
+          remote: 'kingdom:k1.test',
+        },
+      ],
     ]);
     expect(Object.keys(remotes.snapshot())).toEqual(['p1']);
-    setting.current = undefined;
+    live.linked = false;
     expect(remotes.snapshot()).toEqual({});
   });
 
   test('check reads status without touching, tells onHost only of news, and leaves never-activated or moved projects alone', async () => {
-    const setting = {
-      current: { url, tokenKey: 'CHORUS_DEV_TOKEN' } as { url: string; tokenKey: string },
-    };
-    const hosts: Array<[string, ProjectHostState]> = [];
+    const first = kingdom('k1'),
+      second = kingdom('k2');
+    const live = { target: first.target };
+    const hosts: ChorusHostState[] = [];
     const remotes = chorusRemotes({
-      devSetting: () => setting.current,
-      readToken: async () => 'devtoken',
-      onHost: (id, state) => hosts.push([id, state]),
+      hostedProject: () => live.target,
+      onHost: (_id, state) => hosts.push(state),
     });
-    const before = seen.length;
     await remotes.check('p1');
-    expect(seen.length).toBe(before);
+    expect(first.activities()).toEqual([]);
     await remotes.activate('p1');
     await remotes.check('p1');
     await remotes.check('p1');
-    const asked = seen
-      .slice(before)
-      .map((s) => (s.body as { input: { activity: string } }).input.activity);
-    expect(asked).toEqual(['touch', 'status', 'status']);
+    expect(first.activities()).toEqual(['touch', 'status', 'status']);
     // Same report three times: one onHost.
-    expect(hosts.length).toBe(1);
+    expect(hosts).toHaveLength(1);
     expect(remotes.snapshot().p1?.generation).toBe(1);
-    // The project now points at another Chorus: its last state is not this one's, so no ask.
-    setting.current = { url: 'http://127.0.0.1:1', tokenKey: 'CHORUS_DEV_TOKEN' };
+    // The project now reaches another Chorus: its last state is not this one's, so no ask.
+    live.target = second.target;
     await remotes.check('p1');
-    expect(seen.length).toBe(before + 3);
+    expect([...first.activities(), ...second.activities()]).toHaveLength(3);
   });
 
-  test('a project the remote Chorus does not know is failed; asking one never activated never adds it to the poll', async () => {
-    const hosts: ProjectHostState[] = [];
+  test('a Chorus that cannot be reached is a failed host; asking one never activated never adds it to the poll', async () => {
+    const k = kingdom();
+    k.state.down = true;
+    const hosts: ChorusHostState[] = [];
     const remotes = chorusRemotes({
-      devSetting: () => ({ url, tokenKey: 'CHORUS_DEV_TOKEN' }),
-      readToken: async () => 'devtoken',
+      hostedProject: () => k.target,
       onHost: (_id, state) => hosts.push(state),
     });
-    await remotes.check('gone');
+    await remotes.check('p1');
     expect(hosts).toEqual([]);
-    await remotes.check('gone', true);
+    await remotes.check('p1', true);
     expect(hosts).toEqual([
-      expect.objectContaining({
-        status: 'failed',
-        reason: 'unknown_project',
-        failures: 1,
-        remote: url,
-      }),
+      expect.objectContaining({ status: 'failed', failures: 1, remote: 'kingdom:k1.test' }),
     ]);
-    const before = seen.length;
+    const before = k.activities().length;
     const stop = remotes.poll(20);
     await Bun.sleep(70);
     stop();
-    expect(seen.length).toBe(before);
+    expect(k.activities()).toHaveLength(before);
   });
 
   test('poll checks every activated project on its interval until stopped', async () => {
-    const remotes = chorusRemotes({
-      devSetting: () => ({ url, tokenKey: 'CHORUS_DEV_TOKEN' }),
-      readToken: async () => 'devtoken',
-    });
+    const k = kingdom();
+    const remotes = chorusRemotes({ hostedProject: () => k.target });
     await remotes.activate('p1');
-    const before = seen.length;
     const stop = remotes.poll(20);
     await Bun.sleep(90);
     stop();
-    const polled = seen.length - before;
+    const polled = k.activities().length - 1;
     expect(polled).toBeGreaterThanOrEqual(2);
     await Bun.sleep(60);
-    expect(seen.length - before).toBe(polled);
+    expect(k.activities()).toHaveLength(polled + 1);
   });
 
-  test('a host that cannot be reached is a failed host state, served by its URL', async () => {
-    const closed = Bun.serve({ port: 0, fetch: () => new Response('') });
-    const dead = `http://localhost:${closed.port}`;
-    closed.stop(true);
-    const hosts: ProjectHostState[] = [];
-    const remotes = chorusRemotes({
-      devSetting: () => ({ url: dead, tokenKey: 'CHORUS_DEV_TOKEN' }),
-      readToken: async () => 'devtoken',
-      onHost: (_id, state) => hosts.push(state),
-    });
+  test('grants are described once and cached until Kingdom pushes a new snapshot', async () => {
+    const k = kingdom();
+    const remotes = chorusRemotes({ hostedProject: () => k.target });
     await remotes.activate('p1');
-    expect(hosts[0]).toMatchObject({ status: 'failed', failures: 1, remote: dead });
-  });
-
-  test('routes hosted projects through Kingdom when dev mode is off and invalidates cached grants', async () => {
-    const kingdomProjectId = Bun.randomUUIDv7();
-    const chorusIntegrationId = Bun.randomUUIDv7();
-    const chorusResourceId = Bun.randomUUIDv7();
-    const signetId = Bun.randomUUIDv7();
-    let describeCalls = 0;
-
-    const fakeSignetClient: Awaited<ReturnType<HostedProjectTarget['fetchSignets']>>[number] = {
-      signetId,
-      describe: async () => {
-        describeCalls += 1;
-        return {
-          signetId,
-          name: 'Foundry Pair',
-          expiresAt: null,
-          lifecycle: 'ongoing',
-          taskId: null,
-          currentRevision: 1,
-          remainingRequests: null,
-          dropped: [],
-          operations: [
-            {
-              key: 'chorus.projectActivity',
-              name: 'Project activity',
-              resources: [
-                {
-                  id: chorusResourceId,
-                  name: 'Chorus',
-                  kind: chorusResourceKind,
-                  externalId: kingdomProjectId,
-                  integrationId: chorusIntegrationId,
-                  provider: 'chorus',
-                },
-              ],
-            },
-            {
-              key: 'chorus.advise',
-              name: 'Advise',
-              resources: [
-                {
-                  id: chorusResourceId,
-                  name: 'Chorus',
-                  kind: chorusResourceKind,
-                  externalId: kingdomProjectId,
-                  integrationId: chorusIntegrationId,
-                  provider: 'chorus',
-                },
-              ],
-            },
-          ],
-        };
-      },
-      execute: async (request) => {
-        if (request.operation === 'chorus.projectActivity') {
-          return {
-            executionId: Bun.randomUUIDv7(),
-            result: {
-              projectId: kingdomProjectId,
-              status: 'serving',
-              expectedWardens: 2,
-              heldWardens: 2,
-              wardensDown: [],
-            },
-          };
-        }
-        return {
-          executionId: Bun.randomUUIDv7(),
-          result: { rosterRevision: 'rev-hosted-1', contributions: [], elapsedMs: 12 },
-        };
-      },
-    };
-
-    const hosts: Array<[string, ProjectHostState]> = [];
-    const remotes = chorusRemotes({
-      devSetting: () => undefined,
-      readToken: async () => undefined,
-      hostedProject: (localId) =>
-        localId === 'my-app'
-          ? {
-              key: 'k1',
-              endpoint: 'kingdom:api.kingdom.test',
-              kingdomProjectId,
-              fetchSignets: async () => [fakeSignetClient],
-            }
-          : undefined,
-      onHost: (id, state) => hosts.push([id, state]),
-    });
-
-    await remotes.activate('my-app');
-    const advise = await remotes.remote('my-app')!.call('chorus.advise', {
-      moment: 'Check auth',
-      deadlineMs: 7_000,
-    });
-    expect(advise).toEqual({
+    expect(
+      await remotes
+        .remote('p1')!
+        .call('chorus.advise', { moment: 'Check auth', deadlineMs: 7_000 }),
+    ).toEqual({
       ok: true,
       result: { rosterRevision: 'rev-hosted-1', contributions: [], elapsedMs: 12 },
     });
-    // describe() is cached across both calls until invalidate() is called.
-    expect(describeCalls).toBe(1);
-    expect(hosts[0]?.[1]).toMatchObject({
-      status: 'serving',
-      expected: 2,
-      held: 2,
-      remote: 'kingdom:api.kingdom.test',
-    });
-
+    expect(k.state.describes).toBe(1);
     remotes.invalidate();
-    await remotes.remote('my-app')!.call('chorus.advise', { moment: 'After snapshot' });
-    expect(describeCalls).toBe(2);
+    await remotes.remote('p1')!.call('chorus.advise', { moment: 'After snapshot' });
+    expect(k.state.describes).toBe(2);
+  });
+});
+
+test('a project has Wardens only when its chorus is enabled here and a hosted Chorus serves it', () => {
+  const remote = chorusRemotes({ hostedProject: () => kingdom().target }).remote('p1')!;
+  expect(projectChorusStatus(true, { remote })).toEqual({
+    on: true,
+    enabled: true,
+    remote: 'kingdom:k1.test',
+  });
+  expect(projectChorusStatus(true, unlinked)).toEqual({ on: false, enabled: true, ...unlinked });
+  expect(projectChorusStatus(false, { remote })).toMatchObject({
+    on: false,
+    enabled: false,
+    reason: 'the chorus is not enabled for this project',
   });
 });

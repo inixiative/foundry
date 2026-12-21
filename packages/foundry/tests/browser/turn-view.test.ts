@@ -31,7 +31,6 @@ test('full trace opens the turn view: grouped steps, filters, arrow keys, Raw, E
       websocket: s.current.websocket,
     });
     await s.send('a', 't1', 'Perform the migration');
-    await s.settled('a');
     browser = await chromium.launch({ headless: true });
     const page = await browser!.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(15_000);
@@ -105,7 +104,6 @@ test('full trace opens the turn view: grouped steps, filters, arrow keys, Raw, E
       'Cost',
     ]);
     expect(await view.locator('.tv-wardens tbody tr').count()).toBeGreaterThan(0);
-    expect(await view.getByText(/Layer 1 · detection/).count()).toBeGreaterThan(0);
     expect(await view.locator('.tv-step').count()).toBeGreaterThan(2);
 
     // This turn made no tool calls: Tools shows nothing; All brings the steps back.

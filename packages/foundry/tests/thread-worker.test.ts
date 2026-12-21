@@ -459,7 +459,7 @@ test("a Kingdom project's default worker needs no login on this machine; its thr
         defaults: { provider: 'codex', model: 'gpt-6.2-astra' },
       },
     };
-    const resolved = resolveSubscriptionPolicy(c, { startup: true, cwd: root })!;
+    const resolved = resolveSubscriptionPolicy(c, { startup: true })!;
     expect(resolved.workers.codex).toBeUndefined();
     expect(resolved.offered).toContain('codex');
     const view = resolveThreadView(resolved.config, { projectId: 'pooled' }).config;

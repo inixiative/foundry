@@ -8,7 +8,7 @@
  * (`GET /api/threads/:id/turns/:turnId/timeline`): what Foundry did before the agent ran (input,
  * each region's answer layer by layer, the sealed plan, what was delivered), the agent's
  * own work (each tool call with its detail, handoffs), and what Foundry did after (guards,
- * writeback, feedback, Archive capture). Every step keeps its raw record.
+ * feedback, Archive capture). Every step keeps its raw record.
  */
 
 import { outcomeLabel, outcomeSpoke } from './call-outcome.js';
@@ -35,7 +35,6 @@ const LABELS = {
   delivery: 'Delivered to the session',
   handoff: 'Handed to a subagent',
   guard: 'Guards',
-  writeback: 'Writeback',
   feedback: 'Feedback captured',
   archive: 'Archive',
 };
@@ -82,8 +81,6 @@ function summary(step) {
       return step.description ?? '';
     case 'guard':
       return `${step.status ?? ''}${step.failed.length ? ` · ${step.failed.length} failed` : ''}`;
-    case 'writeback':
-      return `${step.region} · ${step.decision}`;
     case 'feedback':
       return step.statement ?? '';
     case 'archive':
@@ -131,29 +128,32 @@ function ToolBody({ step }) {
 /** Spoke first, then failed, then the quiet ones. */
 const regionRank = (r) => (outcomeSpoke(r.outcome) ? 0 : r.outcome?.status === 'failed' ? 1 : 2);
 
-/** Each region's answer, layer by layer: recognise (yes / no and why), then confirm and pick. */
+/** Each region's answer, layer by layer: detection, then confirm and pick, each with its model. */
 function ChorusBody({ step }) {
   const regions = [...step.regions].sort((a, b) => regionRank(a) - regionRank(b));
-  const quiet = Object.entries(step.skipped ?? {}).flatMap(([why, ids]) =>
-    ids.map((id) => `${id} (${why})`),
-  );
   return html`<div class="tv-typed">
     <ul class="tv-regions">${regions.map(
       (r) => html`<li key=${r.region} data-outcome=${outcomeLabel(r.outcome)}>
         <b>${r.region}</b> <span class="tv-decision">${outcomeLabel(r.outcome)}</span>
-        ${r.served ? html` <span class="tv-dim">${r.served.model}${r.served.effort ? ` · ${r.served.effort}` : ''}</span>` : null}
         ${r.layers.map(
           (layer) =>
-            html`<div key=${layer.layer} class="tv-layer">Layer ${layer.layer} · ${layer.layer === 1 ? 'detection' : 'confirm and pick'}: ${layer.outcome ?? (layer.timedOut ? 'timed out' : layer.error ? 'error' : '—')}${layer.why ? ` · ${layer.why}` : ''}${layer.revised ? ` · on reflection: ${layer.revised}` : ''}</div>`,
+            html`<div key=${layer.layer} class="tv-layer">Layer ${layer.layer} · ${layer.layer === 1 ? 'detection' : 'confirm and pick'}: ${layer.outcome ?? (layer.timedOut ? 'timed out' : layer.error ? 'error' : '—')}${layer.model ? html` <span class="tv-dim">${layer.model}</span>` : null}</div>`,
         )}
-        <${DebugReason} reason=${r.debugReason} />
         ${r.pointer?.pointer ? html`<div class="tv-pointer">† ${r.pointer.shape === 'choose-one' ? 'Choose one: ' : ''}${r.pointer.pointer}${r.pointer.where ? ` · ${r.pointer.where}` : ''}${r.pointer.why ? ` · ${r.pointer.why}` : ''}</div>` : null}
         ${r.said.map((line, i) => html`<div key=${i} class="tv-said">${line}</div>`)}
         ${!r.layers.length && r.reason ? html`<div class="tv-dim">${r.reason}</div>` : null}
       </li>`,
     )}</ul>
-    ${quiet.length ? html`<div class="tv-dim">Not asked: ${quiet.join(', ')}</div>` : null}
+    <${Unheard} calls=${step.unheard} />
   </div>`;
+}
+
+/** The moment's chorus calls that brought back no result: one line each. */
+function Unheard({ calls }) {
+  return (calls ?? []).map(
+    (call, i) =>
+      html`<div key=${`unheard${i}`} class="tv-dim">The Wardens were not heard: ${call.reason}</div>`,
+  );
 }
 
 function DeliveryBody({ step }) {
@@ -170,26 +170,17 @@ function DeliveryBody({ step }) {
   </div>`;
 }
 
-/** A Warden's debug reason: its why, asked after the decision with the stage's exchange resent inline (`warden-debug`). */
-function DebugReason({ reason }) {
-  if (!reason) return null;
-  const said =
-    reason.why ??
-    (reason.outcome && reason.outcome.status !== 'answered' ? outcomeLabel(reason.outcome) : null);
-  return html`<div class="tv-dim">Why, asked after${reason.layer ? ` (layer ${reason.layer})` : ''}: ${said ?? '—'}${reason.revised ? ` · on reflection: ${reason.revised}` : ''}</div>`;
-}
-
 function GuardBody({ step }) {
   return html`<div class="tv-typed">
     <ul class="tv-regions">${step.regions.map(
       (
         r,
       ) => html`<li key=${r.region}><b>${r.region}</b> <span class="tv-decision">${r.status}</span>${r.findings ? ` · ${r.findings} findings` : ''}
-        ${r.notes.map((n, i) => html`<div key=${i} class="tv-said">${n}</div>`)}
-        <${DebugReason} reason=${r.debugReason} /></li>`,
+        ${r.notes.map((n, i) => html`<div key=${i} class="tv-said">${n}</div>`)}</li>`,
     )}</ul>
     ${step.notes.map((n, i) => html`<div key=${i} class="tv-said">${n.severity}: ${n.description}${n.location ? ` (${n.location})` : ''}</div>`)}
     ${step.failed.length ? html`<div class="tv-dim">Failed: ${step.failed.join(', ')}</div>` : null}
+    <${Unheard} calls=${step.unheard} />
   </div>`;
 }
 
@@ -206,10 +197,6 @@ function Detail({ step }) {
     case 'plan':
       return step.layers.length
         ? html`<div class="tv-dim">Layers: ${step.layers.join(', ')}</div>`
-        : null;
-    case 'writeback':
-      return step.reason
-        ? html`<div class="tv-dim">${step.reason}${step.revision != null ? ` · revision ${step.revision}` : ''}</div>`
         : null;
     case 'archive':
       return step.error ? html`<div class="tv-dim">${step.error}</div>` : null;

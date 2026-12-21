@@ -18,7 +18,7 @@ import {
   useProjectSetting,
 } from './thread-settings.js';
 
-/** Settings › Project › Chorus: whether region Wardens run, set for me or for everyone. */
+/** Settings › Project › Chorus: whether this machine asks the project's hosted Chorus. */
 export function ChorusSwitch({ projectId, onSaved }) {
   return html`<section class="settings-card setting-rows">
     <${ProjectChoiceRow} projectId=${projectId} path="chorus.enabled" label="Wardens"

@@ -15,7 +15,6 @@ import {
 import { ProjectRegistry } from '../../src/agents/project';
 import { ConfigStore, defaultAgents, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
-import { writeRegions } from '../helpers/regions';
 import { type ReleaseStep, releaseAll } from '../helpers/release-all';
 
 const { chromium } = createRequire(import.meta.url)(
@@ -27,15 +26,9 @@ function git(cwd: string, ...args: string[]) {
   if (run.exitCode !== 0) throw new Error(run.stderr.toString());
 }
 
-/** Give a written region a counted size, as the region builder records it. */
-function sized(regionsDir: string, id: string, tokens: number) {
-  const file = join(regionsDir, id, 'region.json');
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), tokens }));
-}
-
 // A project's home: About (description, hosted repo, worktree mode, Kingdom), no Threads or Archive
-// box, and two header actions. Knowledge and Wardens lists the six steps with the regions' sizes;
-// Esc returns home; the board action opens the board on this project.
+// box, and two header actions. Knowledge and Wardens says whether the project has
+// Wardens and why not; Esc returns home; the board action opens the board on this project.
 test('Project home shows About and opens Knowledge and Wardens and its board', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-project-pages-'));
@@ -49,10 +42,6 @@ test('Project home shows About and opens Knowledge and Wardens and its board', a
       join(repo, 'package.json'),
       JSON.stringify({ scripts: { 'worktree:create': 'x' } }),
     );
-    const regions = writeRegions(repo, [{ id: 'database' }, { id: 'checkout' }, { id: 'auth' }]);
-    sized(regions, 'database', 41_000);
-    sized(regions, 'checkout', 24_000);
-    sized(regions, 'auth', 12_000);
 
     const projects = new ProjectRegistry();
     const project = projects.register({
@@ -121,23 +110,10 @@ test('Project home shows About and opens Knowledge and Wardens and its board', a
     const know = page.locator('.knowledge');
     await know.locator('h2', { hasText: 'Knowledge and Wardens' }).waitFor();
     await page.waitForFunction(() => location.hash.includes('home=knowledge'));
-    expect(await know.locator('.kstep h3').allInnerTexts()).toEqual([
-      'Set up',
-      'Update since the last setup',
-      'Analyse the docs',
-      'Build topics',
-      'Tune Wardens',
-      'Oracle',
-    ]);
-    const build = know.locator('.kstep', { hasText: 'Build topics' });
-    await build.locator('.kwarn', { hasText: 'database: 41k · over the cap' }).waitFor();
-    expect(
-      await build
-        .locator('.ksize')
-        .evaluateAll((els: Element[]) => els.map((e: Element) => e.getAttribute('data-level'))),
-    ).toEqual(['over', 'large', 'ok']);
-    // Build topics runs from here now (after a confirm); done-and-pipeline covers the run.
-    await know.getByRole('button', { name: 'Build topics', exact: true }).waitFor();
+    await know
+      .getByText('No Wardens run: this viewer is not connected to a running Foundry.')
+      .waitFor();
+    await know.getByRole('button', { name: 'Wardens settings' }).waitFor();
 
     expect(await activeRow.innerText()).toContain('acme-shop');
     // Reload keeps the page; Esc goes back to the project's home.

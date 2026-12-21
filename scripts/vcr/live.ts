@@ -120,7 +120,7 @@ if (!recorded && !replayed && !drift.length && !passthrough.length) {
   });
 }
 
-// Latency is a live-only fact: the daemon's decision deadlines are budgets these must fit in.
+// Latency is a live-only fact, so a slow live run is named.
 const started = Date.now() - performance.now();
 for (const path of cassettes(fixturesDir)) {
   const { recorded: stamp } = JSON.parse(readFileSync(path, 'utf8')) as Fixture;

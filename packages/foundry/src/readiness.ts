@@ -8,17 +8,14 @@ import { access, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MUSE_SDK_VERSION } from '@inixiative/agent-session';
 import type { ArchiveClient } from '@inixiative/archive/remote';
-import { computeHash, MODEL_REGISTRY, resolveDecisionModel } from '@inixiative/foundry-core';
+import { MODEL_REGISTRY } from '@inixiative/foundry-core';
 import {
   listedSignets,
   readPrivateJson,
   signetCredentialFile,
   signetCredentialSchema,
 } from '@inixiative/signet';
-import { configuredWardens } from './agents/configured-wardens';
-import { REPOSITORY_SETTINGS_FILE, regionKey } from './agents/region-roster';
 import { archiveStatus, localArchiveUrl } from './archives/local';
-import { charterFor, deadlineShares, responseProtocol, type StageConfig } from './classify';
 import { ensureAgentClisOnPath, type Install } from './daemon/agent-clis';
 import { SUBSCRIPTION_WORKERS, subscriptionWorker } from './models/registry';
 import { providerEnabled } from './models/vendors';
@@ -31,17 +28,15 @@ import {
 import { withoutCompetingCredentials } from './providers/native-authentication';
 import { nativeTextEnvironment } from './providers/native-text-environment';
 import { museSubscriptionStatus } from './providers/native-text-provider';
-import { providerApiKey } from './providers/openai-compatible';
 import { assertProfile } from './providers/private-profile';
 import {
   defaultWorkers,
   resolveSubscriptionPolicy,
-  SUBSCRIPTION_DECISIONS,
   type SubscriptionResolution,
 } from './providers/subscription-policy';
 import { type FoundryConfig, validateConfig } from './viewer/config';
 import {
-  type ResolvedChorus,
+  REPOSITORY_SETTINGS_FILE,
   repositorySettingsProblem,
   resolveProjectView,
 } from './viewer/config-resolve';
@@ -58,7 +53,6 @@ export interface ReadinessProfile {
   role: string;
   provider: string;
   model: string;
-  domain?: string;
 }
 export interface ReadinessKingdom {
   id: string;
@@ -68,71 +62,20 @@ export interface ReadinessKingdom {
   signetId: string;
   status: 'connected' | 'unavailable' | 'unverified';
 }
-/** A project's chorus as the doctor shows it: what runs, from which layers, each region's size and key. */
+/**
+ * A project's chorus as the doctor shows it: whether this machine's settings enable it. Whether a
+ * hosted Chorus serves it is a live fact of the running daemon (`foundry doctor --chorus`).
+ */
 export interface ReadinessChorus {
   scope: string;
-  on: ResolvedChorus['on'];
-  enabled: ResolvedChorus['enabled'];
-  enabledBy: ResolvedChorus['enabledBy'];
-  directoriesFrom: ResolvedChorus['directoriesFrom'];
-  /** The repository's `.foundry/project.json`, when it exists. */
-  repository?: ResolvedChorus['repository'];
-  /** Regions present but off (the chorus is not enabled). */
-  available?: number;
-  reason?: string;
-  /** Remote endpoint serving this project's Wardens (dev URL or `kingdom:<host>`). */
-  remote?: string;
-  layers: Array<{ label: string; regionsDir: string; regions: number }>;
-  regions: Array<{
-    id: string;
-    title: string;
-    layer: string;
-    replaces: string[];
-    bytes: number;
-    tokens?: number;
-    /** The region's warm-cache key (`regionKey`): the content hash of its composed knowledge. */
-    key?: string;
-    /** Why the key could not be computed (the knowledge file could not be read). */
-    keyError?: string;
-  }>;
-  /** How each role's regions classify (classify): the resolved stages, where they came from, and their versions. */
-  roles: {
-    warden: ReadinessRole;
-    herald: ReadinessRole & { built: false };
-  };
-  /** Docs a region lacks for its role's stages, by name: the chorus is not built while any is. */
-  missingDocs?: ResolvedChorus['missingDocs'];
-}
-
-/** One role's classification as the view shows it. */
-export interface ReadinessRole {
-  /** Which layer gave the stage list: the machine's settings, the working copy's, or the default (`defaultStages`). */
-  from: ResolvedChorus['roles']['warden']['from'];
-  regions: number;
-  stages: Array<{
-    index: number;
-    task: StageConfig['task'];
-    doc: string;
-    outcomes: StageConfig['outcomes'];
-    reason: StageConfig['reason'];
-    /** The stage's own model and effort; `decision` when it takes the decision model's. */
-    model: string;
-    effort: string;
-    pointer?: StageConfig['pointer'];
-    escalate?: StageConfig['escalate'];
-    /** Its share of the trigger's deadline. */
-    deadline: number;
-    /** The fixed charter it runs under (task, role, pointer), and the version of each response protocol. */
-    charter: string;
-    protocols: { advice: string; guard: string };
-  }>;
+  enabled: boolean;
 }
 /** A native runtime's CLI as this Foundry would launch it: on PATH, or found in an app bundle. */
 export interface ReadinessNativeCli {
   cli: string;
-  /** The enabled provider that runs on it; absent when only the decision roles do. */
-  provider?: string;
-  /** Whether the main thread, the decision roles or a requested provider launches it. */
+  /** The enabled provider that runs on it. */
+  provider: string;
+  /** Whether the main thread or a requested provider launches it. */
   used: boolean;
   /** The binary that launches, or null when no working install was found. */
   binary: string | null;
@@ -177,10 +120,10 @@ const NATIVE_LABELS: Record<string, string> = {
 const PINNED_CLI_VERSIONS: Record<string, string> = { muse: MUSE_SDK_VERSION };
 
 /**
- * Each native runtime CLI the configuration launches (every enabled native provider's, and the
- * decision runtime's), located by the shared resolver, which puts a CLI found off PATH (an app
- * bundle's) on this process's PATH; and an issue for each one missing: an error when the main
- * thread, the decision roles or a `requested` provider launches it, else a warning.
+ * Each native runtime CLI the configuration launches (every enabled native provider's), located by the
+ * shared resolver, which puts a CLI found off PATH (an app bundle's) on this process's PATH; and an
+ * issue for each one missing: an error when the main thread or a `requested` provider launches it,
+ * else a warning.
  */
 export async function inspectNativeClis(
   saved: FoundryConfig,
@@ -204,15 +147,13 @@ export async function inspectNativeClis(
     // An invalid policy is reported by inspectReadiness; the providers still say what launches.
   }
   const config = subscription?.config ?? saved;
-  const use = new Map<string, { provider?: string; used: boolean }>();
+  const use = new Map<string, { provider: string; used: boolean }>();
   for (const [provider, cli] of NATIVE_CLIS)
     if (providerEnabled(config, provider))
       use.set(cli, {
         provider,
         used: config.defaults.provider === provider || !!options.requested?.has(provider),
       });
-  // Subscription decisions run in the project Warden hosts, on the Claude CLI.
-  if (subscription) use.set('claude', { ...use.get('claude'), used: true });
   const which = options.which;
   const located: Map<string, Install> = which
     ? new Map(
@@ -226,7 +167,7 @@ export async function inspectNativeClis(
     const install = located.get(cli);
     return {
       cli,
-      ...(provider ? { provider } : {}),
+      provider,
       used,
       binary: install?.binary ?? null,
       ...(install?.version.length ? { version: install.version.join('.') } : {}),
@@ -253,15 +194,13 @@ export async function inspectNativeClis(
         severity: native.used ? 'error' : 'warning',
         scope: 'global',
         code: 'native-cli-missing',
-        message: native.provider
-          ? `${label} is enabled but no ${native.cli} CLI was found on PATH or in an app bundle; install ${label} or disable it.`
-          : `Decisions run on ${native.cli} but no ${native.cli} CLI was found on PATH or in an app bundle; install ${label}.`,
+        message: `${label} is enabled but no ${native.cli} CLI was found on PATH or in an app bundle; install ${label} or disable it.`,
       };
     });
   const logins: ReadinessIssue[] = [];
   if (options.loginStatus)
     for (const native of nativeClis) {
-      if (!native.binary || !native.provider) continue;
+      if (!native.binary) continue;
       const signedIn = await options.loginStatus(native.cli, native.binary);
       if (signedIn !== false) continue;
       const label = NATIVE_LABELS[native.cli] ?? native.cli;
@@ -374,27 +313,22 @@ export async function inspectReadiness(
       );
     }
   }
-  const decisionProvider = resolveDecisionModel(config).provider;
   const checkedProviders = new Set<string>(),
     requested = new Set<string>();
   const checkProvider = (id: string, scope: string) => {
     if (checkedProviders.has(id)) return;
     checkedProviders.add(id);
-    if (subscription && id === SUBSCRIPTION_DECISIONS) {
-      return;
-    }
     if (!providerEnabled(config, id))
       issue('error', scope, 'provider-disabled', 'A requested provider is absent or disabled.');
     if (
       id !== config.defaults.provider &&
-      !(subscription && Object.hasOwn(subscription.workers, id)) &&
-      !(!subscription && id === decisionProvider && providerEnabled(config, id))
+      !(subscription && Object.hasOwn(subscription.workers, id))
     )
       issue(
         'error',
         scope,
         'provider-not-constructed',
-        'Production startup constructs every usable subscription worker, the default provider and the configured decision provider. This requested provider needs an explicit runtime integration.',
+        'Production startup constructs every usable subscription worker and the default provider. This requested provider needs an explicit runtime integration.',
       );
     const provider = MODEL_REGISTRY[id];
     if (!provider) {
@@ -436,12 +370,12 @@ export async function inspectReadiness(
     );
   }
   const scopes: Array<readonly [string, FoundryConfig]> = [['global', config]];
-  const choruses: Array<readonly [string, ResolvedChorus]> = [];
+  const choruses: Array<readonly [string, boolean]> = [];
   for (const id of Object.keys(config.projects)) {
     try {
       const view = resolveProjectView(config, id)!;
       scopes.push([id, view.config]);
-      choruses.push([id, view.chorus]);
+      choruses.push([id, config.projects[id]?.chorus?.enabled === true]);
     } catch {
       issue(
         'error',
@@ -452,51 +386,13 @@ export async function inspectReadiness(
     }
   }
   for (const [scope, effective] of scopes) {
-    let wardens: ReturnType<typeof configuredWardens>['wardens'];
-    try {
-      wardens = configuredWardens(effective).wardens;
-    } catch {
-      issue(
-        'error',
-        scope,
-        'invalid-warden-ownership',
-        "Check each enabled Warden's domain, domain knowledge sources, instructions and context policy.",
-      );
-      continue;
-    }
-    const wardenById = new Map(wardens.map((warden) => [warden.agentId, warden]));
     for (const [id, agent] of Object.entries(effective.agents)) {
       if (!agent.enabled) continue;
       const provider = agent.provider ?? effective.defaults.provider,
         model = agent.model ?? effective.defaults.model;
-      const warden = wardenById.get(id);
-      profiles.push({
-        scope,
-        agentId: id,
-        role: agent.kind,
-        provider,
-        model,
-        ...(warden ? { domain: warden.domain } : {}),
-      });
+      profiles.push({ scope, agentId: id, role: agent.kind, provider, model });
       checkProvider(provider, scope);
-      if (agent.kind === 'warden' && ['claude-code', 'codex'].includes(provider))
-        issue(
-          'warning',
-          scope,
-          'native-decision-capacity',
-          'A decision role uses native runtime capacity. Check its assigned resources and allowance; no cheaper profile was substituted.',
-        );
-      if (warden && effective.learning?.review?.provider)
-        checkProvider(effective.learning.review.provider, scope);
     }
-    // An unwrapped project (no layers) has no Wardens by design; layers without Wardens is the gap.
-    if (scope !== 'global' && !wardens.length && Object.keys(effective.layers ?? {}).length)
-      issue(
-        'warning',
-        scope,
-        'no-wardens',
-        'This project has no enabled Wardens; layer labels alone do not create Wardens.',
-      );
     if (
       scope !== 'global' &&
       !Object.values(effective.agents).some((agent) => agent.enabled && agent.kind === 'executor')
@@ -522,12 +418,7 @@ export async function inspectReadiness(
     }
   }
   if (!Object.keys(config.projects).length)
-    issue(
-      'warning',
-      'global',
-      'no-projects',
-      'Add a project and configure its executor and Wardens.',
-    );
+    issue('warning', 'global', 'no-projects', 'Add a project and configure its executor.');
   const selectedOwners = new Set(
     [
       config.defaults.kingdomOwnerKey,
@@ -600,18 +491,6 @@ export async function inspectReadiness(
           'The selected native profile directory is unavailable.',
         );
       }
-      if (
-        !subscription &&
-        !(
-          providerEnabled(config, decisionProvider) && providerApiKey(decisionProvider, environment)
-        )
-      )
-        issue(
-          'error',
-          source.id,
-          'native-profile-decision-provider',
-          'The native profile has one refresh owner. Production startup requires the separate API decision provider and its key.',
-        );
     } else if (source.credential.type === 'environment' && !environment[source.credential.variable])
       issue(
         'error',
@@ -653,112 +532,8 @@ export async function inspectReadiness(
           : `${join(project.path, REPOSITORY_SETTINGS_FILE)} can't be built on this machine (${problem.message}); its threadOnMerge, gloss, defaults, feedback, agents and layers don't apply here (its conversations, steer and blueprintDiagrams still do).`,
       );
   }
-  // A project whose Wardens are asked for but can't be built is an error: its threads run without them.
-  for (const [scope, c] of choruses) {
-    if (c.unreadable)
-      issue('error', scope, 'regions-unreadable', `Its Wardens are not built: ${c.unreadable}.`);
-    if (c.enabled && c.missingDocs?.length)
-      issue('error', scope, 'region-docs-missing', `Its Wardens are not built: ${c.reason}.`);
-  }
-  chorus = await Promise.all(
-    choruses.map(([scope, c]) =>
-      describeReadinessChorus(scope, c, (region, message) =>
-        issue(
-          'error',
-          scope,
-          'region-knowledge-unreadable',
-          `Region ${region} knowledge could not be read (${message}); its Warden would run without it.`,
-        ),
-      ),
-    ),
-  );
+  chorus = choruses.map(([scope, enabled]) => ({ scope, enabled }));
   return result();
-}
-
-/**
- * A project's chorus with each region's key computed (the file is read once per region). A region
- * whose knowledge cannot be read gets `keyError` instead of a key, and `onError` hears of it.
- */
-export async function describeReadinessChorus(
-  scope: string,
-  chorus: ResolvedChorus,
-  onError: (region: string, message: string) => void = () => {},
-): Promise<ReadinessChorus> {
-  return {
-    scope,
-    on: chorus.on,
-    enabled: chorus.enabled,
-    enabledBy: chorus.enabledBy,
-    directoriesFrom: chorus.directoriesFrom,
-    ...(chorus.repository ? { repository: chorus.repository } : {}),
-    ...(chorus.available ? { available: chorus.available } : {}),
-    ...(chorus.reason ? { reason: chorus.reason } : {}),
-    ...(chorus.remote ? { remote: chorus.remote } : {}),
-    roles: {
-      warden: readinessRole(chorus.roles.warden, 'warden'),
-      herald: { ...readinessRole(chorus.roles.herald, 'herald'), built: false },
-    },
-    ...(chorus.missingDocs?.length ? { missingDocs: chorus.missingDocs } : {}),
-    layers: chorus.layers.map((layer) => ({
-      label: layer.label,
-      regionsDir: layer.regionsDir,
-      regions: layer.regions.length,
-    })),
-    regions: await Promise.all(
-      chorus.regions.map(async (region) => ({
-        id: region.id,
-        title: region.title,
-        layer: region.layer,
-        replaces: [...region.replaces],
-        bytes: region.bytes,
-        ...(region.tokens !== undefined ? { tokens: region.tokens } : {}),
-        ...(await regionKey(region).then(
-          (key) => ({ key }),
-          (error: unknown) => {
-            const message = error instanceof Error ? error.message : String(error);
-            onError(region.id, message);
-            return { keyError: message };
-          },
-        )),
-      })),
-    ),
-  };
-}
-
-function readinessRole(
-  role: ResolvedChorus['roles']['warden'],
-  name: 'warden' | 'herald',
-): ReadinessRole {
-  const shares = deadlineShares(role.stages);
-  const version = (text: string) => `protocol-${computeHash(text).slice(0, 12)}`;
-  return {
-    from: role.from,
-    regions: role.regions,
-    stages: role.stages.map((stage, index) => {
-      const spec = { task: stage.task, outcomes: stage.outcomes, reason: stage.reason };
-      return {
-        index,
-        task: stage.task,
-        doc: stage.doc,
-        outcomes: stage.outcomes,
-        reason: stage.reason,
-        model: stage.model ?? 'decision',
-        effort: stage.effort ?? 'decision',
-        ...(stage.pointer ? { pointer: stage.pointer } : {}),
-        ...(stage.escalate ? { escalate: stage.escalate } : {}),
-        deadline: Math.round(shares[index]! * 1000) / 1000,
-        // Heralds have no charter yet: the socket only.
-        charter:
-          name === 'herald' ? 'not built' : charterFor(stage.task, 'warden', stage.pointer).version,
-        protocols: {
-          advice: version(
-            responseProtocol({ envelope: 'advice', trigger: 'user-message', ...spec }),
-          ),
-          guard: version(responseProtocol({ envelope: 'guard', trigger: 'agent-action', ...spec })),
-        },
-      };
-    }),
-  };
 }
 
 type Issue = (

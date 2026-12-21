@@ -22,8 +22,8 @@ export const headlessHostOptionsSchema = z.strictObject({
   name: z.string().min(1).max(120).default('Headless Foundry'),
   /**
    * A repository to register as the host's project (absolute path), as `start.ts` registers its
-   * directory: its committed `.foundry/project.json` gives the project's shared settings, and its
-   * Chorus working copy gives its region Wardens. Threads opened with `cwd` there belong to it.
+   * directory: its committed `.foundry/project.json` gives the project's shared settings. Threads
+   * opened with `cwd` there belong to it. The headless host asks no Chorus: its threads have no Wardens.
    */
   project: z.string().min(1).optional(),
 });
@@ -36,13 +36,13 @@ export const headlessHostEventSchema = z.discriminatedUnion('type', [
   /** Paired and serving: the Foundry integration Kingdom created for it. */
   z.strictObject({ type: z.literal('ready'), integrationId: z.string() }),
   /**
-   * A model call the parent answers. `agent` is the main thread's executor (it sees the turn's user
-   * message, member notes labelled as data, Warden chimes); `warden` is the chorus.
+   * A model call the parent answers: the main thread's executor (it sees the turn's user message and
+   * member notes labelled as data).
    */
   z.strictObject({
     type: z.literal('model'),
     callId: z.string(),
-    role: z.enum(['agent', 'warden']),
+    role: z.literal('agent'),
     threadId: z.string().nullable(),
     text: z.string(),
   }),

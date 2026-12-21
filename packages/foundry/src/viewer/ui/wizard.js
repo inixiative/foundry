@@ -22,7 +22,7 @@ export function checkSetupNeeded(config) {
   }
 }
 
-/** Subscription providers that can run decision roles (Wardens, reviews). Main-thread subscription
+/** Subscription providers that can run decision roles. Main-thread subscription
  * workers are read from the model registry (`credential === 'subscription'`). */
 const DECISION_SUBSCRIPTION_PROVIDERS = ['claude-code'];
 const isDecisionProvider = (p) =>
@@ -211,8 +211,8 @@ function DecisionModelStep({
       <h2 class="wizard-heading">Decision Model</h2>
       <p class="wizard-desc">
         Your messages go straight to the executor: nothing runs before it by default.
-        This model is for decision roles: a project's Wardens and feedback routing.
-        A fast, cheap model works best there.
+        This model is for Foundry's own small decisions, such as feedback routing. A project's
+        Wardens run on its hosted Chorus instead. A fast, cheap model works best here.
       </p>
 
       ${
@@ -267,7 +267,7 @@ function DecisionModelStep({
       ${
         claudeLoginMissing
           ? html`<p class="wizard-error" role="alert">
-              Wardens' decisions run on your Claude login, and Foundry found none on this machine
+              Your main threads run on your Claude login, and Foundry found none on this machine
               (${claudeLoginMissing}). Log in with <code>claude</code> in a terminal, then check again.
             </p>`
           : null
@@ -357,7 +357,7 @@ export function Wizard() {
   const [decisionModel, setDecisionModel] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  // The Claude login's local state (`/api/providers/accounts`): subscription decisions need it.
+  // The Claude login's local state (`/api/providers/accounts`): a Claude Code main thread needs it.
   const [claudeLogin, setClaudeLogin] = useState(null);
 
   const checkClaudeLogin = async () => {
@@ -585,10 +585,7 @@ export function Wizard() {
             saving=${saving}
             error=${error}
             claudeLoginMissing=${
-              isSubscriptionWorker(defaultProvider) &&
-              decisionProvider === 'claude-code' &&
-              claudeLogin &&
-              !claudeLogin.ready
+              defaultProvider === 'claude-code' && claudeLogin && !claudeLogin.ready
                 ? claudeLogin.issue || 'not logged in'
                 : undefined
             }

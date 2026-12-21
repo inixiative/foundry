@@ -25,19 +25,19 @@ test("'set for everyone' writes one key of the committed project file and keeps 
   mkdirSync(join(project, '.foundry'));
   writeFileSync(
     join(project, '.foundry/project.json'),
-    JSON.stringify({ $comment: 'team', chorus: { enabled: true } }),
+    JSON.stringify({ $comment: 'team', steer: true }),
   );
   writeRepositorySettings(project, [['conversations', { floor: 'conch' }]]);
   expect(readRepositorySettings(project)).toMatchObject({
-    chorus: { enabled: true },
+    steer: true,
     conversations: { floor: 'conch' },
   });
   expect(statSync(join(project, '.foundry/project.json')).mode & 0o777).toBe(0o644);
-  writeRepositorySettings(project, [['chorus', null]]);
+  writeRepositorySettings(project, [['steer', null]]);
   const saved = JSON.parse(readFileSync(join(project, '.foundry/project.json'), 'utf8'));
   expect(saved).toEqual({ $comment: 'team', conversations: { floor: 'conch' } });
   writeFileSync(join(project, '.foundry/project.json'), '{"bogus": 1}');
-  expect(() => writeRepositorySettings(project, [['chorus', { enabled: true }]])).toThrow('bogus');
+  expect(() => writeRepositorySettings(project, [['steer', true]])).toThrow('bogus');
 });
 
 test('a setting comes from this machine, else the repository, else the default', () => {

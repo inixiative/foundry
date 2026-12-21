@@ -682,11 +682,10 @@ export class FeedbackService {
     if (!this.deps.audit) return record;
     // The line is written: an audit failure is reported, never left as an unjournalled change.
     try {
-      const version = this.deps.audit.observe(
+      const version = this.deps.audit.recordText(
         `file:${record.path}`,
         readFileSync(record.path, 'utf8'),
         {
-          record: true,
           actor: { kind: 'feedback', id: record.itemId },
           cause: { feedbackItemId: record.itemId, changeId: record.changeId },
         },

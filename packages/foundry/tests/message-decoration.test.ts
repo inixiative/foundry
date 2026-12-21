@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { tmpdir } from 'node:os';
 import {
   ContextLayer,
   ContextStack,
@@ -16,14 +15,13 @@ import { FlowOrchestrator, type InjectionPlan } from '../src/agents/flow-orchest
 import { Librarian } from '../src/agents/librarian';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
-import { Warden } from '../src/agents/warden';
 import { starterConfig } from '../src/viewer/config';
+import { type FakeChorus, fakeChorus } from './helpers/fake-chorus';
 
-// Parallel message decoration (CORE-002 "Message Decoration", CORE-003 G3a).
-// Every enabled domain assesses the same frozen input concurrently;
-// decisions, provenance and three named segments are explicit;
-// composition order is the configured order; late results cannot mutate a
-// sealed plan; hydration prepares without committing the delivery ledger.
+// Message decoration (CORE-002 "Message Decoration", CORE-003 G3a), asked of the hosted Chorus.
+// One call per moment carries the frozen input; each Warden the answer reports is one contribution,
+// composed in answer order; a call that brought nothing back is recorded once, on the call; the
+// plan is sealed; hydration prepares without committing the delivery ledger.
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -32,185 +30,98 @@ afterEach(() => {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-type Responder = (messages: LLMMessage[]) => Promise<string> | string;
-
-interface SetupOpts {
-  responders?: Record<string, Responder>;
-  limit?: number;
-  timeoutMs?: number;
-  planTimeoutMs?: number;
-  budget?: number;
-  cold?: string[];
-  stale?: string[];
-}
-
-function setup(names: string[], opts: SetupOpts = {}) {
+function setup(names: string[], opts: { budget?: number; chorus?: FakeChorus } = {}) {
   const signals = new SignalBus();
   const layers = names.map((name) => {
     const layer = new ContextLayer({ id: name, prompt: `Instructions for ${name}`, staleness: 1 });
-    if (!opts.cold?.includes(name)) layer.set(`DOMAIN-${name}-REVISION-A`);
-    if (opts.stale?.includes(name)) layer.invalidate();
+    layer.set(`DOMAIN-${name}-REVISION-A`);
     return layer;
   });
   const stack = new ContextStack(layers);
   const librarian = new Librarian({ stack, signals });
-  const calls = new Map<string, number>();
-  const domains = new Map(
-    names.map((name, index) => [
-      name,
-      new Warden({
-        domain: name,
-        cache: layers[index],
-        signals,
-        advisePrompt: `ADVISE-PROMPT-${name}`,
-        llm: {
-          id: name,
-          complete: async (messages) => {
-            calls.set(name, (calls.get(name) ?? 0) + 1);
-            const responder = opts.responders?.[name];
-            const content = responder
-              ? await responder(messages)
-              : JSON.stringify({ layers: [name], snippets: [`ADVICE-${name}`], confidence: 1 });
-            return { model: 'mock', content };
-          },
-        },
-      }),
-    ]),
-  );
+  const chorus = opts.chorus ?? fakeChorus(names);
+  for (const name of names) {
+    chorus.speak[name] ??= [`ADVICE-${name}`];
+    chorus.layers[name] ??= [name];
+  }
   const flow = new FlowOrchestrator({
     stack,
     signals,
     librarian,
-    wardens: domains,
-    maxAdviseParallel: opts.limit,
-    adviseTimeoutMs: opts.timeoutMs,
-    planTimeoutMs: opts.planTimeoutMs,
+    chorus: () => chorus.remote,
     contributionBudget: opts.budget,
   });
   cleanups.push(() => {
     flow.dispose();
     librarian.dispose();
   });
-  return { flow, stack, librarian, signals, calls, layers };
+  return { flow, stack, librarian, signals, chorus, layers };
 }
 
-const contribute = (name: string) =>
-  JSON.stringify({ layers: [name], snippets: [`ADVICE-${name}`], confidence: 1 });
-
-describe('parallel message decoration', () => {
-  test('reversed completion order still composes contributions in configured order', async () => {
-    const { flow } = setup(['alpha', 'beta', 'gamma'], {
-      responders: {
-        alpha: async () => {
-          await sleep(30);
-          return contribute('alpha');
-        },
-        beta: async () => {
-          await sleep(15);
-          return contribute('beta');
-        },
-        gamma: () => contribute('gamma'),
-      },
-    });
-    const plan = await flow.preMessage('Compose deterministically');
-    expect(plan.contributions.map((c) => c.domain)).toEqual(['alpha', 'beta', 'gamma']);
-    expect(plan.snippets).toEqual(['ADVICE-alpha', 'ADVICE-beta', 'ADVICE-gamma']);
-    const finished = plan.contributions.map((c) => c.provenance.finishedAt!);
-    expect(finished[2]).toBeLessThanOrEqual(finished[0]);
+describe('message decoration from the hosted Chorus', () => {
+  test('one call per moment; contributions compose in the answer order, and only spoken ones add snippets', async () => {
+    const chorus = fakeChorus(['gamma', 'alpha', 'beta']);
+    chorus.speak = { gamma: ['ADVICE-gamma'], beta: ['ADVICE-beta'] };
+    const { flow } = setup(['gamma', 'alpha', 'beta'], { chorus });
+    delete chorus.speak.alpha;
+    const plan = await flow.preMessage('Compose in answer order');
+    expect(chorus.sent.map((c) => c.operation)).toEqual(['chorus.advise']);
+    expect(chorus.sent[0].input.domains).toBeUndefined();
+    expect(plan.contributions.map((c) => c.domain)).toEqual(['gamma', 'alpha', 'beta']);
+    expect(plan.contributions.map((c) => callOutcomeLabel(c.outcome))).toEqual([
+      'answered:spoke',
+      'answered:no-comment',
+      'answered:spoke',
+    ]);
+    expect(plan.snippets).toEqual(['ADVICE-gamma', 'ADVICE-beta']);
+    expect(plan.rosterRevision).toBe('r1');
+    expect(plan.wholeChorusAnswered).toBe(true);
   });
 
-  test('a bounded pool still consults every enabled domain', async () => {
-    const { flow, calls } = setup(['a', 'b', 'c', 'd'], { limit: 1 });
-    const plan = await flow.preMessage('All of you');
-    expect([...calls.keys()].sort()).toEqual(['a', 'b', 'c', 'd']);
-    expect(
-      plan.contributions
-        .filter((c) => callOutcomeLabel(c.outcome) === 'answered:spoke')
-        .map((c) => c.domain),
-    ).toEqual(['a', 'b', 'c', 'd']);
-  });
-
-  test('timeout is an explicit decision and a late result cannot mutate the sealed plan', async () => {
-    let lateResolved = false;
-    const { flow } = setup(['fast', 'slow'], {
-      timeoutMs: 10,
-      responders: {
-        fast: () => contribute('fast'),
-        slow: async () => {
-          await sleep(40);
-          lateResolved = true;
-          return contribute('slow');
-        },
-      },
-    });
-    const plan = await flow.preMessage('Wait for nobody');
-    const slow = plan.contributions.find((c) => c.domain === 'slow')!;
-    expect(callOutcomeLabel(slow.outcome)).toBe('failed:timeout');
-    expect(plan.snippets).toEqual(['ADVICE-fast']);
-    expect(plan.contributions.map((c) => c.domain)).toEqual(['fast', 'slow']);
+  test('a sealed plan is frozen and nothing afterwards changes it', async () => {
+    const { flow, chorus } = setup(['security']);
+    const plan = await flow.preMessage('Seal it');
     expect(Object.isFrozen(plan)).toBe(true);
     expect(Object.isFrozen(plan.contributions)).toBe(true);
-
     const snapshot = JSON.stringify(plan);
-    await sleep(50);
-    expect(lateResolved).toBe(true);
+    chorus.speak.security = ['LATER'];
+    await flow.preMessage('Another moment');
     expect(JSON.stringify(plan)).toBe(snapshot);
   });
 
-  test('an adviser failure is an explicit error decision, never a silent abstention', async () => {
-    const { flow } = setup(['ok', 'broken'], {
-      responders: {
-        ok: () => contribute('ok'),
-        broken: () => {
-          throw new Error('adviser exploded');
-        },
-      },
+  test('a call that brought nothing back is recorded once, on the call, never as a Warden that abstained', async () => {
+    const { flow, chorus } = setup(['ok', 'other']);
+    chorus.refuseNext(1);
+    const plan = await flow.preMessage('Refused');
+    expect(plan.contributions).toEqual([]);
+    expect(plan.snippets).toEqual([]);
+    expect(plan.unanswered).toHaveLength(1);
+    expect(plan.unanswered[0]).toMatchObject({
+      operation: 'chorus.advise',
+      kind: 'not-sent',
+      refusal: 'chorus_warming',
     });
-    const plan = await flow.preMessage('Some fail');
-    const broken = plan.contributions.find((c) => c.domain === 'broken')!;
-    expect(callOutcomeLabel(broken.outcome)).toBe('failed:provider-error');
-    expect(broken.reason).toContain('adviser exploded');
-    expect(callOutcomeLabel(plan.contributions.find((c) => c.domain === 'ok')!.outcome)).toBe(
-      'answered:spoke',
-    );
-    expect(plan.snippets).toEqual(['ADVICE-ok']);
+    expect(plan.wholeChorusAnswered).toBe(false);
   });
 
-  test('cold caches are skipped explicitly without a model call and stale caches are marked', async () => {
-    const { flow, calls } = setup(['cold', 'stale', 'warm'], { cold: ['cold'], stale: ['stale'] });
-    const plan = await flow.preMessage('Freshness matters');
-    const byDomain = Object.fromEntries(plan.contributions.map((c) => [c.domain, c]));
-    expect(callOutcomeLabel(byDomain.cold.outcome)).toBe('not-sent:cold');
-    expect(byDomain.cold.reason).toBe('cold-cache');
-    expect(calls.has('cold')).toBe(false);
-    expect(callOutcomeLabel(byDomain.stale.outcome)).toBe('answered:spoke');
-    expect(byDomain.stale.provenance.cacheState).toBe('stale');
-    expect(byDomain.warm.provenance.cacheState).toBe('warm');
-  });
-
-  test('every contribution carries three named segments and explicit provenance', async () => {
-    const { flow, librarian, layers } = setup(['security']);
+  test('every contribution carries the frozen input and its provenance', async () => {
+    const { flow, librarian } = setup(['security']);
     const message = 'Provenance please';
     const threadState = librarian.layer.content;
     const plan = await flow.preMessage(message);
     const c = plan.contributions[0];
-    // Thread knowledge is the domain's own (generated) understanding, empty
-    // until it learns; the global thread-state is a separate input.
-    expect(c.segments).toEqual({
-      instructions: 'ADVISE-PROMPT-security',
-      domainKnowledge: 'DOMAIN-security-REVISION-A',
-      threadKnowledge: '',
-    });
-    expect(c.provenance.threadKnowledgeRevision).toBe(0);
     expect(c.provenance.inputHash).toBe(computeHash(message));
-    expect(c.provenance.cacheHash).toBe(layers[0].hash);
     expect(c.provenance.threadStateHash).toBe(computeHash(threadState));
+    expect(c.provenance.rosterRevision).toBe('r1');
+    expect(c.request.status).toBe('supplied');
+    if (c.request.status === 'supplied')
+      expect(JSON.stringify(c.request.messages)).toContain(message);
     expect(plan.input).toMatchObject({ message, hash: computeHash(message) });
 
     const prepared = await flow.hydrateDelta(plan);
     const block = prepared.decoration.blocks.find((b) => b.source === 'security')!;
     expect(block.segment).toBe('domain-knowledge');
-    expect(block.text).toContain('ADVICE-security');
+    expect(block.text).toBe('The security Warden chimed in:\n- ADVICE-security');
     expect(
       prepared.decoration.participants.map((p) => [p.id, callOutcomeLabel(p.outcome)]),
     ).toEqual([['security', 'answered:spoke']]);
@@ -235,6 +146,7 @@ describe('parallel message decoration', () => {
     const plan = await flow.preMessage('Prepare');
     const prepared = await flow.hydrateDelta(plan);
     expect(prepared.pending).toEqual([{ id: 'security', hash: layerPart(layers[0]).hash }]);
+    expect(prepared.revisions).toEqual([{ id: 'security', deliveredHash: layers[0].hash }]);
     expect(loaded).toEqual([]);
     expect(librarian.state.injectedLayers).toEqual([]);
 
@@ -245,92 +157,40 @@ describe('parallel message decoration', () => {
       ['security', layerPart(layers[0]).hash],
     ]);
   });
+
+  test('a thread with no chorus makes no call and has no Warden contributions', async () => {
+    const signals = new SignalBus();
+    const stack = new ContextStack([]);
+    const librarian = new Librarian({ stack, signals });
+    const flow = new FlowOrchestrator({ stack, signals, librarian, chorus: () => undefined });
+    cleanups.push(() => {
+      flow.dispose();
+      librarian.dispose();
+    });
+    const plan = await flow.preMessage('Nobody to ask');
+    expect(plan.contributions).toEqual([]);
+    expect(plan.unanswered).toEqual([]);
+  });
 });
 
-describe('bounded settings and whole-plan deadlines', () => {
+describe('bounded settings', () => {
   test('bounded settings must be finite positive numbers', () => {
     const signals = new SignalBus();
     const stack = new ContextStack([]);
     const librarian = new Librarian({ stack, signals });
     cleanups.push(() => librarian.dispose());
     const make = (extra: Record<string, unknown>) =>
-      new FlowOrchestrator({
-        stack,
-        signals,
-        librarian,
-        wardens: new Map(),
-        ...extra,
-      });
+      new FlowOrchestrator({ stack, signals, librarian, chorus: () => undefined, ...extra });
 
-    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(() => make({ maxAdviseParallel: bad })).toThrow(/maxAdviseParallel/);
-    }
-    for (const key of ['adviseTimeoutMs', 'planTimeoutMs']) {
-      for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
-        expect(() => make({ [key]: bad })).toThrow(new RegExp(key));
-      }
+    for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => make({ warmTimeoutMs: bad })).toThrow(/warmTimeoutMs/);
     }
     for (const bad of [0, -1, Number.NaN]) {
       expect(() => make({ contributionBudget: bad })).toThrow(/contributionBudget/);
     }
     expect(() =>
-      make({
-        contributionBudget: Number.POSITIVE_INFINITY,
-        maxAdviseParallel: 3,
-        adviseTimeoutMs: 5,
-      }),
+      make({ contributionBudget: Number.POSITIVE_INFINITY, warmTimeoutMs: 5 }),
     ).not.toThrow();
-  });
-
-  test('a whole-plan deadline distinguishes timed-out participants from never-started ones', async () => {
-    const { flow, calls } = setup(['first', 'second', 'third'], {
-      limit: 1,
-      timeoutMs: 500,
-      planTimeoutMs: 20,
-      responders: {
-        first: async () => {
-          await sleep(60);
-          return contribute('first');
-        },
-      },
-    });
-    const plan = await flow.preMessage('Plan deadline');
-    const byDomain = Object.fromEntries(plan.contributions.map((c) => [c.domain, c]));
-    expect(callOutcomeLabel(byDomain.first.outcome)).toBe('failed:timeout');
-    expect(byDomain.first.reason).toContain('plan deadline');
-    expect(callOutcomeLabel(byDomain.second.outcome)).toBe('not-sent:not-admitted');
-    expect(byDomain.second.reason).toBe('deadline-queued');
-    expect(callOutcomeLabel(byDomain.third.outcome)).toBe('not-sent:not-admitted');
-    expect(calls.has('second')).toBe(false);
-    expect(calls.has('third')).toBe(false);
-    expect(plan.outstanding.map((o) => o.participant)).toEqual(['first']);
-    expect(flow.outstandingCalls).toBe(1);
-    await sleep(70);
-    expect(flow.outstandingCalls).toBe(0);
-  });
-
-  test('hydration reports the assessed revision and the delivered revision separately', async () => {
-    const { flow, layers } = setup(['security']);
-    const plan = await flow.preMessage('Assess A, deliver B');
-    const assessedHash = layers[0].hash;
-    layers[0].set('DOMAIN-security-REVISION-B');
-    const prepared = await flow.hydrateDelta(plan);
-    expect(plan.contributions[0].provenance.cacheHash).toBe(assessedHash);
-    expect(prepared.revisions).toEqual([
-      {
-        id: 'security',
-        domain: 'security',
-        assessedHash,
-        deliveredHash: layers[0].hash,
-        changed: true,
-      },
-    ]);
-    expect(prepared.decoration.participants[0].provenance).toMatchObject({
-      cacheHash: assessedHash,
-      deliveredCacheHash: layers[0].hash,
-      revisionDrift: true,
-    });
-    expect(prepared.pending).toEqual([{ id: 'security', hash: layerPart(layers[0]).hash }]);
   });
 });
 
@@ -359,18 +219,14 @@ describe('production runtime delivery', () => {
         return { model: 'mock', content: 'done' };
       },
     };
+    const chorus = fakeChorus(['security']);
+    chorus.speak.security = ['GENERATED-ADVICE-ONLY'];
+    chorus.layers.security = ['security'];
     const runtime = new ThreadRuntimeManager({
       config,
       log: () => {},
       warn: () => {},
-      codeWardens: [{ domain: 'security', layerId: 'security', guardTriggers: [] }],
-      llm: {
-        id: 'flow',
-        complete: async () => ({
-          model: 'mock',
-          content: '{"layers":["security"],"snippets":["GENERATED-ADVICE-ONLY"],"confidence":1}',
-        }),
-      },
+      chorusRemote: () => chorus.remote,
     });
     cleanups.push(() => runtime.disposeAll());
     const agents = handler
@@ -426,43 +282,25 @@ describe('production runtime delivery', () => {
     expect(runtime.get('failed')!.librarian.state.injectedLayers).toEqual([]);
   });
 
-  test('a cache change between assessment and executor delivery is recorded as drift, and the ledger records what was delivered', async () => {
+  test('the delivery record names what was delivered, and the ledger records it', async () => {
     const { factory, runtime } = runtimeSetup();
-    const thread = factory.create('drift', { projectId: 'P' });
-    // The thread works on its own clone of the template layer.
+    const thread = factory.create('delivery', { projectId: 'P' });
     const layer = thread.stack.getLayer('security')!;
-    const assessedHash = layer.hash;
-    // Runs after the decorator has sealed its plan and before the executor assembles.
-    thread.middleware.use('mutate-between', async (_ctx, next) => {
-      layer.set('Known security conventions, revised after assessment');
-      return next();
-    });
-    const result = await thread.dispatch('worker', 'Drift please');
-
-    const artifact = result.meta?.injection as {
-      plan?: InjectionPlan;
-      layers?: Array<{ id: string; hash: string }>;
-    };
-    expect(artifact.plan!.contributions[0].provenance.cacheHash).toBe(assessedHash);
-    expect(artifact.layers!.find((l) => l.id === 'security')!.hash).toBe(layer.hash);
-    expect(layer.hash).not.toBe(assessedHash);
-
+    const result = await thread.dispatch('worker', 'Deliver');
     const delivery = result.meta?.delivery as import('@inixiative/foundry-core').DeliveryRecord;
-    expect(delivery.layers.find((l) => l.id === 'security')).toEqual({
+    expect(delivery.layers.find((l) => l.id === 'security')).toMatchObject({
       id: 'security',
-      domain: 'security',
       projectId: 'P',
-      threadId: 'drift',
-      assessedHash,
+      threadId: 'delivery',
       deliveredHash: layer.hash,
-      drift: true,
+      drift: false,
     });
     expect(delivery.committed).toContain('security');
-    const ledger = runtime.get('drift')!.librarian.state.injectedLayers;
+    const ledger = runtime.get('delivery')!.librarian.state.injectedLayers;
     expect(ledger.find((r) => r.id === 'security')!.hash).toBe(layerPart(layer).hash);
   });
 
-  test('a sealed plan is exposed to the executor and later advice cannot change it', async () => {
+  test('a sealed plan is exposed to the executor', async () => {
     const { factory } = runtimeSetup();
     const thread = factory.create('sealed', { projectId: 'P' });
     const result = await thread.dispatch('worker', 'Seal it');

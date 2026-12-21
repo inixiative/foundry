@@ -3,7 +3,13 @@
  * @kind transformer
  * @partOf feature:wardens
  */
-import type { ClassifyStageTrace, ParticipantRequest } from '@inixiative/foundry-core';
+import type {
+  AdviceOutcome,
+  ClassifyOutcome,
+  ClassifyStageTrace,
+  GuardCheckOutcome,
+  ParticipantRequest,
+} from '@inixiative/foundry-core';
 import {
   type ChorusOperation,
   type ChorusStageTrace,
@@ -11,29 +17,18 @@ import {
   type ChorusWardenAdvice,
   chorusContextLimit,
   chorusDomainCountLimit,
-  chorusDomainIdSchema,
   chorusEarlierMessagesSchema,
-  chorusKnowledgeLimit,
-  chorusMaxDeadlineMs,
   chorusMomentLimit,
+  chorusOperationTimeoutMs,
   chorusToolObservationSchema,
   type RelayedOperationInputOf,
 } from '@inixiative/integrations/contracts';
 import type { ChorusCallOutcome } from '@inixiative/integrations/providers/chorus/chorusCallOutcome';
 import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import { z } from 'zod';
-import { type ClassifyResult, parseWardenPointer } from '../classify';
-import type {
-  AdviseOpts,
-  AdviseResult,
-  EarlierMessages,
-  GuardFinding,
-  GuardOpts,
-  GuardResult,
-  PhaseRequestEvidence,
-  ToolObservation,
-  TurnActivity,
-} from './warden';
+import type { ToolObservation, TurnActivity } from './tool-activity';
+import type { EarlierMessages } from './warden-catch-up';
+import { parseWardenPointer, type WardenPointer } from './warden-pointer';
 import type { AdviceTrigger } from './warden-triggers';
 
 type AdviceOperation =
@@ -54,7 +49,7 @@ const ADVICE_OPERATION: Record<AdviceTrigger, AdviceOperation> = {
   'check-in': 'chorus.checkIn',
 };
 
-/** The provider a remote Chorus call is journalled under. */
+/** The provider a Chorus call is journalled under. */
 const PROVIDER_ID = 'chorus-remote';
 
 const earlierSchema = z.toJSONSchema(chorusEarlierMessagesSchema).properties?.messages;
@@ -71,47 +66,106 @@ const OBSERVATION_LIMIT = {
 
 const clip = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max));
 const momentText = (text: string) => clip(text.trim() ? text : '(no text)', chorusMomentLimit);
-const deadline = (ms: number | undefined) =>
-  Math.min(
-    chorusMaxDeadlineMs,
-    Math.max(1_000, Math.round(ms !== undefined && Number.isFinite(ms) ? ms : chorusMaxDeadlineMs)),
-  );
-const isDomainId = (domain: string) => chorusDomainIdSchema.safeParse(domain).success;
-const unaskable = (domain: string) => `"${domain}" is not a domain id Chorus accepts`;
 
+/** What a check-in asks over: the turn's asks so far and its tool activity since the last check. */
 export interface CheckInEvidence {
   readonly earlier: EarlierMessages;
   readonly activity: TurnActivity;
   readonly sourceThreadId: string;
 }
 
-/** One Warden asked at the moment: its domain, its own thread knowledge, and what it missed (user messages). */
-export interface ChorusMember {
+/** A Warden's staged run as Chorus reported it, as the journal keeps it. */
+export interface ClassifiedSummary {
+  readonly outcome?: ClassifyOutcome;
+  /** Whether the final reading reached the thread: a pointing stage's yes. */
+  readonly delivered: boolean;
+  readonly finalStage?: number;
+  readonly stages: readonly ClassifyStageTrace[];
+}
+
+/** One Warden's answer, read off an answered advice call. */
+export interface ChorusContribution {
   readonly domain: string;
-  readonly threadKnowledge: string;
-  readonly earlier?: EarlierMessages;
+  readonly outcome: AdviceOutcome;
+  readonly reason?: string;
+  readonly layers: string[];
+  readonly snippets: string[];
+  readonly confidence: number;
+  /** The charter's pointer read off the snippets (`Look over here: …`). */
+  readonly pointer?: WardenPointer;
+  readonly classified?: ClassifiedSummary;
 }
 
-/** The fields every Warden's call shares, and its thread knowledge by domain. */
-function sharedInput(members: readonly ChorusMember[], threadState: string) {
-  const sendable = members.filter((m) => isDomainId(m.domain));
-  const knowledge = sendable
-    .filter((m) => m.threadKnowledge)
-    .map((m) => [m.domain, clip(m.threadKnowledge, chorusKnowledgeLimit)] as const);
-  return {
-    ...(threadState ? { threadState: clip(threadState, chorusContextLimit) } : {}),
-    ...(knowledge.length ? { threadKnowledge: Object.fromEntries(knowledge) } : {}),
-    ...(sendable.length ? { domains: sendable.map((m) => m.domain) } : {}),
-  };
+/** What a Warden finds in a turn's activity: always advisory, a pointer, never a verdict. */
+export interface GuardFinding {
+  /** The Warden that found it. */
+  domain: string;
+  severity: 'advisory';
+  description: string;
+  location?: string;
+  pointer?: WardenPointer;
 }
 
-/** The call exactly as it leaves, as every asked Warden's journalled request. */
-const evidenceOf = (
-  phase: PhaseRequestEvidence['phase'],
+/** One Warden's guard check, read off an answered guard call. */
+export interface ChorusGuardOutcome {
+  readonly domain: string;
+  readonly outcome: GuardCheckOutcome;
+  readonly findings: number;
+  /** What this domain said (its findings' descriptions), when it spoke. */
+  readonly notes?: readonly string[];
+  /** The check completed with nothing to add. */
+  readonly noComment?: true;
+  readonly error?: string;
+}
+
+/**
+ * A chorus call that brought back no result: recorded once, on the call, never as a row per
+ * Warden. Nothing ran (refused, unreachable, no token) is `not-sent`; no answer in time is
+ * `timeout`; an answer off the contract is `error`.
+ */
+export interface UnansweredChorusCall {
+  readonly operation: ChorusOperation;
+  /** The Wardens the call named; absent when it asked the whole chorus. */
+  readonly domains?: readonly string[];
+  readonly kind: 'not-sent' | 'timeout' | 'error';
+  /** The refusal code when Chorus or Kingdom refused it (`chorus_warming`, `unknown_project`, …). */
+  readonly refusal?: string;
+  readonly reason: string;
+  /** The call exactly as it was sent, or why it was not. */
+  readonly request: ParticipantRequest;
+}
+
+/** An advice call's outcome: the Wardens' answers, or the one record of a call that brought none. */
+export type AdviceCall =
+  | {
+      readonly answered: true;
+      readonly operation: AdviceOperation;
+      readonly domains?: readonly string[];
+      readonly rosterRevision: string;
+      readonly request: ParticipantRequest;
+      readonly contributions: readonly ChorusContribution[];
+    }
+  | { readonly answered: false; readonly unanswered: UnansweredChorusCall };
+
+/** A guard call's outcome: each Warden's check, or the one record of a call that brought none. */
+export type GuardCall =
+  | {
+      readonly answered: true;
+      readonly rosterRevision: string;
+      readonly request: ParticipantRequest;
+      readonly outcomes: readonly ChorusGuardOutcome[];
+      readonly findings: readonly GuardFinding[];
+    }
+  | { readonly answered: false; readonly unanswered: UnansweredChorusCall };
+
+/** The call exactly as it leaves: one journalled request for every Warden it reaches. */
+const sentRequest = (
+  phase: 'advice' | 'guard',
   remote: ChorusRemote,
   operation: ChorusOperation,
   input: unknown,
-): PhaseRequestEvidence => ({
+): ParticipantRequest => ({
+  status: 'supplied',
   phase,
   providerId: PROVIDER_ID,
   capturedAt: Date.now(),
@@ -128,26 +182,40 @@ function earlierInput(earlier: EarlierMessages | undefined) {
   if (!earlier || (!earlier.messages.length && !earlier.dropped)) return undefined;
   const kept = earlier.messages.filter((m) => m.trim()).map((m) => clip(m, chorusMomentLimit));
   const shown = kept.slice(-EARLIER_MAX);
-  return { messages: shown, dropped: earlier.dropped + (earlier.messages.length - shown.length) };
+  return chorusEarlierMessagesSchema.parse({
+    messages: shown,
+    dropped: earlier.dropped + (earlier.messages.length - shown.length),
+  });
 }
 
-/**
- * Why a call brought back no result, as the Warden outcome every asked one shares: nothing ran
- * (refused, unreachable, no token) is not sent; no answer in time or one off the contract failed.
- * A host still warming is a local host still starting: not held, so the advice catches up.
- */
-function unanswered(
+/** A call that brought back no result, in words, with the request it was sent as. */
+function unansweredCall(
+  operation: ChorusOperation,
+  domains: readonly string[] | undefined,
+  request: ParticipantRequest,
   outcome: Exclude<ChorusCallOutcome<ChorusOperation>, { readonly ok: true }>,
-): Pick<AdviseResult, 'notSent' | 'error' | 'failure'> {
-  if ('refusal' in outcome) {
-    const reason = `Chorus refused: ${outcome.refusal}${outcome.message ? ` (${outcome.message})` : ''}`;
-    const cause = outcome.refusal === 'chorus_warming' ? 'not-held' : 'not-admitted';
-    return { notSent: { cause, reason: reason.slice(0, 500) } };
-  }
-  if (outcome.failure === 'timeout') return { error: outcome.message, failure: 'timeout' };
-  if (outcome.failure === 'invalid_response')
-    return { error: outcome.message, failure: 'invalid-response' };
-  return { notSent: { cause: 'not-admitted', reason: outcome.message.slice(0, 500) } };
+): UnansweredChorusCall {
+  const named = domains ? { domains } : {};
+  if ('refusal' in outcome)
+    return {
+      operation,
+      ...named,
+      kind: 'not-sent',
+      refusal: outcome.refusal,
+      reason:
+        `Chorus refused: ${outcome.refusal}${outcome.message ? ` (${outcome.message})` : ''}`.slice(
+          0,
+          500,
+        ),
+      request,
+    };
+  const kind =
+    outcome.failure === 'timeout'
+      ? 'timeout'
+      : outcome.failure === 'invalid_response'
+        ? 'error'
+        : 'not-sent';
+  return { operation, ...named, kind, reason: outcome.message.slice(0, 500), request };
 }
 
 const stageTrace = (s: ChorusStageTrace, index: number): ClassifyStageTrace => ({
@@ -163,26 +231,27 @@ const stageTrace = (s: ChorusStageTrace, index: number): ClassifyStageTrace => (
   ...(s.outcome === 'error' ? { error: 'error' } : {}),
 });
 
-function classifiedOf(c: ChorusWardenAdvice): ClassifyResult | undefined {
+function classifiedOf(c: ChorusWardenAdvice): ClassifiedSummary | undefined {
   if (!c.stages?.length) return undefined;
   const stages = c.stages.map(stageTrace);
   const final = stages.findLastIndex((s) => s.outcome !== undefined);
   return {
-    delivered: c.outcome === 'spoke',
     ...(final >= 0 ? { outcome: stages[final]!.outcome!, finalStage: final } : {}),
+    delivered: c.outcome === 'spoke',
     stages,
   };
 }
 
-const empty = { layers: [], snippets: [], confidence: 0 };
-
-/** One Chorus contribution as the Warden's own advise result. */
-function adviseResultOf(c: ChorusWardenAdvice): AdviseResult {
+/** One Chorus contribution as the Warden's recorded answer. */
+function contributionOf(c: ChorusWardenAdvice): ChorusContribution {
   const classified = classifiedOf(c);
+  const base = { domain: c.domain, layers: [], snippets: [], confidence: 0 };
   const staged = classified ? { classified } : {};
   if (c.outcome === 'spoke') {
     const pointer = parseWardenPointer(c.snippets);
     return {
+      ...base,
+      outcome: { status: 'answered', result: 'spoke' },
       layers: [...c.layers],
       snippets: [...c.snippets],
       confidence: c.confidence,
@@ -190,93 +259,124 @@ function adviseResultOf(c: ChorusWardenAdvice): AdviseResult {
       ...staged,
     };
   }
-  if (c.outcome === 'no-comment') return { ...empty, noComment: true, ...staged };
+  if (c.outcome === 'no-comment')
+    return { ...base, outcome: { status: 'answered', result: 'no-comment' }, ...staged };
   if (c.outcome === 'failed')
     return {
-      ...empty,
-      error: c.reason ?? 'Chorus reported the call failed',
-      failure: c.stages?.some((s) => s.outcome === 'timeout') ? 'timeout' : 'provider-error',
+      ...base,
+      outcome: {
+        status: 'failed',
+        cause: c.stages?.some((s) => s.outcome === 'timeout') ? 'timeout' : 'provider-error',
+      },
+      reason: c.reason ?? 'Chorus reported the call failed',
       ...staged,
     };
   // A Warden the host holds no session for catches up on the next user message.
-  const reason = c.reason ?? 'Chorus did not send it';
   return {
-    ...empty,
-    notSent: { cause: c.catchesUp ? 'not-held' : 'not-admitted', reason },
+    ...base,
+    outcome: { status: 'not-sent', cause: c.catchesUp ? 'not-held' : 'not-admitted' },
+    reason: c.reason ?? 'Chorus did not send it',
     ...staged,
   };
 }
 
 /**
- * A moment's advice through dev mode's remote Chorus (R-2026-11-25-05), in `Warden.advise`'s terms:
- * one `chorus.*` call for every Warden asked with the same earlier messages (a user message's
- * missed ones; the contract carries one run per call), fired by the first Warden asked and shared by the
- * rest. Each gets back its own result, read off the shared answer.
+ * Ask the chorus at one moment: one `chorus.*` call for the trigger point, naming `domains` or the
+ * whole chorus, with the user messages the asked Wardens missed (`earlier`, a user message only) or
+ * a check-in's evidence.
  */
 function advice(
   remote: ChorusRemote,
   moment: {
     readonly trigger: AdviceTrigger;
-    readonly checkIn?: CheckInEvidence;
     readonly message: string;
     readonly threadState: string;
-    readonly members: readonly ChorusMember[];
+    readonly domains?: readonly string[];
+    readonly earlier?: EarlierMessages;
+    readonly checkIn?: CheckInEvidence;
   },
-): (domain: string, opts: AdviseOpts) => Promise<AdviseResult> {
+): Promise<AdviceCall> {
   const operation = ADVICE_OPERATION[moment.trigger];
-  interface Group {
-    readonly members: ChorusMember[];
-    readonly earlier?: ReturnType<typeof earlierInput>;
-    sent?: { evidence: PhaseRequestEvidence; answer: Promise<ChorusCallOutcome<AdviceOperation>> };
-  }
-  const groups = new Map<string, Group>();
-  const groupOf = new Map<string, Group>();
-  for (const member of moment.members) {
-    const earlier = moment.trigger === 'user-message' ? earlierInput(member.earlier) : undefined;
-    const key = JSON.stringify(earlier ?? null);
-    const group = groups.get(key) ?? { members: [], ...(earlier ? { earlier } : {}) };
-    groups.set(key, group);
-    group.members.push(member);
-    groupOf.set(member.domain, group);
-  }
-  const send = (group: Group, timeoutMs: number | undefined) => {
-    const check = moment.checkIn;
-    const input = {
-      moment: momentText(moment.message),
-      ...(check
-        ? {
-            sourceThreadId: check.sourceThreadId,
-            earlier: earlierInput(check.earlier),
-            observations: check.activity.observations.map(observationOf),
-          }
-        : {}),
-      ...sharedInput(group.members, moment.threadState),
-      deadlineMs: deadline(timeoutMs),
-      ...(group.earlier ? { earlier: chorusEarlierMessagesSchema.parse(group.earlier) } : {}),
-    } as RelayedOperationInputOf<AdviceOperation>;
-    return {
-      evidence: evidenceOf('advice', remote, operation, input),
-      answer: remote.call(operation, input),
-    };
+  const check = moment.checkIn;
+  const earlier = earlierInput(check ? check.earlier : moment.earlier);
+  const input = {
+    moment: momentText(moment.message),
+    ...(check
+      ? {
+          sourceThreadId: check.sourceThreadId,
+          observations: check.activity.observations.map(observationOf),
+        }
+      : {}),
+    ...(moment.threadState ? { threadState: clip(moment.threadState, chorusContextLimit) } : {}),
+    ...(moment.domains ? { domains: [...moment.domains] } : {}),
+    deadlineMs: chorusOperationTimeoutMs[operation],
+    ...(earlier ? { earlier } : {}),
+  } as RelayedOperationInputOf<AdviceOperation>;
+  return sendAdvice(remote, operation, input, moment.domains);
+}
+
+async function sendAdvice(
+  remote: ChorusRemote,
+  operation: AdviceOperation,
+  input: RelayedOperationInputOf<AdviceOperation>,
+  domains: readonly string[] | undefined,
+): Promise<AdviceCall> {
+  const request = sentRequest('advice', remote, operation, input);
+  const outcome = await remote.call(operation, input);
+  if (!outcome.ok)
+    return { answered: false, unanswered: unansweredCall(operation, domains, request, outcome) };
+  return {
+    answered: true,
+    operation,
+    ...(domains ? { domains } : {}),
+    rosterRevision: outcome.result.rosterRevision,
+    request,
+    contributions: outcome.result.contributions.map(contributionOf),
   };
-  return async (domain, opts) => {
-    const group = groupOf.get(domain);
-    if (!group) return { ...empty, error: `${domain} was not asked at this moment` };
-    if (!isDomainId(domain))
-      return { ...empty, notSent: { cause: 'not-admitted', reason: unaskable(domain) } };
-    group.sent ??= send(group, opts.timeoutMs);
-    opts.observeRequest?.({ ...group.sent.evidence, phase: 'advice' });
-    const outcome = await group.sent.answer;
-    if (!outcome.ok) return { ...empty, ...unanswered(outcome) };
-    const contribution = outcome.result.contributions.find((c) => c.domain === domain);
-    if (!contribution)
-      return {
-        ...empty,
-        error: `not in Chorus's roster (revision ${outcome.result.rosterRevision})`,
-        failure: 'provider-error',
-      };
-    return adviseResultOf(contribution);
-  };
+}
+
+/** The input a journalled call was sent with, read off its request; undefined when it is not held. */
+function sentInput(call: UnansweredChorusCall): unknown {
+  if (call.request.status !== 'supplied') return undefined;
+  try {
+    return (JSON.parse(String(call.request.messages[0]?.content ?? '')) as { input?: unknown })
+      .input;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A call that cannot be asked again: the journal does not hold what it was sent with. */
+const notHeld = (call: UnansweredChorusCall) => ({
+  answered: false as const,
+  unanswered: {
+    ...call,
+    kind: 'not-sent' as const,
+    reason: 'the journal does not hold the call as it was sent',
+  },
+});
+
+/** Ask an advice call that brought back no result again, exactly as it was sent. */
+async function resendAdvice(remote: ChorusRemote, call: UnansweredChorusCall): Promise<AdviceCall> {
+  const input = sentInput(call);
+  if (!input || call.operation === 'chorus.guard') return notHeld(call);
+  return sendAdvice(
+    remote,
+    call.operation as AdviceOperation,
+    input as RelayedOperationInputOf<AdviceOperation>,
+    call.domains,
+  );
+}
+
+/** Ask a guard call that brought back no result again, exactly as it was sent. */
+async function resendGuard(remote: ChorusRemote, call: UnansweredChorusCall): Promise<GuardCall> {
+  const input = sentInput(call) as RelayedOperationInputOf<'chorus.guard'> | undefined;
+  if (!input || call.operation !== 'chorus.guard') return notHeld(call);
+  return guard(
+    remote,
+    { input, request: sentRequest('guard', remote, 'chorus.guard', input) },
+    call.domains,
+  );
 }
 
 /** One tool call as Chorus's guard reads it, each field within its contract limit. */
@@ -291,118 +391,100 @@ const observationOf = (o: ToolObservation, callIndex: number): ChorusToolObserva
   };
 };
 
-const supplied = (e: PhaseRequestEvidence): ParticipantRequest => ({
-  status: 'supplied',
-  phase: e.phase,
-  providerId: e.providerId,
-  messages: e.messages,
-  capturedAt: e.capturedAt,
-});
-
-/**
- * A turn's guard through dev mode's remote Chorus, in `Warden.guard`'s terms: one `chorus.guard`
- * built once for every gated Warden, observed by each as its request, then sent as observed. A
- * Warden whose observer refuses it is not admitted (the caller's catch says so); when every one
- * refuses, nothing is sent.
- */
-function guard(
+/** The guard call for a turn's activity, built and observed before it is sent. */
+function guardRequest(
   remote: ChorusRemote,
   turn: {
     readonly activity: TurnActivity;
     readonly threadState: string;
-    readonly members: readonly ChorusMember[];
-    readonly deadlineMs: number;
+    readonly domains?: readonly string[];
   },
-): (domain: string, opts: GuardOpts) => Promise<GuardResult> {
+) {
   const input: RelayedOperationInputOf<'chorus.guard'> = {
     observations: turn.activity.observations.slice(0, chorusDomainCountLimit).map(observationOf),
-    ...sharedInput(turn.members, turn.threadState),
-    deadlineMs: deadline(turn.deadlineMs),
+    ...(turn.threadState ? { threadState: clip(turn.threadState, chorusContextLimit) } : {}),
+    ...(turn.domains ? { domains: [...turn.domains] } : {}),
+    deadlineMs: chorusOperationTimeoutMs['chorus.guard'],
   };
-  const evidence = evidenceOf('guard', remote, 'chorus.guard', input);
-  let answer: Promise<ChorusCallOutcome<'chorus.guard'>> | undefined;
-  return async (domain, opts) => {
-    const revision =
-      opts.threadKnowledgeRevision !== undefined
-        ? { threadKnowledgeRevision: opts.threadKnowledgeRevision }
-        : {};
-    if (!isDomainId(domain))
-      return {
-        findings: [],
-        outcome: { status: 'not-sent', cause: 'not-admitted' },
-        admission: 'not-admitted',
-        error: unaskable(domain),
-        ...revision,
-        request: { status: 'not-sent', phase: 'guard', reason: unaskable(domain) },
-      };
-    opts.observeRequest?.(evidence);
-    // why: every gated Warden is observed in the caller's same synchronous pass; send after it.
-    await null;
-    answer ??= remote.call('chorus.guard', input);
-    const outcome = await answer;
-    const request = supplied(evidence);
-    if (!outcome.ok) {
-      const { notSent, error, failure } = unanswered(outcome);
-      if (notSent)
-        return {
-          findings: [],
-          outcome: { status: 'not-sent', cause: notSent.cause },
-          ...(notSent.cause === 'not-admitted' ? { admission: 'not-admitted' as const } : {}),
-          error: notSent.reason.slice(0, 200),
-          ...revision,
-          request,
-        };
-      return {
-        findings: [],
-        outcome: { status: 'failed', cause: failure ?? 'provider-error' },
-        admission: 'unknown',
-        error: (error ?? '').slice(0, 200),
-        ...revision,
-        request,
-      };
-    }
-    const result = outcome.result;
-    if (result.skippedDomains.includes(domain))
-      return {
-        findings: [],
-        outcome: { status: 'not-sent', cause: 'not-held' },
-        error: 'Chorus skipped its check: no session held for it',
-        ...revision,
-        request,
-      };
-    if (!result.checkedDomains.includes(domain))
-      return {
-        findings: [],
-        outcome: { status: 'failed', cause: 'provider-error' },
-        admission: 'unknown',
-        error: `not in Chorus's roster (revision ${result.rosterRevision})`,
-        ...revision,
-        request,
-      };
-    const findings: GuardFinding[] = result.findings
-      .filter((f) => f.domain === domain)
-      .map((f) => {
-        const pointer = parseWardenPointer(f.description);
-        return {
-          severity: f.severity,
-          description: f.description,
-          ...(f.location ? { location: f.location } : {}),
-          ...(pointer.relevant ? { pointer } : {}),
-        };
-      });
+  return { input, request: sentRequest('guard', remote, 'chorus.guard', input) };
+}
+
+/**
+ * A turn's guard: one `chorus.guard` call. Each Warden's check comes from the answer: checked
+ * (findings or all clear), skipped (no session held for it) or pending (escalated and not concluded
+ * in this answer: no all clear exists for it).
+ */
+async function guard(
+  remote: ChorusRemote,
+  built: ReturnType<typeof guardRequest>,
+  domains: readonly string[] | undefined,
+): Promise<GuardCall> {
+  const outcome = await remote.call('chorus.guard', built.input);
+  if (!outcome.ok)
     return {
-      findings,
-      outcome: { status: 'answered', result: findings.length ? 'findings' : 'all-clear' },
-      ...(findings.length ? {} : { noComment: true as const }),
-      ...revision,
-      request,
+      answered: false,
+      unanswered: unansweredCall('chorus.guard', domains, built.request, outcome),
     };
+  const result = outcome.result;
+  // A Warden's pointer is read over all its remarks and rides on its first finding.
+  const pointers = new Map(
+    [...new Set(result.findings.map((f) => f.domain))].map((domain) => [
+      domain,
+      parseWardenPointer(
+        result.findings.filter((f) => f.domain === domain).map((f) => f.description),
+      ),
+    ]),
+  );
+  const findings: GuardFinding[] = result.findings.map((f, i) => {
+    const pointer = pointers.get(f.domain);
+    const first = result.findings.findIndex((other) => other.domain === f.domain) === i;
+    return {
+      domain: f.domain,
+      severity: f.severity,
+      description: f.description,
+      ...(f.location ? { location: f.location } : {}),
+      ...(first && pointer?.relevant ? { pointer } : {}),
+    };
+  });
+  const checked = result.checkedDomains.map((domain): ChorusGuardOutcome => {
+    const own = result.findings.filter((f) => f.domain === domain);
+    return {
+      domain,
+      outcome: { status: 'answered', result: own.length ? 'findings' : 'all-clear' },
+      findings: own.length,
+      ...(own.length
+        ? { notes: own.slice(0, 8).map((f) => f.description.slice(0, 500)) }
+        : { noComment: true as const }),
+    };
+  });
+  const skipped = result.skippedDomains.map(
+    (domain): ChorusGuardOutcome => ({
+      domain,
+      outcome: { status: 'not-sent', cause: 'not-held' },
+      findings: 0,
+      error: 'Chorus skipped its check: no session held for it',
+    }),
+  );
+  const pending = (result.pendingDomains ?? []).map(
+    (domain): ChorusGuardOutcome => ({
+      domain,
+      outcome: { status: 'failed', cause: 'provider-error' },
+      findings: 0,
+      error: 'Chorus escalated its check and did not conclude it in this answer',
+    }),
+  );
+  return {
+    answered: true,
+    rosterRevision: result.rosterRevision,
+    request: built.request,
+    outcomes: [...checked, ...skipped, ...pending],
+    findings,
   };
 }
 
 /**
- * Dev mode's remote Chorus at the Warden boundary: a moment's advice and a turn's guard as one
- * call each, handed back per Warden as `Warden.advise` and `Warden.guard` would, so the
- * orchestrator's own path (deadlines, catch-up, journal) is the only path.
+ * The hosted Chorus at each trigger point: a moment's advice and a turn's guard as one call each,
+ * read back into what the thread delivers and the journal keeps. Foundry holds no Warden: domain
+ * ids are learned only from answers.
  */
-export const chorusMoment = { advice, guard };
+export const chorusMoment = { advice, resendAdvice, guardRequest, guard, resendGuard };

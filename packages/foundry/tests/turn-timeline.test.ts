@@ -15,14 +15,11 @@ type Timeline = ReturnType<typeof turnTimeline>;
 const of = <K extends TimelineStep['kind']>(timeline: Timeline, kind: K) =>
   timeline.steps.filter((s): s is Extract<TimelineStep, { kind: K }> => s.kind === kind);
 
-test('a recorded turn reads as its steps in order: input, chorus, plan, delivery, guard, writeback, archive', async () => {
+test('a recorded turn reads as its steps in order: input, chorus, plan, delivery, archive', async () => {
   const s = await m0Scenario();
   cleanup.push(() => s.close());
   await s.send('a', 't1', 'Perform the migration');
-  await s.committed('a', 'architecture');
-  await s.settled('a');
   await s.send('a', 't2', 'Perform the migration');
-  await s.settled('a');
 
   const res = await s.current.app.request('/api/threads/a/turns/t1/timeline');
   expect(res.status).toBe(200);
@@ -33,8 +30,6 @@ test('a recorded turn reads as its steps in order: input, chorus, plan, delivery
     'chorus',
     'plan',
     'delivery',
-    'guard',
-    'writeback',
     'archive',
   ]);
   expect(of(t1, 'input')[0]).toMatchObject({ text: 'Perform the migration' });
@@ -49,36 +44,12 @@ test('a recorded turn reads as its steps in order: input, chorus, plan, delivery
     ['architecture', null],
     ['testing', null],
   ]);
-  expect(
-    of(t1, 'guard')[0]!
-      .regions.map((r) => r.region)
-      .sort(),
-  ).toEqual(['architecture', 'testing']);
-  // Writeback: each region's review was requested, then learned from the turn.
-  expect(
-    of(t1, 'writeback')
-      .map((w) => `${w.region}:${w.decision}`)
-      .sort(),
-  ).toEqual([
-    'architecture:learned',
-    'architecture:requested',
-    'testing:learned',
-    'testing:requested',
-  ]);
-
-  // The second turn's Wardens said the same again: recorded as said before, still delivered (no suppression);
-  // then what they said on the first turn's hand-back, riding this turn.
+  // The second turn's Wardens said the same again: recorded as said before, still delivered (no suppression).
   const t2 = (await (
     await s.current.app.request('/api/threads/a/turns/t2/timeline')
   ).json()) as Timeline;
   const chimes = of(t2, 'delivery')[0]!.chimes;
-  expect(chimes.map((c) => c.region)).toEqual([
-    'architecture',
-    'testing',
-    'architecture',
-    'testing',
-  ]);
-  expect(chimes.slice(2).every((c) => c.text.includes('on your last hand-back'))).toBe(true);
+  expect(chimes.map((c) => c.region)).toEqual(['architecture', 'testing']);
   expect(chimes.every((c) => c.saidBefore?.turnId === 't1')).toBe(true);
 
   expect((await s.current.app.request('/api/threads/b/turns/t1/timeline')).status).toBe(404);
@@ -219,4 +190,73 @@ test('a retry of the message chorus (FEAT-008) is its own step in the work, not 
   ]);
   // The sealed chorus comes before the plan's place; the retry sits with the work, by its time.
   expect(steps.findIndex((s) => s === chorus[1])).toBe(steps.length - 2);
+});
+
+test('a call that brought nothing back is said once on its step: the Wardens were not heard, and why', () => {
+  const phase = (id: string, name: string, operation: string, storedAt: number) => ({
+    id,
+    threadId: 'a',
+    turnId: 't',
+    dispatchId: null,
+    phase: name,
+    record: {
+      ...(name === 'advice'
+        ? { trigger: 'user-message', participants: [] }
+        : { trigger: 'agent-action', status: 'reported', outcomes: [], failed: [] }),
+      unanswered: [{ operation, kind: 'timeout', reason: 'no answer within 60000ms' }],
+    },
+    storedAt,
+  });
+  const timeline = turnTimeline({
+    threadId: 'a',
+    turnId: 't',
+    turn: { id: 't', threadId: 'a', status: 'completed', startedAt: 1, endedAt: 9 },
+    messages: [],
+    trace: null,
+    injection: null,
+    nativeHistory: [],
+    nativeTools: [],
+    phases: [
+      phase('p1', 'advice', 'chorus.advise', 2),
+      phase('p2', 'guard-outcome', 'chorus.guard', 8),
+      {
+        ...phase('p3', 'guard-outcome', 'chorus.guard', 9),
+        record: {
+          status: 'reported',
+          failed: ['testing'],
+          outcomes: [
+            {
+              domain: 'architecture',
+              outcome: { status: 'answered', result: 'findings' },
+              findings: 1,
+              notes: ['Add a migration test'],
+            },
+            {
+              domain: 'testing',
+              outcome: { status: 'not-sent', cause: 'not-held' },
+              findings: 0,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const said = { kind: 'timeout', reason: 'no answer within 60000ms' };
+  expect(of(timeline, 'chorus')[0]).toMatchObject({
+    regions: [],
+    unheard: [{ operation: 'chorus.advise', ...said }],
+  });
+  expect(of(timeline, 'guard')[0]).toMatchObject({
+    regions: [],
+    unheard: [{ operation: 'chorus.guard', ...said }],
+  });
+  // An answered guard: each Warden's check as the answer reported it.
+  expect(of(timeline, 'guard')[1]).toMatchObject({
+    unheard: [],
+    failed: ['testing'],
+    regions: [
+      { region: 'architecture', findings: 1, notes: ['Add a migration test'] },
+      { region: 'testing', outcome: { status: 'not-sent', cause: 'not-held' } },
+    ],
+  });
 });

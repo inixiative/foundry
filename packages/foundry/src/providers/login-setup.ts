@@ -386,7 +386,7 @@ export function removeLogin(
   if (!login) throw Error('No such login');
   if (draft.subscriptionOnly?.decisionSourceId === id)
     throw Error(
-      'Wardens run on this login (subscriptionOnly.decisionSourceId); choose another first',
+      'This is the decision login (subscriptionOnly.decisionSourceId); choose another first',
     );
   draft.nativeAuthentication = draft.nativeAuthentication!.filter((s) => s.id !== id);
   if (!draft.nativeAuthentication.length) delete draft.nativeAuthentication;

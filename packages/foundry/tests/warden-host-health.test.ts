@@ -3,61 +3,56 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import type { ProjectHostState } from '../src/providers/project-warden-hosts';
+import type { ChorusHostState, ProjectChorusStatus } from '../src/providers/chorus-remotes';
 import { ConfigStore, starterConfig } from '../src/viewer/config';
 import { registerWardenHostHealthRoutes } from '../src/viewer/routes/warden-host-health';
 import { type WardenHostHealth, wardenHostHealth } from '../src/viewer/warden-host-health';
-import { writeRegions } from './helpers/regions';
 
-const host = (over: Partial<ProjectHostState> = {}): ProjectHostState => ({
-  status: 'serving',
-  expected: 3,
-  held: 3,
-  failures: 0,
-  resets: {},
-  generation: 1,
-  ...over,
-});
+const host = (over: Partial<ChorusHostState> = {}): ChorusHostState =>
+  ({
+    status: 'serving',
+    expected: 3,
+    held: 3,
+    failures: 0,
+    generation: 1,
+    remote: 'kingdom:k.example',
+    ...over,
+  }) as ChorusHostState;
 
-const on = { projectId: 'p', label: 'P', on: true, devMode: false } as const;
+const on: ProjectChorusStatus = { on: true, enabled: true, remote: 'kingdom:k.example' };
+const project = (status: ProjectChorusStatus = on) => ({ projectId: 'p', label: 'P', status });
 const now = new Date('2026-11-26T12:00:00Z');
 
 describe('wardenHostHealth', () => {
-  test('Layer 1 is the project entry, Layer 2 its lane entries, and the worst layer is the state', () => {
-    const health = wardenHostHealth(
-      [on],
-      {
-        p: host(),
-        'p (claude-sonnet-5-5 at low)': host({
-          lane: 'claude-sonnet-5-5 at low',
-          held: 2,
-          wardensDown: ['security'],
-        }),
-        // Another project's lane is never this one's.
-        'q (claude-sonnet-5-5 at low)': host({
-          lane: 'claude-sonnet-5-5 at low',
-          status: 'failed',
-        }),
-      },
+  test("a serving host is ready; one naming Wardens down is degraded and not healthy; another project's host is never this one's", () => {
+    const ready = wardenHostHealth([project()], { p: host(), q: host({ status: 'failed' }) }, now);
+    expect(ready.projects[0]).toMatchObject({
+      state: 'ready',
+      ok: true,
+      remote: 'kingdom:k.example',
+      host: { status: 'serving', held: 3, expected: 3 },
+    });
+    expect(ready.ok).toBe(true);
+    expect(ready.checkedAt).toBe(now.toISOString());
+    const degraded = wardenHostHealth(
+      [project()],
+      { p: host({ held: 2, wardensDown: ['security'], rosterRevision: 'r7' }) },
       now,
     );
-    const [p] = health.projects;
-    expect(p?.layer1?.state).toBe('ready');
-    expect(p?.layer2.map((layer) => [layer.lane, layer.state])).toEqual([
-      ['claude-sonnet-5-5 at low', 'degraded'],
-    ]);
-    expect(p?.state).toBe('degraded');
-    expect(p?.ok).toBe(false);
-    expect(health.ok).toBe(false);
-    expect(health.checkedAt).toBe(now.toISOString());
+    expect(degraded.projects[0]).toMatchObject({
+      state: 'degraded',
+      ok: false,
+      host: { rosterRevision: 'r7' },
+    });
+    expect(degraded.ok).toBe(false);
   });
 
   test('a host not open yet rests, and resting or starting is healthy', () => {
-    const resting = wardenHostHealth([on], {}, now).projects[0];
-    expect(resting?.layer1).toMatchObject({ state: 'idle', status: 'not-open', held: 0 });
+    const resting = wardenHostHealth([project()], {}, now).projects[0];
+    expect(resting?.host).toMatchObject({ state: 'idle', status: 'not-open', held: 0 });
     expect(resting?.ok).toBe(true);
     const starting = wardenHostHealth(
-      [on],
+      [project()],
       { p: host({ status: 'starting', held: 0, reason: 'start' }) },
       now,
     );
@@ -65,31 +60,28 @@ describe('wardenHostHealth', () => {
     expect(starting.ok).toBe(true);
   });
 
-  test('a failed remote host is failed, and names the Chorus that served it', () => {
+  test('a failed host is failed, its reason kept', () => {
     const health = wardenHostHealth(
-      [on],
-      {
-        p: host({
-          status: 'failed',
-          held: 0,
-          failures: 2,
-          reason: 'ECONNREFUSED',
-          remote: 'http://127.0.0.1:1',
-        }),
-      },
+      [project()],
+      { p: host({ status: 'failed', held: 0, failures: 2, reason: 'ECONNREFUSED' }) },
       now,
     );
     expect(health.projects[0]).toMatchObject({
-      remote: 'http://127.0.0.1:1',
       state: 'failed',
       ok: false,
-      layer1: { status: 'failed', reason: 'ECONNREFUSED' },
+      host: { status: 'failed', reason: 'ECONNREFUSED' },
     });
   });
 
-  test('an off chorus is healthy with no layers, its reason kept', () => {
+  test('a project with no Wardens is healthy with no host, its reason kept', () => {
     const health = wardenHostHealth(
-      [{ projectId: 'p', label: 'P', on: false, devMode: true, reason: 'not enabled' }],
+      [
+        project({
+          on: false,
+          enabled: false,
+          reason: 'the chorus is not enabled for this project',
+        }),
+      ],
       { p: host({ status: 'failed' }) },
       now,
     );
@@ -97,9 +89,7 @@ describe('wardenHostHealth', () => {
       projectId: 'p',
       label: 'P',
       on: false,
-      devMode: true,
-      reason: 'not enabled',
-      layer2: [],
+      reason: 'the chorus is not enabled for this project',
       state: 'idle',
       ok: true,
     });
@@ -108,17 +98,13 @@ describe('wardenHostHealth', () => {
 });
 
 describe('GET /api/warden-hosts/health', () => {
-  test('reads each project from settings, asks remotes only on fresh=1 and only for an on chorus', async () => {
+  test('reads each project from settings, asks its hosted Chorus only on fresh=1 and only for a project with Wardens', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'foundry-warden-host-health-'));
     try {
-      const onPath = join(dir, 'on'),
-        offPath = join(dir, 'off');
-      writeRegions(onPath, [{ id: 'compatibility' }]);
-      writeRegions(offPath, [{ id: 'testing' }], { enabled: false });
       const config = starterConfig('controlled', 'controlled');
       config.projects = {
-        on: { id: 'on', path: onPath, label: 'On' },
-        off: { id: 'off', path: offPath, __devMode: true },
+        on: { id: 'on', path: join(dir, 'on'), label: 'On' },
+        off: { id: 'off', path: join(dir, 'off') },
       };
       const configStore = new ConfigStore(dir);
       await configStore.save(config);
@@ -126,7 +112,9 @@ describe('GET /api/warden-hosts/health', () => {
       const app = new Hono();
       registerWardenHostHealthRoutes(app, {
         configStore,
-        hosts: () => ({ projects: { on: host({ remote: 'kingdom:k.example' }) } }),
+        status: (id) =>
+          id === 'on' ? on : { on: false, enabled: false, reason: 'the chorus is not enabled' },
+        hosts: () => ({ on: host() }),
         check: async (projectId) => {
           checked.push(projectId);
         },
@@ -137,12 +125,12 @@ describe('GET /api/warden-hosts/health', () => {
       const all = await read('');
       expect(checked).toEqual([]);
       expect(all.ok).toBe(true);
-      expect(all.projects.map((p) => [p.projectId, p.on, p.devMode])).toEqual([
-        ['on', true, false],
-        ['off', false, true],
+      expect(all.projects.map((p) => [p.projectId, p.on])).toEqual([
+        ['on', true],
+        ['off', false],
       ]);
       expect(all.projects[0]).toMatchObject({ label: 'On', remote: 'kingdom:k.example' });
-      expect(all.projects[1]?.reason).toBeString();
+      expect(all.projects[1]?.reason).toBe('the chorus is not enabled');
 
       const fresh = await read('?fresh=1');
       expect(checked).toEqual(['on']);

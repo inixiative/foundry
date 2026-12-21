@@ -7,18 +7,10 @@ import { constants } from 'node:fs';
 import { resolve as resolveFilePath } from 'node:path';
 import type { ActionQueue, Harness, TokenTracker } from '@inixiative/foundry-core';
 import type { Context, Hono } from 'hono';
-import { chorusWorkingCopyDir } from '../../agents/chorus-working-copy';
 import { fromSettingsConfig, type ProjectRegistry } from '../../agents/project';
-import { readWardenBrief } from '../../agents/warden-brief';
-import { WARDEN_CHARTER } from '../../classify';
-import {
-  type KingdomInstallationConnections,
-  kingdomIntegrationId,
-  selectKingdomIntegration,
-} from '../../providers/kingdom-installation-connection';
+import type { ChorusHostState, ProjectChorusStatus } from '../../providers/chorus-remotes';
 import { providerAccounts } from '../../providers/provider-accounts';
 import { providerLimits } from '../../providers/provider-limits';
-import { describeReadinessChorus } from '../../readiness';
 import type { ActionHandler, OperatorAction } from '../actions';
 import type { AIAssist, AssistRequest } from '../ai-assist';
 import type { AnalyticsStore, RollupPeriod } from '../analytics';
@@ -26,8 +18,6 @@ import {
   ConfigRevisionError,
   type ConfigStore,
   createProject,
-  devHostSetting,
-  devModeOn,
   type FoundryConfig,
   personalOnlySetting,
   REPOSITORY_SETTING_KEYS,
@@ -36,7 +26,6 @@ import {
 import {
   effectiveProject,
   readRepositorySettings,
-  readWorkingCopySettings,
   repositorySettingsProblem,
   SELF_LAYERED_SETTINGS,
   setAtPath,
@@ -87,20 +76,14 @@ const SETTABLE_PROJECT_ROOTS: ReadonlySet<string> = new Set<string>([
   ...REPOSITORY_SETTING_KEYS,
   'sources',
   'toolRules',
-  '__devMode',
+  'chorus',
 ]);
 
-/** Why `chorus` can't be set for everyone here: it is shared from the Chorus working copy. */
-const CHORUS_SHARED_FROM_WORKING_COPY =
-  'the chorus is shared from its Chorus working copy, not the repository; only Oracle writes it';
+/** Why `path` can't be set for everyone (a machine's or person's own), else undefined. */
+const notForEveryone = (path: string): string | undefined => personalOnlySetting(path);
 
-/** Why `path` can't be set for everyone (a machine's or person's own, or the chorus), else undefined. */
-const notForEveryone = (path: string): string | undefined =>
-  personalOnlySetting(path) ??
-  (path.split('.')[0] === 'chorus' ? CHORUS_SHARED_FROM_WORKING_COPY : undefined);
-
-/** A dotted setting path, or `__devMode`: the one dev-mode key a project carries (R-2026-11-25-05). */
-const SETTING_PATH = /^(?:__devMode|[A-Za-z][\w-]*(\.[\w-]+)*)$/;
+/** A dotted setting path. */
+const SETTING_PATH = /^[A-Za-z][\w-]*(\.[\w-]+)*$/;
 
 /** An object setting's keys that are this machine's or this person's alone. */
 const personalKeysOf = (path: string, value: unknown): string[] =>
@@ -145,7 +128,10 @@ export interface ControlRoutesDeps {
   tokenTracker?: TokenTracker;
   projectRegistry?: ProjectRegistry;
   actionQueue: ActionQueue | null;
-  kingdom?: KingdomInstallationConnections;
+  /** Whether a project's threads have Wardens, and why not (`projectChorusStatus`), read live. */
+  chorusStatus?: (projectId: string) => ProjectChorusStatus;
+  /** Each project's hosted Chorus host as last reported. */
+  chorusHosts?: () => Record<string, ChorusHostState>;
   /** Thread-list streams re-check membership (a removed project's threads become unowned). */
   threadsChanged: () => void;
 }
@@ -535,18 +521,10 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
     const config = configStore.config;
     const project = config.projects[id];
     if (!project) return c.json({ error: 'project not found' }, 404);
-    // The chorus is the Chorus working copy's, every other setting the checkout's.
-    const isChorusSetting = path.split('.')[0] === 'chorus';
-    const read = isChorusSetting
-      ? readWorkingCopySettings(chorusWorkingCopyDir(project.path))
-      : readRepositorySettings(project.path);
-    // The cascade decides whether the checkout's settings build here; its verdict is the problem. A
-    // working copy's file is only ever unreadable.
+    const read = readRepositorySettings(project.path);
+    // The cascade decides whether the checkout's settings build here; its verdict is the problem.
     effectiveProject(config, id);
-    const unreadable = read?.error
-      ? { kind: 'unreadable' as const, message: read.error }
-      : undefined;
-    const problem = isChorusSetting ? unreadable : repositorySettingsProblem(project.path);
+    const problem = repositorySettingsProblem(project.path);
     // Unreadable: none of the file applies. Unbuildable here: only conversations, steer and blueprintDiagrams do.
     const applies =
       !problem ||
@@ -717,45 +695,19 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
     return c.json({ projectId: id, agents: view.agents });
   });
 
-  // The project's chorus, read-only: what runs, its layers, each region's size and warm-cache key.
+  // The project's chorus: whether its threads have Wardens (read live: enabled here, and a hosted
+  // Chorus serving it), why not, and its host as last reported.
   app.get('/api/projects/:id/chorus', async (c) => {
     const id = c.req.param('id');
     await configStore.load();
-    const view = configStore.resolveProjectView(id);
-    if (!view) return c.json({ error: 'project not found' }, 404);
-    const config = configStore.config;
-    const project = config.projects[id];
-    const workingCopy = project ? chorusWorkingCopyDir(project.path) : null;
-    let remote = view.chorus.remote;
-    if (!remote && view.chorus.on && project?.kingdomProject && deps.kingdom) {
-      try {
-        const integration = selectKingdomIntegration(
-          config.kingdomIntegrations,
-          project.kingdomProject.kingdom,
-        );
-        const conn = deps.kingdom.get(kingdomIntegrationId(integration));
-        if (conn?.hasChorusGrant(project.kingdomProject.projectId)) {
-          remote = `kingdom:${new URL(integration.url).host}`;
-        }
-      } catch {}
-    }
-    return c.json({
-      projectId: id,
-      chorus: await describeReadinessChorus(id, { ...view.chorus, ...(remote ? { remote } : {}) }),
-      // Dev mode for this project: its own setting (null: this machine's), this machine's, the result.
-      dev: {
-        own: project?.__devMode ?? null,
-        machine: config.__devMode === true,
-        on: devModeOn(config, id),
-        host: devHostSetting(config, '__chorus')?.url ?? null,
-      },
-      // What every Warden of the project composes from, in order (Aron, 2026-11-02): no CLAUDE.md ladder.
-      wardens: {
-        charter: { tokens: Math.round(WARDEN_CHARTER.length / 4) },
-        brief: workingCopy ? readWardenBrief(workingCopy) : null,
-        ignored: view.chorus.ignoredComposition ?? [],
-      },
-    });
+    if (!configStore.config.projects[id]) return c.json({ error: 'project not found' }, 404);
+    const chorus = deps.chorusStatus?.(id) ?? {
+      on: false,
+      enabled: configStore.config.projects[id]?.chorus?.enabled === true,
+      reason: 'this viewer is not connected to a running Foundry',
+    };
+    const host = deps.chorusHosts?.()[id];
+    return c.json({ projectId: id, chorus, ...(host ? { host } : {}) });
   });
 
   app.get('/api/settings/history', async (c) => {

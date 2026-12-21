@@ -21,8 +21,6 @@ function setup() {
   const runtime = new ThreadRuntimeManager({
     config: starterConfig('mock', 'mock'),
     eventStream: events,
-    llm: { id: 'mock', complete: async () => ({ model: 'mock', content: '{}' }) },
-    codeWardens: [],
     log: () => {},
     warn: () => {},
   });

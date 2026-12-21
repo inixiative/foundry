@@ -4,20 +4,19 @@
  * @partOf feature:auditLog
  */
 import { appendFileSync, closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { computeHash, type VersionEntry, type VersionLog } from '@inixiative/foundry-core';
 import { contentHash } from '../persistence/journal-content';
 
 /**
- * Foundry's one audit log (docs/THREAD-TREE.md, spec B): every change to something an agent's
- * instructions or domain knowledge are composed from (a settings definition, a ladder file, a
- * configured source, a feedback-written line, the Warden charter), as an append-only line in
- * `<configDir>/audit.jsonl`. A version is a row id (uuidv7, time-ordered), as in the template's
+ * Foundry's one audit log (docs/THREAD-TREE.md, spec B): every change made through Foundry to its
+ * settings definitions, an agent's prompt, a role file (a feedback-written line) or the keychain, as
+ * an append-only line in `<configDir>/audit.jsonl`. A version is a row id (uuidv7, time-ordered), as in the template's
  * AuditLog. Settings edits carry the definition before and after; text subjects carry their text
  * after the change, and the previous row's text is the before.
  */
 
-export type AuditActorKind = 'user' | 'feedback' | 'agent' | 'release' | 'external';
+export type AuditActorKind = 'user' | 'feedback' | 'agent' | 'external';
 
 export interface AuditActor {
   readonly kind: AuditActorKind;
@@ -29,8 +28,6 @@ export interface AuditCause {
   readonly feedbackItemId?: string;
   readonly changeId?: string;
   readonly settingsRevision?: number;
-  readonly gitCommit?: string;
-  readonly foundryVersion?: string;
   readonly detected?: 'on-read';
 }
 
@@ -38,8 +35,7 @@ export interface SourceVersion {
   readonly id: string;
   /**
    * `agent:<id>` / `layer:<id>` / `source:<id>` / `provider:<id>` / `project:<id>` /
-   * `settings:<key>` (settings definitions); `file:<realpath>`, `prompt:agent:<id>[@project:<id>]`,
-   * `source-content:<id>`, `prompt:builtin:<role>`, `layer-content:<id>`, `unattributed:<source id>`, `charter`.
+   * `settings:<key>` (settings definitions); `prompt:agent:<id>`; `file:<realpath>`; `keychain:<name>`.
    */
   readonly subject: string;
   readonly action: 'create' | 'update' | 'delete';
@@ -54,21 +50,9 @@ export interface SourceVersion {
   readonly snapshot?: { readonly before: unknown; readonly after: unknown };
   /** Text subjects: the text after the change. */
   readonly content?: string;
-  /** File subjects: the ladder rung and corpus tier it was composed under. */
-  readonly node?: string;
-  readonly tier?: string;
 }
 
 export type SourceVersionInput = Omit<SourceVersion, 'id' | 'createdAt'> & { createdAt?: number };
-
-export interface ObserveOptions {
-  /** A reported change: always a new row when the text differs from the latest (an undo is a change). */
-  readonly record?: boolean;
-  readonly actor?: AuditActor;
-  readonly cause?: AuditCause;
-  readonly node?: string;
-  readonly tier?: string;
-}
 
 const FILE = 'audit.jsonl';
 
@@ -137,41 +121,26 @@ export class AuditLog {
   }
 
   /**
-   * The version of `subject` whose text is `text`: the latest one when it already has that text,
-   * otherwise a new row. A file subject's path is resolved through symlinks, and a change nobody
-   * reported (actor `external`) carries the file's last commit when it matches the file as
-   * committed.
+   * A change to a text subject, as a new version of it; the latest version when the text is already
+   * its text. A file subject's path is resolved through symlinks.
    */
-  observe(subject: string, text: string, options: ObserveOptions = {}): SourceVersion {
+  recordText(
+    subject: string,
+    text: string,
+    by: { readonly actor: AuditActor; readonly cause: AuditCause },
+  ): SourceVersion {
     const key = fileSubject(subject);
     const hash = contentHash(text);
     const latest = this.latest(key);
     if (latest?.afterHash === hash) return latest;
-    // A text the subject already had is that version: a snapshot read before a later change (a
-    // review admitted before a feedback line, a slower thread) is never logged as a revert. Only a
-    // reported change (`record`) appends a row for text the subject had before.
-    if (!options.record) {
-      const known = this.rows(key).findLast((row) => row.afterHash === hash);
-      if (known) return known;
-    }
-    const actor = options.actor ?? { kind: 'external' };
-    const commit =
-      actor.kind === 'external' && key.startsWith('file:') ? committedAs(key.slice(5)) : undefined;
-    const cause: AuditCause = {
-      ...(options.cause ?? (actor.kind === 'external' ? { detected: 'on-read' } : {})),
-      ...(commit ? { gitCommit: commit } : {}),
-    };
     return this.append([
       {
         subject: key,
         action: latest && latest.afterHash !== null ? 'update' : 'create',
         beforeHash: latest?.afterHash ?? null,
         afterHash: hash,
-        actor,
-        cause,
+        ...by,
         content: text,
-        ...(options.node ? { node: options.node } : {}),
-        ...(options.tier ? { tier: options.tier } : {}),
       },
     ])[0]!;
   }
@@ -331,25 +300,4 @@ function fileSubject(subject: string): string {
   } catch {
     return subject;
   }
-}
-
-/** The file's last commit when the file is unchanged from it (tracked and clean); otherwise none. */
-function committedAs(path: string): string | undefined {
-  const cwd = dirname(path);
-  const name = basename(path);
-  const run = (args: string[]) => {
-    try {
-      const out = Bun.spawnSync(['git', '-C', cwd, ...args], {
-        stdout: 'pipe',
-        stderr: 'ignore',
-        timeout: 500,
-      });
-      return out.exitCode === 0 ? out.stdout.toString().trim() : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-  const commit = run(['log', '-1', '--format=%H', '--', name]);
-  if (!commit) return undefined;
-  return run(['status', '--porcelain', '--', name]) === '' ? commit : undefined;
 }

@@ -254,7 +254,7 @@ test('policy: muse runs main threads on its login or a Kingdom pool; never decis
       defaults: { provider: 'codex', model: 'gpt-6-astra' },
     },
   };
-  const resolved = resolveSubscriptionPolicy(c, { startup: true, cwd: root })!;
+  const resolved = resolveSubscriptionPolicy(c, { startup: true })!;
   expect(resolved.offered).toContain('muse');
   expect(resolved.workers.muse).toMatchObject({
     runtime: 'muse',
@@ -268,13 +268,13 @@ test('policy: muse runs main threads on its login or a Kingdom pool; never decis
   // A Kingdom project may default to Muse, and needs no Muse login on this machine.
   c.projects.pooled!.defaults = { provider: 'muse', model: 'muse-wonder-1.0' };
   rmSync(join(root, '.config', 'muse', 'auth.json'));
-  expect(resolveSubscriptionPolicy(c, { cwd: root })!.offered).toContain('muse');
+  expect(resolveSubscriptionPolicy(c)!.offered).toContain('muse');
   // Decisions never run on Muse.
   const decisions = museConfig();
   const login = { ...defaultProfileSource('muse'), id: Bun.randomUUIDv7() };
   decisions.nativeAuthentication = [login];
   decisions.subscriptionOnly = { decisionSourceId: login.id };
-  expect(() => resolveSubscriptionPolicy(decisions, { cwd: root })).toThrow(
+  expect(() => resolveSubscriptionPolicy(decisions)).toThrow(
     'must be a Claude login; Codex and Muse Code run main threads only',
   );
 });

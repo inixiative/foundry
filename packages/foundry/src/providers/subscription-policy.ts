@@ -3,14 +3,9 @@
  * @kind config
  * @partOf primitive:decisions
  */
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   DECISION_MODEL,
   MODEL_REGISTRY,
-  modelEfforts,
-  REASONING_EFFORTS,
-  type ReasoningEffort,
   registryModel,
   SUBSCRIPTION_WORKER_MODELS,
 } from '@inixiative/foundry-core';
@@ -29,59 +24,17 @@ import {
   type ProjectAgentSettings,
 } from '../viewer/config';
 import { resolveProjectView } from '../viewer/config-resolve';
-import { DECISION_CALL_TIMEOUT_MAX_MS, DECISION_DEADLINE_MS } from './decision-budget';
 import { defaultProfileSource, type NativeProfileSource } from './default-profiles';
 import type { NativeRuntime } from './native-authentication';
-import { assertPrivateProfile, assertProfile } from './private-profile';
+import { assertProfile } from './private-profile';
 
 export const SUBSCRIPTION_DECISIONS = 'subscription-decisions';
 const model = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/);
 /** Optional overrides of subscription mode. Every field has a default. */
 export const subscriptionSettingsSchema = z
   .object({
-    /**
-     * The project Warden host's composition and bounds (PROJECT_HOST_DEFAULTS): every Warden of a
-     * project warm in one Foundry-owned Claude Code process on the Claude decision login, which every
-     * thread of the project asks (docs/subscription-decisions.md, "Project Warden host").
-     */
-    projectHost: z
-      .object({
-        /** Held spares per Warden. */
-        sparesPerWarden: z.number().int().min(1).max(4),
-        /** Wardens per dispatcher: the roster is cut into slices this size, each refilled at once by its own dispatcher. */
-        wardensPerDispatcher: z.number().int().min(1).max(64),
-        /** Threads of one project advising at once, for the subagent bound. */
-        concurrentTurns: z.number().int().min(1).max(16),
-        /** Resident memory the host process tree may hold for a few seconds before it is replaced. */
-        maxRssMb: z.number().int().min(256).max(65_536),
-        /** Resident memory at which routing leaves the host at once and it is replaced. */
-        hardRssMb: z.number().int().min(256).max(65_536),
-        /** Dispatcher recycles per hour past which the host is replaced. */
-        maxRecyclesPerHour: z.number().int().min(1).max(1_000),
-        /** A dispatcher whose context passes this many tokens is recycled. */
-        recycleTokens: z.number().int().min(10_000).max(190_000),
-        /** Setup deadline. Default: scaled with the roster. */
-        setupDeadlineMs: z.number().int().min(5_000).max(600_000),
-        /** First wait before a failed host is started again; doubles to 5 minutes. */
-        restartBackoffMs: z.number().int().min(100).max(300_000),
-        /** A project with no turn or thread activity for this long has its host closed. */
-        idleMs: z.number().int().min(60_000).max(86_400_000),
-        /** Failed starts in a row before the host is failed: its Wardens skipped until a start succeeds. */
-        maxRestarts: z.number().int().min(1).max(100),
-      })
-      .partial()
-      .strict()
-      .optional(),
     decisionSourceId: z.string().uuid().optional(),
     model: model.optional(),
-    expectedObservedModel: model.optional(),
-    directory: z.string().startsWith('/').optional(),
-    maxCalls: z.number().int().min(1).max(10_000).optional(),
-    maxQueued: z.number().int().min(1).max(1_024).optional(),
-    maxQueuedPerThread: z.number().int().min(1).max(1_024).optional(),
-    maxConcurrent: z.number().int().min(1).max(32).optional(),
-    callTimeoutMs: z.number().int().min(100).max(DECISION_CALL_TIMEOUT_MAX_MS).optional(),
-    effort: z.enum(REASONING_EFFORTS).optional(),
   })
   .strict();
 export type SubscriptionSettings = z.infer<typeof subscriptionSettingsSchema>;
@@ -127,69 +80,7 @@ export function workerModelRequirement(
 
 export interface SubscriptionPolicy {
   model: string;
-  expectedObservedModel?: string;
-  directory: string;
-  maxCalls: number;
-  maxQueued: number;
-  maxQueuedPerThread: number;
-  maxConcurrent: number;
-  callTimeoutMs: number;
-  /** Decision reasoning effort. */
-  effort?: ReasoningEffort;
-  /**
-   * The project Warden hosts' composition and bounds, defaults filled: a thread's Wardens (advice,
-   * guards, reviews and later stages) are held in its project's host, each skipped while its host or
-   * lane does not serve.
-   */
-  projectHost: ProjectHostPolicy;
 }
-
-export type ProjectHostPolicy = Required<
-  Omit<NonNullable<SubscriptionSettings['projectHost']>, 'setupDeadlineMs'>
-> &
-  Pick<NonNullable<SubscriptionSettings['projectHost']>, 'setupDeadlineMs'>;
-
-/**
- * The project host's defaults (oracle docs/foundry/PROJECT-WARDEN-HOST.md, "Memory and health"). One
- * spare per Warden to start (75 held measured in 31 s). Two threads of a project advising at once size
- * the subagent bound. Memory, measured 2026-11-02 (75 Wardens, 48 KB each, 15 rounds, one process):
- * ~1.0-1.4 GB between rounds, every fan-out peaking 1.5-2.5 GB for about two seconds, and twice a
- * climb at ~400 MB/s (to 5.9 GB, which fell back, and to 12.5 GB, which did not). So 1.5 GB held for
- * a few seconds starts a replacement while the old host serves, and 4 GB takes routing off the host at
- * once. A dispatcher grows ~400-600 tokens per member it starts (75 per advice fan-out), so 140k
- * recycles about every three turns, inside Haiku's window.
- */
-export const PROJECT_HOST_DEFAULTS = {
-  sparesPerWarden: 1,
-  // why: the most Wardens one dispatcher holds; a dispatcher types its starts in a row, and one
-  // refilling 75 took ~20 s (2026-11-02). The count of dispatchers is `dispatcherCount`.
-  wardensPerDispatcher: 8,
-  concurrentTurns: 2,
-  maxRssMb: 1_536,
-  hardRssMb: 4_096,
-  maxRecyclesPerHour: 20,
-  recycleTokens: 140_000,
-  restartBackoffMs: 5_000,
-  maxRestarts: 5,
-  // why: a chorus stays up three hours after the project was last touched (Aron, 2026-11-19).
-  idleMs: 10_800_000,
-} as const satisfies Omit<ProjectHostPolicy, 'setupDeadlineMs'>;
-/**
- * Sized for a full chorus: every Warden is asked on every user message, and every
- * guard-triggered Warden on every action, so one turn fans out ~25 advice calls, then guards per
- * tool call and a review per Warden. Each Claude decision is its own
- * CLI process (~130-230 MB measured 2026-10-12), so 16 at once is ~2-4 GB. Queues are deep enough that
- * a burst of guards never refuses admission; a call still waiting at its deadline did not run, and
- * the turn goes on without it. Decisions run at low effort: the model's default (medium) adds ~0.5 s.
- */
-export const SUBSCRIPTION_DEFAULTS = {
-  maxCalls: 10_000,
-  maxQueued: 512,
-  maxQueuedPerThread: 256,
-  maxConcurrent: 16,
-  callTimeoutMs: DECISION_DEADLINE_MS,
-  effort: 'low',
-} as const;
 
 export interface SubscriptionResolution {
   policy: SubscriptionPolicy;
@@ -374,12 +265,12 @@ export function usableLogins(
  * project's default or the one chosen for the thread) and the decision profile (a Claude login) on
  * subscription logins, referenced in place, with no paid fallback.
  *
- * `startup` also checks the default login locations and prepares the default receipt
- * directory; configuration saves validate structure and explicit profiles only.
+ * `startup` also checks the default login locations; configuration saves validate structure and
+ * explicit profiles only.
  */
 export function resolveSubscriptionPolicy(
   config: FoundryConfig,
-  options: { startup?: boolean; cwd?: string } = {},
+  options: { startup?: boolean } = {},
 ): SubscriptionResolution | undefined {
   if (config.apiTokens !== undefined && typeof config.apiTokens !== 'boolean')
     throw Error('apiTokens must be true or false');
@@ -474,43 +365,12 @@ export function resolveSubscriptionPolicy(
         ? config.defaults.decisionModel
         : undefined) ??
       DECISION_MODEL,
-    ...(settings.expectedObservedModel
-      ? { expectedObservedModel: settings.expectedObservedModel }
-      : {}),
-    directory:
-      settings.directory ?? join(options.cwd ?? process.cwd(), '.foundry', 'decision-receipts'),
-    maxCalls: settings.maxCalls ?? SUBSCRIPTION_DEFAULTS.maxCalls,
-    maxQueued: settings.maxQueued ?? SUBSCRIPTION_DEFAULTS.maxQueued,
-    maxQueuedPerThread: Math.min(
-      settings.maxQueuedPerThread ?? SUBSCRIPTION_DEFAULTS.maxQueuedPerThread,
-      settings.maxQueued ?? SUBSCRIPTION_DEFAULTS.maxQueued,
-    ),
-    maxConcurrent: settings.maxConcurrent ?? SUBSCRIPTION_DEFAULTS.maxConcurrent,
-    callTimeoutMs: settings.callTimeoutMs ?? SUBSCRIPTION_DEFAULTS.callTimeoutMs,
-    effort: settings.effort ?? SUBSCRIPTION_DEFAULTS.effort,
-    projectHost: { ...PROJECT_HOST_DEFAULTS, ...settings.projectHost },
   };
   // A model registered only on Codex cannot decide, e.g. a Codex model recorded as the decision model.
   if (registryModel('codex', policy.model) && !registryModel('claude-code', policy.model))
     throw Error(
       `Decision model ${policy.model} is a codex model; decisions run on Claude: set subscriptionOnly.model or defaults.decisionModel to a Claude model`,
     );
-  const takes = policy.effort && modelEfforts('claude-code', policy.model);
-  if (takes && policy.effort && !takes.includes(policy.effort))
-    throw Error(
-      `subscriptionOnly.effort ${policy.effort} is not one ${policy.model} takes (${takes.join(', ')})`,
-    );
-  if (options.startup) {
-    try {
-      assertProfile(decision.profileDirectory, decision.runtime);
-    } catch (error) {
-      throw Error(
-        `claude subscription profile unavailable at ${decision.profileDirectory}: ${(error as Error).message}`,
-      );
-    }
-    if (!settings.directory) mkdirSync(policy.directory, { recursive: true, mode: 0o700 });
-  }
-  if (options.startup || settings.directory) assertPrivateProfile(policy.directory);
   // Workers and decisions are shared holders of their logins, like interactive sessions on them.
   const logins = new Set(
     Object.values(pools).flatMap((pool) => (pool ?? []).map((login) => login.id)),
@@ -546,31 +406,10 @@ export function resolveSubscriptionPolicy(
     workerModel(view.defaults.model);
     for (const agent of Object.values(view.agents)) {
       if (!agent.enabled) continue;
-      const central = agent.kind === 'executor';
-      if (
-        (agent.provider ?? view.defaults.provider) !==
-          (central ? worker : SUBSCRIPTION_DECISIONS) ||
-        (!central && (agent.model ?? undefined) !== policy.model) ||
-        (!central && agent.tools === true)
-      )
-        throw Error('Subscription-only agent provider, model or tool override refused');
-      if (central) workerModel(agent.model ?? view.defaults.model);
-      if (
-        !central &&
-        ((agent.thinking !== undefined && agent.thinking !== 'none') ||
-          agent.cacheControl !== undefined ||
-          (agent.temperature !== undefined && agent.temperature !== 0))
-      )
-        throw Error('Subscription decision sampling override cannot be enforced');
+      if ((agent.provider ?? view.defaults.provider) !== worker)
+        throw Error('Subscription-only agent provider override refused');
+      workerModel(agent.model ?? view.defaults.model);
     }
-    const review = view.learning?.review;
-    if (
-      review &&
-      ((review.provider !== undefined && review.provider !== SUBSCRIPTION_DECISIONS) ||
-        (review.model !== undefined && review.model !== policy.model) ||
-        review.thinking !== undefined)
-    )
-      throw Error('Subscription-only review override refused');
   };
   check(effective);
   for (const [id, project] of Object.entries(effective.projects))

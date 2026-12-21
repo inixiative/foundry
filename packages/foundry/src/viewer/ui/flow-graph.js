@@ -6,22 +6,16 @@
 /**
  * Graph builders for the viewer's graph panel: recorded data in, positioned nodes and edges out.
  * No DOM. Every builder reads what the runtime recorded (thread meta, the `flow:<threadId>` stream's
- * bounded turn records, learning signals) through the inspector's existing extractors; absent data
- * yields absent nodes, never inferred ones.
+ * bounded turn records) through the inspector's existing extractors; absent data yields absent
+ * nodes, never inferred ones.
  *
  *   applyFlowFrame   `flow:<threadId>` snapshot/append → panel state
  *   threadGraph      thread + subagent hierarchy (meta.parentThreadId), big subtrees folded
- *   turnFlowGraph    one turn's loop: input → assessment → sealed plan → layers → executor → delivery ∥ guards ∥ tasks → learning
- *   learningLoop     per-domain lanes across turns: assessed revision → writeback → the revision a later turn assessed
+ *   turnFlowGraph    one turn's loop: input → Wardens → sealed plan → layers → executor → delivery ∥ guards ∥ tasks
  */
 
 import { outcomeLabel, outcomeTone } from './call-outcome.js';
-import {
-  deliverySummary,
-  guardOutcomes,
-  learningEntries,
-  wardenParticipants,
-} from './inspector-data.js';
+import { deliverySummary, guardOutcomes, wardenParticipants } from './inspector-data.js';
 import { CLOSED_STATUSES } from './thread-status.js';
 
 // ---------------------------------------------------------------------------
@@ -34,11 +28,7 @@ export const emptyFlow = (threadId = null) => ({
   journal: 'loading',
   error: null,
   turns: [],
-  learning: [],
-  knowledge: null,
-  review: null,
-  learningError: null,
-  limits: { turns: 16, learning: 200 },
+  limits: { turns: 16 },
 });
 
 /** Apply one `flow:<threadId>` frame. Returns the same object when nothing changed. */
@@ -52,10 +42,6 @@ export function applyFlowFrame(state, frame) {
       journal: payload.journal,
       error: payload.error ?? null,
       turns: sortTurns(payload.turns ?? []),
-      learning: payload.learning ?? [],
-      knowledge: payload.knowledge ?? null,
-      review: payload.review ?? null,
-      learningError: payload.learningError ?? null,
       limits: payload.limits ?? state.limits,
     };
   }
@@ -69,19 +55,6 @@ export function applyFlowFrame(state, frame) {
       turns: sortTurns([...rest, payload.turn]).slice(-state.limits.turns),
     };
   }
-  if (payload.kind === 'learning') {
-    const seen = new Set(state.learning.map((entry) => entry.signal?.id));
-    const fresh = payload.entries.filter((entry) => !seen.has(entry.signal?.id));
-    if (!fresh.length) return state;
-    return { ...state, learning: [...state.learning, ...fresh].slice(-state.limits.learning) };
-  }
-  if (payload.kind === 'knowledge')
-    return {
-      ...state,
-      knowledge: payload.knowledge ?? null,
-      review: payload.review ?? null,
-      learningError: payload.learningError ?? null,
-    };
   return state;
 }
 
@@ -339,52 +312,7 @@ const TURN_STATUS = {
   queued: 'pending',
   unreadable: 'error',
 };
-const LEARN_STATUS = {
-  learned: 'ok',
-  restored: 'ok',
-  'no-comment': 'skip',
-  delayed: 'pending',
-  requested: 'pending',
-  deferred: 'pending',
-  rejected: 'error',
-  invalid: 'error',
-  error: 'error',
-  expired: 'error',
-  'write-failed': 'error',
-  'reconciliation-needed': 'error',
-  timeout: 'warn',
-  stale: 'warn',
-  discarded: 'warn',
-};
-/** Learning lifecycle bookkeeping, not an outcome of the loop. */
-const LEARN_BOOKKEEPING = new Set([
-  'native-admission',
-  'native-evidence',
-  'native-cleanup',
-  'capacity-settled',
-  'duplicate',
-  'foreign',
-]);
 const MAX_LAYER_NODES = 10;
-
-/** The configured cache layer a domain owns, per the turn's delivery record; its generated understanding otherwise. */
-export function domainLayer(turn, domain) {
-  const layers = Array.isArray(turn?.delivery?.layers) ? turn.delivery.layers : [];
-  return (
-    layers.find((l) => l?.domain === domain && !String(l.id).startsWith('thread-knowledge:'))?.id ??
-    `thread-knowledge:${domain}`
-  );
-}
-
-/** Outcomes recorded for work at this turn, per domain (latest record per domain). */
-function writebacksFor(learning, turnId) {
-  const latest = new Map();
-  for (const entry of learningEntries(learning)) {
-    if (entry.evidenceMessageId !== turnId || LEARN_BOOKKEEPING.has(entry.decision)) continue;
-    latest.set(entry.domain, entry);
-  }
-  return [...latest.values()];
-}
 
 /**
  * A staged Warden's run (classify) on one line: each stage's task, outcome and the model that
@@ -405,9 +333,8 @@ function stageLine(classified) {
 /**
  * One turn's recorded loop as a left-to-right graph. Edges carry the decision that connects two steps.
  * @param {unknown} turn
- * @param {{ learning?: unknown[] }} [options]
  */
-export function turnFlowGraph(turn, { learning = [] } = {}) {
+export function turnFlowGraph(turn) {
   if (!turn) return { nodes: [], edges: [], width: 0, height: 0 };
   const nodes = [],
     edges = [];
@@ -452,32 +379,28 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
     }),
   ];
 
-  // Pre-message: every domain assesses the same frozen input.
+  // Pre-message: the chorus's answer, one node per Warden it reported.
   const contributions = Array.isArray(plan?.contributions) ? plan.contributions : null;
   const participants = contributions
     ? contributions.map((c) => ({
         id: c.domain,
         outcome: c.outcome ?? null,
         reason: c.reason ?? null,
-        revision: c.provenance?.threadKnowledgeRevision ?? null,
         confidence: c.confidence ?? null,
         elapsedMs: c.provenance?.elapsedMs ?? null,
         layers: c.layers ?? [],
         snippets: Array.isArray(c.snippets) ? c.snippets.length : 0,
         stages: stageLine(c.classified),
-        fallback: c.classified?.fallback ?? null,
       }))
     : (wardenParticipants(null, turn.phases)?.participants ?? []).map((p) => ({
         id: p.id,
         outcome: p.outcome,
         reason: p.reason,
-        revision: p.revision,
         confidence: p.confidence,
         elapsedMs: null,
         layers: p.layers,
         snippets: p.snippets.length,
         stages: null,
-        fallback: null,
       }));
   const assessed = [];
   if (participants.length) col++;
@@ -489,24 +412,16 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
         col,
         domain: p.id,
         label: p.id,
-        sub: [
-          outcomeLabel(p.outcome),
-          p.revision === null ? null : `rev ${p.revision}`,
-          fmtMs(p.elapsedMs),
-        ]
-          .filter(Boolean)
-          .join(' · '),
+        sub: [outcomeLabel(p.outcome), fmtMs(p.elapsedMs)].filter(Boolean).join(' · '),
         status: outcomeTone(p.outcome),
         detail: {
           outcome: outcomeLabel(p.outcome),
           reason: p.reason,
-          'assessed revision': p.revision,
           confidence: p.confidence,
           elapsed: fmtMs(p.elapsedMs),
           layers: p.layers?.join(', ') || 'none',
           snippets: p.snippets,
           stages: p.stages,
-          fallback: p.fallback,
         },
       }),
     );
@@ -517,7 +432,7 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
   // The sealed plan: what every participant decided, frozen before the executor is called.
   if (plan || assessed.length) {
     col++;
-    const outstanding = Array.isArray(plan?.outstanding) ? plan.outstanding.length : 0;
+    const unheard = Array.isArray(plan?.unanswered) ? plan.unanswered.length : 0;
     const id = add({
       id: 'plan',
       kind: 'plan',
@@ -528,7 +443,7 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
             .filter(Boolean)
             .join(' · ')
         : 'journalled phases only',
-      status: outstanding ? 'warn' : plan ? 'ok' : 'skip',
+      status: unheard ? 'warn' : plan ? 'ok' : 'skip',
       detail: plan
         ? {
             elapsed: fmtMs(plan.elapsed),
@@ -536,7 +451,7 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
             snippets: turn.snippets,
             consulted:
               [...new Set((contributions ?? []).map((c) => c.domain))].join(', ') || 'none',
-            outstanding: outstanding || null,
+            'not heard': plan.unanswered?.map((u) => `${u.kind}: ${u.reason}`).join('; ') || null,
             omitted: plan.omissions?.map((o) => `${o.domain}: ${o.reason}`).join('; ') || null,
             fresh: plan.fresh,
           }
@@ -552,17 +467,13 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
     last = [id];
   }
 
-  // Delivered layers: what the executor was actually given, against what was assessed.
+  // Delivered layers: what the executor was actually given.
   const layers =
     deliverySummary(turn.delivery ? { delivery: turn.delivery } : null, null)?.layers ?? [];
   if (layers.length) {
     col++;
     const layerIds = [];
     for (const layer of layers.slice(0, MAX_LAYER_NODES)) {
-      const revisions =
-        layer.assessedRevision !== null || layer.deliveredRevision !== null
-          ? `rev ${layer.assessedRevision ?? '?'}→${layer.deliveredRevision ?? '?'}`
-          : null;
       layerIds.push(
         add({
           id: `layer:${layer.id}`,
@@ -570,16 +481,14 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
           col,
           layerId: layer.id,
           label: short(layer.id, 24),
-          sub: [layer.drift ? 'drift' : 'delivered', revisions].filter(Boolean).join(' · '),
-          status: layer.drift || layer.relation === 'inconsistent' ? 'warn' : 'ok',
+          sub:
+            layer.deliveredRevision === null
+              ? 'delivered'
+              : `delivered · rev ${layer.deliveredRevision}`,
+          status: 'ok',
           target: { type: 'layer', layerId: layer.id },
           detail: {
-            domain: layer.domain,
-            relation: layer.relation,
-            drift: layer.drift,
-            assessed: layer.assessedHash?.slice(0, 12),
             delivered: layer.deliveredHash?.slice(0, 12),
-            'assessed revision': layer.assessedRevision,
             'delivered revision': layer.deliveredRevision,
           },
         }),
@@ -641,22 +550,16 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
   col++;
   const delivery = deliverySummary(turn.delivery ? { delivery: turn.delivery } : null, null);
   if (delivery) {
-    const drift = layers.filter((l) => l.drift).length;
     const id = add({
       id: 'delivery',
       kind: 'delivery',
       col,
       label: 'Delivery ledger',
-      sub: `${plural(delivery.committed.length, 'layer')} committed${drift ? ` · ${drift} drift` : ''}`,
-      status: drift ? 'warn' : 'ok',
-      detail: {
-        committed: delivery.committed.join(', ') || 'none',
-        drift: drift || null,
-        learning: delivery.learning?.label,
-      },
+      sub: `${plural(delivery.committed.length, 'layer')} committed`,
+      status: 'ok',
+      detail: { committed: delivery.committed.join(', ') || 'none' },
     });
-    link(executor, id, drift ? `${drift} drift` : 'delivered', drift ? 'warn' : 'ok');
-    last = [id];
+    link(executor, id, 'delivered', 'ok');
   }
 
   // The executor's own task lists, recorded as its plan-tool input.
@@ -732,239 +635,14 @@ export function turnFlowGraph(turn, { learning = [] } = {}) {
       );
   }
 
-  // Each domain's writeback from this turn's evidence.
-  // With no delivery record they sit beside the guards, fed straight from the executor.
-  const writebacks = writebacksFor(learning, turn.turnId);
-  if (writebacks.length) {
-    if (delivery) col++;
-    for (const w of writebacks) {
-      const id = add({
-        id: `learn:${w.domain}`,
-        kind: 'learning',
-        col,
-        domain: w.domain,
-        label: `Writeback ${short(w.domain, 14)}`,
-        sub: [w.decision, w.revision !== null ? `rev ${w.baseRevision ?? '?'}→${w.revision}` : null]
-          .filter(Boolean)
-          .join(' · '),
-        status: LEARN_STATUS[w.decision] ?? 'warn',
-        target: { type: 'layer', layerId: domainLayer(turn, w.domain) },
-        detail: {
-          decision: w.decision,
-          revision: w.revision,
-          base: w.baseRevision,
-          reason: w.reason,
-          author: w.author,
-          persistence: w.persistence,
-          job: w.jobId,
-        },
-      });
-      for (const from of last) link(from, id, w.decision, LEARN_STATUS[w.decision]);
-    }
-  }
   // Wide gaps: the decisions ride the edges and need the room.
   const { width, height } = layoutColumns(nodes, { colGap: 140 });
   return { nodes, edges, width, height };
 }
 
-// ---------------------------------------------------------------------------
-// Learning loop over time
-// ---------------------------------------------------------------------------
-
-/**
- * Per-domain lanes across the window's turns. At each turn a domain assessed some revision of its own
- * understanding (advice), then its reviewer wrote back an outcome from that turn's work. A learned
- * revision links forward to the first later turn that assessed it: the feedback loop, made visible.
- */
-export const LOOP_LANE_H = NODE_H + 30;
-export const LOOP_GUTTER = 120;
-const LOOP_COL_W = Math.round(NODE_W * 0.7),
-  LOOP_GAP = 56;
-
-export function learningLoop(flow, { maxTurns = 16 } = {}) {
-  const turns = (flow?.turns ?? []).slice(-maxTurns);
-  const entries = learningEntries(flow?.learning ?? []).filter(
-    (e) => !LEARN_BOOKKEEPING.has(e.decision),
-  );
-  const inWindow = new Set(turns.map((t) => t.turnId));
-  const domains = new Set();
-  const assessedAt = turns.map((turn) => {
-    const map = new Map();
-    const contributions = Array.isArray(turn.plan?.contributions)
-      ? turn.plan.contributions.map((c) => ({
-          id: c.domain,
-          outcome: c.outcome ?? null,
-          revision: c.provenance?.threadKnowledgeRevision ?? null,
-        }))
-      : (wardenParticipants(null, turn.phases)?.participants ?? []).map((p) => ({
-          id: p.id,
-          outcome: p.outcome,
-          revision: p.revision,
-        }));
-    for (const c of contributions) {
-      map.set(c.id, c);
-      domains.add(c.id);
-    }
-    return map;
-  });
-  for (const e of entries) if (inWindow.has(e.evidenceMessageId)) domains.add(e.domain);
-  for (const d of Object.keys(flow?.knowledge?.domains ?? {})) domains.add(d);
-  const lanes = [...domains].sort();
-  const lane = new Map(lanes.map((d, i) => [d, i]));
-  const nodes = [],
-    edges = [];
-  const colW = LOOP_COL_W,
-    gap = LOOP_GAP,
-    laneH = LOOP_LANE_H;
-  const at = (col, domain) => ({
-    x: LOOP_GUTTER + col * (colW + gap),
-    y: lane.get(domain) * laneH,
-    w: colW,
-    h: NODE_H,
-  });
-
-  turns.forEach((turn, t) => {
-    for (const [domain, a] of assessedAt[t]) {
-      nodes.push({
-        id: `assess:${turn.turnId}:${domain}`,
-        kind: 'domain',
-        domain,
-        turnId: turn.turnId,
-        label: a.revision === null ? 'assessed' : `assessed rev ${a.revision}`,
-        sub: outcomeLabel(a.outcome),
-        status: outcomeTone(a.outcome),
-        revision: a.revision,
-        target: { type: 'turn', threadId: turn.threadId, turnId: turn.turnId },
-        detail: {
-          turn: turn.turnId,
-          input: turn.input?.preview,
-          outcome: outcomeLabel(a.outcome),
-          'assessed revision': a.revision,
-        },
-        ...at(t * 2, domain),
-      });
-    }
-    const writes = new Map();
-    for (const e of entries) if (e.evidenceMessageId === turn.turnId) writes.set(e.domain, e);
-    for (const [domain, e] of writes) {
-      const id = `write:${turn.turnId}:${domain}`;
-      nodes.push({
-        id,
-        kind: 'learning',
-        domain,
-        turnId: turn.turnId,
-        label: e.decision,
-        sub:
-          e.revision !== null
-            ? `rev ${e.baseRevision ?? '?'}→${e.revision}`
-            : short(e.reason, 22) || 'no revision',
-        status: LEARN_STATUS[e.decision] ?? 'warn',
-        revision: e.decision === 'learned' ? e.revision : null,
-        target: { type: 'layer', layerId: domainLayer(turn, domain) },
-        detail: {
-          turn: turn.turnId,
-          decision: e.decision,
-          revision: e.revision,
-          base: e.baseRevision,
-          reason: e.reason,
-          persistence: e.persistence,
-        },
-        ...at(t * 2 + 1, domain),
-      });
-      const from = `assess:${turn.turnId}:${domain}`;
-      if (assessedAt[t].has(domain))
-        edges.push({
-          id: `${from}->${id}`,
-          from,
-          to: id,
-          kind: 'writeback',
-          label: null,
-          status: LEARN_STATUS[e.decision] ?? null,
-        });
-    }
-  });
-  // Feedback: a learned revision → the first later assessment that worked from it.
-  for (const node of nodes.filter((n) => n.kind === 'learning' && n.revision !== null)) {
-    const t = turns.findIndex((turn) => turn.turnId === node.turnId);
-    for (let later = t + 1; later < turns.length; later++) {
-      const a = assessedAt[later].get(node.domain);
-      if (a?.revision === node.revision) {
-        // Skipping past other steps in the lane, the edge arcs over them.
-        edges.push({
-          id: `${node.id}->feedback:${turns[later].turnId}`,
-          from: node.id,
-          to: `assess:${turns[later].turnId}:${node.domain}`,
-          kind: 'feedback',
-          label: `rev ${node.revision}`,
-          status: 'ok',
-          arc: later > t + 1,
-        });
-        break;
-      }
-    }
-  }
-  // Now: the committed revision and live review status per domain.
-  const nowCol = turns.length * 2;
-  for (const domain of lanes) {
-    const committed = flow?.knowledge?.domains?.[domain];
-    const review = flow?.review?.[domain];
-    if (!committed && !review) continue;
-    const pending = review && !['idle', 'learned', 'no-comment'].includes(review.status);
-    nodes.push({
-      id: `now:${domain}`,
-      kind: 'knowledge',
-      domain,
-      label: `${domain} now`,
-      sub: `rev ${committed?.revision ?? 0}${review ? ` · ${review.status}` : ''}`,
-      status: pending ? 'pending' : 'ok',
-      target: { type: 'layer', layerId: domainLayer(turns.at(-1), domain) },
-      detail: {
-        'committed revision': committed?.revision ?? 0,
-        updated: committed?.updatedAt ?? null,
-        author: committed?.author,
-        review: review?.status ?? 'not reported',
-        queued: review?.queued,
-      },
-      ...at(nowCol, domain),
-    });
-    const lastWrite = [...nodes]
-      .reverse()
-      .find((n) => n.domain === domain && n.kind === 'learning' && n.revision !== null);
-    if (lastWrite && lastWrite.revision === committed?.revision) {
-      const adjacent = lastWrite.turnId === turns.at(-1)?.turnId;
-      edges.push({
-        id: `${lastWrite.id}->now:${domain}`,
-        from: lastWrite.id,
-        to: `now:${domain}`,
-        kind: 'feedback',
-        label: 'committed',
-        status: 'ok',
-        arc: !adjacent,
-      });
-    }
-  }
-  const earlier = entries.filter(
-    (e) => e.evidenceMessageId && !inWindow.has(e.evidenceMessageId),
-  ).length;
-  const right = nodes.length ? Math.max(...nodes.map((n) => n.x + n.w)) : LOOP_GUTTER;
-  return {
-    nodes,
-    edges,
-    lanes,
-    turns: turns.map((t, i) => ({
-      turnId: t.turnId,
-      x: LOOP_GUTTER + i * 2 * (colW + gap),
-      preview: t.input?.preview ?? '',
-    })),
-    width: right,
-    height: Math.max(0, lanes.length * laneH - 30),
-    earlier,
-  };
-}
-
-/** Straight-in cubic path between two positioned nodes (left→right, or top→bottom for trees). An `arc`
- * edge, or one that runs backwards, leaves the top of its source and lands on the top of its target. */
-export function edgePath(from, to, direction = 'lr', arc = false) {
+/** Straight-in cubic path between two positioned nodes (left→right, or top→bottom for trees). An edge
+ * that runs backwards leaves the top of its source and lands on the top of its target. */
+export function edgePath(from, to, direction = 'lr') {
   if (direction === 'tb') {
     const x1 = from.x + from.w / 2,
       y1 = from.y + from.h,
@@ -976,9 +654,9 @@ export function edgePath(from, to, direction = 'lr', arc = false) {
       mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
     };
   }
-  // A backward or same-column edge (feedback to an earlier lane position) arcs above both nodes.
-  if (arc || to.x <= from.x) {
-    // Lifted just clear of the nodes, inside their lane's padding.
+  // A backward or same-column edge arcs above both nodes.
+  if (to.x <= from.x) {
+    // Lifted just clear of the nodes.
     const x1 = from.x + from.w / 2,
       y1 = from.y,
       x2 = to.x + to.w / 2,

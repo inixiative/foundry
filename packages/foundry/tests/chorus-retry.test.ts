@@ -1,32 +1,21 @@
+// Retry (FEAT-008): what the chorus did not hear on a turn is shown on the turn and asked again: an
+// unanswered call exactly as it was sent, or the degraded Wardens of an answered one, named.
+
 import { afterEach, expect, test } from 'bun:test';
-import {
-  ContextLayer,
-  ContextStack,
-  EventStream,
-  Harness,
-  type LLMMessage,
-  type LLMProvider,
-} from '@inixiative/foundry-core';
+import { ContextLayer, ContextStack, EventStream, Harness } from '@inixiative/foundry-core';
 import { chorusRetries } from '../src/agents/chorus-degraded';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
-import { KnowledgePersistence } from '../src/persistence/knowledge-persistence';
 import { LocalSessionStore } from '../src/persistence/local-session-store';
+import { PhasePersistence } from '../src/persistence/phase-persistence';
 import { serializeTrace } from '../src/persistence/trace-record';
 import { type FoundryConfig, starterConfig } from '../src/viewer/config';
-
-// FEAT-008: a Warden that failed on a turn is recorded as degraded, the thread's message index shows it,
-// and Retry asks only it again on the same moment: an advice chime rides with the next turn ("asked
-// again"), a guard retry is a guard-outcome row. Real runtime, factory, orchestrator, Warden and journal;
-// controlled providers only.
+import { fakeChorus } from './helpers/fake-chorus';
 
 const closes: Array<() => void> = [];
 afterEach(() => {
   for (const close of closes.splice(0).reverse()) close();
 });
-const GUARD = '## Response protocol (guard phase';
-const BRIEF = 'trigger: subagent-spawn)';
-const ADVICE = 'trigger: user-message)';
 async function until(predicate: () => boolean, label: string, ms = 2000) {
   const end = performance.now() + ms;
   while (!predicate()) {
@@ -41,9 +30,9 @@ interface Call {
   output?: string;
 }
 
+const CHIME = 'Snapshots are column-only: use pickColumns (fb_7).';
+
 function fixture(opts: { guard?: FoundryConfig['guard']; brief?: string } = {}) {
-  // Calls that fail while set: the advice on a message, the guard over a turn.
-  const failing = { advice: false, guard: false };
   const config = starterConfig('controlled', 'controlled');
   if (opts.guard) config.guard = opts.guard;
   config.agents = {
@@ -57,65 +46,25 @@ function fixture(opts: { guard?: FoundryConfig['guard']; brief?: string } = {}) 
       enabled: true,
     },
   };
+  config.projects = {
+    P: {
+      id: 'P',
+      path: import.meta.dir,
+      chorus: { enabled: true },
+    } as FoundryConfig['projects'][string],
+  };
   const layer = new ContextLayer({ id: 'architecture', segment: 'domain-knowledge' });
   layer.set('Snapshots are column-only: use pickColumns.');
   const stack = new ContextStack([layer]);
   const events = new EventStream();
-  const aux: LLMMessage[][] = [];
-  const guardCalls: LLMMessage[][] = [];
-  const briefCalls: LLMMessage[][] = [];
-  const adviceCalls: LLMMessage[][] = [];
-  const auxiliary: LLMProvider = {
-    id: 'controlled-aux',
-    async complete(messages) {
-      aux.push(structuredClone(messages));
-      const text = messages.map((m) => m.content).join('\n');
-      if (text.includes(GUARD)) {
-        guardCalls.push(structuredClone(messages));
-        if (failing.guard) throw Error('guard provider down');
-        return { model: 'controlled', content: 'NO_COMMENT' };
-      }
-      if (text.includes(BRIEF)) {
-        briefCalls.push(structuredClone(messages));
-        return {
-          model: 'controlled',
-          content:
-            opts.brief ??
-            '{"layers":[],"snippets":["Snapshots are column-only: use pickColumns (fb_7)."],"confidence":0.9}',
-        };
-      }
-      if (text.includes(ADVICE)) {
-        adviceCalls.push(structuredClone(messages));
-        if (failing.advice) throw Error('advice provider down');
-        return {
-          model: 'controlled',
-          content:
-            '{"layers":[],"snippets":["Snapshots are column-only: use pickColumns (fb_7)."],"confidence":0.9}',
-        };
-      }
-      if (text.includes('## Message to route'))
-        return {
-          model: 'controlled',
-          content: '{"domains":["architecture"],"layers":["architecture"],"confidence":1}',
-        };
-      return { model: 'controlled', content: 'NO_COMMENT' };
-    },
-  };
+  const chorus = fakeChorus(['architecture']);
+  chorus.speak.architecture = [CHIME];
   const manager = new ThreadRuntimeManager({
     config,
     log() {},
     warn() {},
     eventStream: events,
-    codeWardens: [
-      {
-        domain: 'architecture',
-        layerId: 'architecture',
-        guardTriggers: ['Write', 'Edit', 'Bash'],
-        guardPrompt: 'CUSTOM_GUARD: storage only.',
-      },
-    ],
-    learning: { enabled: false },
-    llm: auxiliary,
+    chorusRemote: () => chorus.remote,
   });
   const central: string[] = [];
   const factory = new ThreadFactory({
@@ -132,7 +81,7 @@ function fixture(opts: { guard?: FoundryConfig['guard']; brief?: string } = {}) 
     }),
   });
   const store = new LocalSessionStore(':memory:');
-  new KnowledgePersistence(manager, store, events, []);
+  new PhasePersistence(manager, store, events, []);
   const thread = factory.create('per-turn', { projectId: 'P' });
   const runtime = manager.get(thread.id)!;
   closes.push(() => {
@@ -189,38 +138,39 @@ function fixture(opts: { guard?: FoundryConfig['guard']; brief?: string } = {}) 
     thread,
     runtime,
     store,
-    failing,
-    adviceCalls,
-    guardCalls,
+    chorus,
+    calls: (operation: string) => chorus.sent.filter((s) => s.operation === operation),
     central,
     turn,
     rows,
   };
 }
 
-test('a failed Warden on the message is degraded, shown on the turn, and Retry asks it again for the next turn', async () => {
+test('a failed Warden on the message is degraded, shown on the turn, and Retry asks it again, named, for the next turn', async () => {
   const f = fixture();
-  f.failing.advice = true;
+  f.chorus.speak.architecture = { outcome: 'failed', reason: 'stage error' };
   await f.turn('turn-1', 'Snapshot the audit rows');
   const sealed = f.rows('turn-1').find((r) => r.phase === 'advice')!;
   expect(sealed.record).toMatchObject({
     trigger: 'user-message',
     moment: 'Snapshot the audit rows',
+    wholeChorusAnswered: true,
+    rosterRevision: 'r1',
     participants: [
       { domain: 'architecture', outcome: { status: 'failed', cause: 'provider-error' } },
     ],
-    degraded: [{ domain: 'architecture', kind: 'error', layer: 1, silent: true }],
+    degraded: [{ domain: 'architecture', kind: 'error', layer: null }],
   });
-  // Silence is unchanged: the turn went on without it and nothing it would have said reached the session.
+  expect(sealed.record.unanswered).toBeUndefined();
+  // The turn went on without it: nothing it would have said reached the session.
   expect(f.central.at(-1)).not.toContain('chimed in');
-  // The thread's message index carries the turn's open notice on the agent row.
   const agent = f.store.messageIndex(f.thread.id).messages.find((m) => m.actor === 'agent')!;
   expect(agent.chorus).toMatchObject({
     open: [sealed.id],
-    notices: [{ rowId: sealed.id, trigger: 'user-message', retriedBy: null }],
+    notices: [{ rowId: sealed.id, trigger: 'user-message', unanswered: [], retriedBy: null }],
   });
 
-  f.failing.advice = false;
+  f.chorus.speak.architecture = [CHIME];
   const detail = f.store.turnDetail(f.thread.id, 'turn-1')!;
   const { retries } = chorusRetries({
     turnId: 'turn-1',
@@ -237,18 +187,16 @@ test('a failed Warden on the message is degraded, shown on the turn, and Retry a
       domains: ['architecture'],
     },
   ]);
-  const asked = f.adviceCalls.length;
   const run = f.runtime.retryChorus(retries[0]!)!;
-  // A second Retry on the same row while the first runs is refused.
+  // A second Retry of the same while the first runs is refused.
   expect(f.runtime.retryChorus(retries[0]!)).toBeNull();
   await run;
-  expect(f.adviceCalls.length).toBe(asked + 1);
-  expect(
-    f.adviceCalls
-      .at(-1)!
-      .map((m) => m.content)
-      .join('\n'),
-  ).toContain('Snapshot the audit rows');
+  const asked = f.calls('chorus.advise');
+  expect(asked).toHaveLength(2);
+  expect(asked[1]!.input).toMatchObject({
+    moment: 'Snapshot the audit rows',
+    domains: ['architecture'],
+  });
   const retry = f.rows('turn-1').find((r) => r.phase === 'advice' && r.record.retryOf)!;
   expect(retry.record).toMatchObject({
     trigger: 'user-message',
@@ -256,14 +204,13 @@ test('a failed Warden on the message is degraded, shown on the turn, and Retry a
     participants: [{ domain: 'architecture', outcome: { status: 'answered', result: 'spoke' } }],
   });
   expect(retry.record.degraded).toBeUndefined();
-  // The notice is resolved: the row was asked again and answered.
   const after = f.store.messageIndex(f.thread.id).messages.find((m) => m.actor === 'agent')!;
   expect(after.chorus).toMatchObject({ open: [], notices: [{ retriedBy: retry.id }] });
   // The chime rides with the next turn, like a handoff brief.
   const notes = f.runtime.flowOrchestrator.pendingNotes;
   expect(notes).toHaveLength(1);
   expect(notes[0]!.text).toBe(
-    'The architecture Warden chimed in on your earlier message (asked again):\n- Snapshots are column-only: use pickColumns (fb_7).',
+    `The architecture Warden chimed in on your earlier message (asked again):\n- ${CHIME}`,
   );
   await f.turn('turn-2', 'Carry on');
   expect(f.central.at(-1)).toContain(
@@ -271,9 +218,56 @@ test('a failed Warden on the message is degraded, shown on the turn, and Retry a
   );
 });
 
-test('a failed guard is degraded; Retry guards the same calls with only the failed Warden', async () => {
+test('a call that brought nothing back is one entry on the row and one line on the turn; Retry asks it again as it was sent', async () => {
   const f = fixture();
-  f.failing.guard = true;
+  f.chorus.refuseNext(1, 'chorus_unavailable');
+  await f.turn('turn-1', 'Snapshot the audit rows');
+  const sealed = f.rows('turn-1').find((r) => r.phase === 'advice')!;
+  expect(sealed.record.participants).toEqual([]);
+  expect(sealed.record.degraded).toBeUndefined();
+  expect(sealed.record.unanswered).toHaveLength(1);
+  expect((sealed.record.unanswered as any[])[0]).toMatchObject({
+    operation: 'chorus.advise',
+    kind: 'not-sent',
+    refusal: 'chorus_unavailable',
+  });
+  const agent = f.store.messageIndex(f.thread.id).messages.find((m) => m.actor === 'agent')!;
+  expect(agent.chorus).toMatchObject({
+    open: [sealed.id],
+    notices: [
+      {
+        rowId: sealed.id,
+        degraded: [],
+        unanswered: [{ operation: 'chorus.advise', kind: 'not-sent' }],
+      },
+    ],
+  });
+  const detail = f.store.turnDetail(f.thread.id, 'turn-1')!;
+  const { retries } = chorusRetries({
+    turnId: 'turn-1',
+    phases: detail.phases,
+    nativeHistory: detail.nativeHistory,
+  });
+  expect(retries).toHaveLength(1);
+  expect(retries[0]).toMatchObject({ kind: 'resend', of: sealed.id, trigger: 'user-message' });
+  await f.runtime.retryChorus(retries[0]!);
+  const asked = f.calls('chorus.advise');
+  // The same input, the thread state of then included; this time it answered.
+  expect(asked[1]!.input).toEqual(asked[0]!.input);
+  const retry = f.rows('turn-1').find((r) => r.phase === 'advice' && r.record.retryOf)!;
+  expect(retry.record).toMatchObject({
+    retryOf: sealed.id,
+    wholeChorusAnswered: true,
+    participants: [{ domain: 'architecture', outcome: { status: 'answered', result: 'spoke' } }],
+  });
+  // Answered as a whole, the next message carries nothing missed.
+  await f.turn('turn-2', 'Carry on');
+  expect(f.calls('chorus.advise').at(-1)!.input.earlier).toBeUndefined();
+});
+
+test('a guard that did not conclude is degraded; Retry guards the same calls naming only that Warden', async () => {
+  const f = fixture();
+  f.chorus.guard.architecture = 'pending';
   await f.turn('turn-1', 'Edit the schema', [
     { tool: 'Edit', input: { file_path: 'schema.prisma', old_string: 'a', new_string: 'b' } },
   ]);
@@ -281,9 +275,9 @@ test('a failed guard is degraded; Retry guards the same calls with only the fail
   const outcome = f.rows('turn-1').find((r) => r.phase === 'guard-outcome')!;
   expect(outcome.record).toMatchObject({
     failed: ['architecture'],
-    degraded: [{ domain: 'architecture', kind: 'error', layer: 1, silent: true }],
+    degraded: [{ domain: 'architecture', kind: 'error', layer: null }],
   });
-  f.failing.guard = false;
+  delete f.chorus.guard.architecture;
   await f.runtime.retryChorus({
     kind: 'guard',
     of: outcome.id,
@@ -293,6 +287,7 @@ test('a failed guard is degraded; Retry guards the same calls with only the fail
     ],
     domains: ['architecture'],
   });
+  expect(f.calls('chorus.guard').at(-1)!.input.domains).toEqual(['architecture']);
   const retried = f.rows('turn-1').filter((r) => r.phase === 'guard-outcome')[1]!;
   expect(retried.record).toMatchObject({
     retryOf: outcome.id,
@@ -306,7 +301,7 @@ test('a failed guard is degraded; Retry guards the same calls with only the fail
 
 test('a dismissed notice is no longer open', async () => {
   const f = fixture();
-  f.failing.advice = true;
+  f.chorus.speak.architecture = { outcome: 'failed' };
   await f.turn('turn-1', 'Snapshot the audit rows');
   const sealed = f.rows('turn-1').find((r) => r.phase === 'advice')!;
   f.store.appendPhase(f.thread, {

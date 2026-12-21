@@ -37,20 +37,18 @@ export default defineConfig({
         `${ACP}/agent.ts`,
         'scripts/*.ts',
         'scripts/{daemon,vcr}/*.ts',
-        'scripts/evals/*.ts',
       ],
       exclude: ['scripts/vcr/shared.ts'],
       kind: 'entrypoint',
     },
     {
-      include: [`${CORE}/{base-agent,executor}.ts`, `${FOUNDRY}/agents/{librarian,warden}.ts`],
+      include: [`${CORE}/{base-agent,executor}.ts`, `${FOUNDRY}/agents/librarian.ts`],
       kind: 'agent',
     },
     {
-      include: `${FOUNDRY}/providers/{anthropic,openai,openai-compatible,gemini,native-text-provider,warden-routing,decision-login-host,subscription-decisions}.ts`,
+      include: `${FOUNDRY}/providers/{anthropic,openai,openai-compatible,gemini,native-text-provider}.ts`,
       kind: 'provider',
     },
-    { include: `${FOUNDRY}/classify/charters/*.ts`, kind: 'definition' },
     { include: `${UI}/store.js`, kind: 'store' },
     { include: `${UI}/app.js`, kind: 'entrypoint' },
     {
@@ -106,21 +104,16 @@ export default defineConfig({
 
     // foundry: agents
     {
-      include: `${FOUNDRY}/agents/{flow-orchestrator,librarian,learning-config,configured-wardens}.ts`,
+      include: `${FOUNDRY}/agents/{flow-orchestrator,librarian,tool-activity}.ts`,
       partOf: 'feature:flow',
     },
     {
-      include: `${FOUNDRY}/agents/{warden,region-roster,warden-triggers,chorus-reception,work-items}.ts`,
+      include: `${FOUNDRY}/agents/{chorus-moment,chorus-degraded,warden-catch-up,warden-pointer,warden-triggers,chorus-reception,work-items}.ts`,
       partOf: 'feature:wardens',
     },
-    { include: `${FOUNDRY}/agents/configured-wardens.ts`, partOf: 'feature:wardens' },
     {
       include: `${FOUNDRY}/agents/{thread-runtime,thread-factory,session,project}.ts`,
       partOf: 'feature:threads',
-    },
-    {
-      include: `${FOUNDRY}/agents/role-layers.ts`,
-      partOf: ['feature:composition', 'primitive:contextLayers'],
     },
     {
       include: `${FOUNDRY}/agents/{tool-loop,native-tool-projection}.ts`,
@@ -142,21 +135,12 @@ export default defineConfig({
     { include: `${FOUNDRY}/turns/tool-gate.ts`, partOf: 'feature:toolGate' },
     { include: `${FOUNDRY}/turns/subagents.ts`, partOf: 'feature:threadTree' },
 
-    // foundry: classification and Wardens
-    { include: `${FOUNDRY}/classify/**`, partOf: 'primitive:classify' },
+    // foundry: the hosted Chorus
+    { include: `${FOUNDRY}/providers/chorus-remotes.ts`, partOf: 'feature:wardens' },
     { include: `${FOUNDRY}/readiness.ts`, partOf: 'feature:wardens' },
 
     // foundry: feedback and evals
-    {
-      include: `${FOUNDRY}/feedback/**`,
-      exclude: `${FOUNDRY}/feedback/classify-run.ts`,
-      partOf: 'feature:feedback',
-    },
-    {
-      include: [`${FOUNDRY}/feedback/classify-run.ts`, 'scripts/evals/**'],
-      partOf: 'feature:evals',
-    },
-    { include: 'scripts/{measure-decisions,measure-warm-cache}.ts', partOf: 'feature:evals' },
+    { include: `${FOUNDRY}/feedback/**`, partOf: 'feature:feedback' },
 
     // foundry: providers, decisions, native sessions, logins
     {
@@ -164,7 +148,7 @@ export default defineConfig({
       partOf: 'primitive:providers',
     },
     {
-      include: `${FOUNDRY}/providers/{subscription-decisions,decision-host,decision-budget,decision-priority,decision-provider,warden-routing,decision-login-host,subscription-policy}.ts`,
+      include: `${FOUNDRY}/providers/{decision-priority,subscription-policy}.ts`,
       partOf: 'primitive:decisions',
     },
     {
@@ -220,21 +204,16 @@ export default defineConfig({
     },
     { include: `${FOUNDRY}/tools/memory-adapter.ts`, partOf: 'primitive:memory' },
     {
-      include: `${FOUNDRY}/persistence/{journal-content,local-session-store,image-attachments}.ts`,
+      include: `${FOUNDRY}/persistence/{journal-content,local-session-store,phase-persistence,image-attachments}.ts`,
       partOf: 'primitive:journal',
     },
     { include: `${FOUNDRY}/persistence/local-session-store.ts`, partOf: 'feature:threads' },
-    {
-      include: `${FOUNDRY}/persistence/knowledge-persistence.ts`,
-      partOf: ['primitive:journal', 'primitive:memory'],
-    },
     {
       include: `${FOUNDRY}/persistence/{trace-record,checkpoint-import}.ts`,
       partOf: 'primitive:traces',
     },
     { include: `${FOUNDRY}/persistence/prisma-json.ts`, partOf: 'infrastructure:prisma' },
     { include: `${FOUNDRY}/audit/**`, partOf: 'feature:auditLog' },
-    { include: `${FOUNDRY}/audit/compositions.ts`, partOf: 'feature:composition' },
     { include: `${FOUNDRY}/prompts/**`, partOf: 'feature:composition' },
 
     // foundry: infrastructure primitives
@@ -324,7 +303,6 @@ export default defineConfig({
       include: `${UI}/{flow-graph,graph-view,layer-band,inspector-data,runtime-panels}.js`,
       partOf: 'feature:flow',
     },
-    { include: `${UI}/delivery-evidence.js`, partOf: 'primitive:nativeSessions' },
 
     // foundry-acp
     { include: `${ACP}/**`, partOf: 'feature:acp' },

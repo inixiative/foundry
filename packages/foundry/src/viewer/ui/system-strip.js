@@ -22,18 +22,14 @@ export const STRIP_DOT = {
   idle: 'idle',
 };
 
-/** Activities whose fix is a restart of Foundry: their strip row carries Restart, so it stays. */
-export const NEEDS_RESTART = new Set(['decisions:admission']);
-
 /**
  * Whether this thread was already advised of the activity's outage (Aron, 2026-11-17: "advise once,
  * but not every fucking round of a thread"): the person sent a message here after the outage began,
  * with the strip in view. It stays quiet until the outage ends, retries in it included; a new outage
- * is advised again. One whose fix is an action (Restart) stays until acted on.
+ * is advised again.
  */
 export function advised(activity, advisedAt) {
   if (advisedAt === undefined || activity?.outageStartedAt === undefined) return false;
-  if (NEEDS_RESTART.has(activity.key)) return false;
   return activity.outageStartedAt < advisedAt;
 }
 

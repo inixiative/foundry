@@ -1,6 +1,6 @@
 import './helpers/isolate-archive';
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { HostedSignet } from '@inixiative/signet';
@@ -17,15 +17,6 @@ import {
   userOwner,
 } from './helpers/kingdom-installation';
 import { until } from './helpers/live-watch-fixture';
-import { writeRegions } from './helpers/regions';
-
-const writeRegionsProject = (dir: string) => {
-  const project = join(dir, 'project');
-  writeRegions(project, [
-    { id: 'hiring', knowledge: '# Hiring\n\nThe owner wants staff roles.\n' },
-  ]);
-  return project;
-};
 
 // The headless host Kingdom's end-to-end tests run (`conversations/headless-host.ts`): its own
 // process, paired by Foundry's pairing, serving conversations over the Installation socket, with its
@@ -66,7 +57,7 @@ test('the headless host refuses the user HOME, also with its configDir in that h
   }
 });
 
-test('the headless host pairs, admits a member note the Warden weighs in on, and the agent replies through a held send_to_member', async () => {
+test('the headless host pairs, admits a member note, and the agent replies through a held send_to_member', async () => {
   const kingdom = mockKingdom({ autoApprove: userOwner() });
   const dir = mkdtempSync(join(tmpdir(), 'headless-host-'));
   cleanup.push(() => {
@@ -76,6 +67,8 @@ test('the headless host pairs, admits a member note the Warden weighs in on, and
   const ready = Promise.withResolvers<string>();
   const replies = new Map<string, (body: unknown) => void>();
   const asked: { role: string; text: string }[] = [];
+  const project = join(dir, 'project');
+  mkdirSync(project);
   const child = Bun.spawn(
     ['bun', resolve(import.meta.dir, '../src/conversations/headless-host.ts')],
     {
@@ -85,11 +78,10 @@ test('the headless host pairs, admits a member note the Warden weighs in on, and
         HOME: join(dir, 'home'),
         ARCHIVE_URL: process.env.ARCHIVE_URL,
         ARCHIVE_TOKEN: process.env.ARCHIVE_TOKEN,
-        CHORUS_HOME: process.env.CHORUS_HOME,
         [headlessHostEnv]: JSON.stringify({
           url: kingdom.url,
           configDir: join(dir, 'foundry'),
-          project: writeRegionsProject(dir),
+          project,
         }),
       },
       stdout: 'inherit',
@@ -102,23 +94,11 @@ test('the headless host pairs, admits a member note the Warden weighs in on, and
         if (event.type === 'reply') replies.get(event.requestId)?.(event.body);
         if (event.type !== 'model') return;
         asked.push({ role: event.role, text: event.text });
-        const consumed = event.role === 'warden' && event.text.includes('trigger: consumed)');
         send({
           type: 'model',
           callId: event.callId,
-          content: consumed
-            ? JSON.stringify({
-                layers: [],
-                snippets: ['Look over here: the brief'],
-                confidence: 0.9,
-              })
-            : event.role === 'warden'
-              ? 'NO_COMMENT'
-              : 'Replied.',
-          sends:
-            event.role === 'agent' && event.text.includes(label)
-              ? [{ member: 'JobCo', text: 'Interested.' }]
-              : [],
+          content: 'Replied.',
+          sends: event.text.includes(label) ? [{ member: 'JobCo', text: 'Interested.' }] : [],
         });
       },
     },
@@ -186,10 +166,6 @@ test('the headless host pairs, admits a member note the Warden weighs in on, and
   expect(state.posts).toEqual([
     { memberKey: `signet:${member.signetId}`, text: 'A role opened.', delivery: 'note' },
   ]);
-  await until(
-    () => asked.some((call) => call.role === 'warden' && call.text.includes(`${label}\n> A role`)),
-    'the chorus asked about the note',
-  );
 
   const answered = (await request({
     type: 'http',
@@ -200,7 +176,9 @@ test('the headless host pairs, admits a member note the Warden weighs in on, and
   })) as { output?: string };
   expect(answered.output).toBe('Replied.');
   state = await inspect();
-  expect(state.consumedAdvice).toBe(1);
+  expect(asked.at(-1)?.text).toContain(`${label}\n> A role`);
+  // The headless host asks no Chorus.
+  expect(state.consumedAdvice).toBe(0);
   expect(state.sends).toEqual([
     { member: 'JobCo', text: 'Interested.', answer: expect.stringContaining('Held') },
   ]);

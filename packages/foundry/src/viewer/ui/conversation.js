@@ -83,7 +83,6 @@ import {
   renameThread,
   resolveLostTurn,
   resolvePrompt,
-  restartHolding,
   selectedSpanId,
   selectThread,
   sendMessage,
@@ -97,11 +96,9 @@ import {
   threadStatusOf,
   threadUsage,
   tokenUsage,
-  updateAction,
-  updateState,
   waitingFor,
 } from './store.js';
-import { NEEDS_RESTART, STRIP_DOT, stripView } from './system-strip.js';
+import { STRIP_DOT, stripView } from './system-strip.js';
 import { TabIcon } from './tab-icons.js';
 import { agentCountOf, openThreadAgents, threadAgents } from './thread-agents.js';
 import {
@@ -132,7 +129,6 @@ import {
   resolveActiveId,
   useComponentFlags,
 } from './ui-registry.js';
-import { restartBlockers } from './update-line.js';
 
 import {
   dictationSupported,
@@ -469,26 +465,6 @@ function ContextBar({ showContextFill = true } = {}) {
 }
 
 /**
- * Restart beside "Wardens stopped answering until Foundry restarts" (Aron, 2026-11-16): Foundry
- * spins down (running turns finish or pause) and restarts once nothing blocks it; while it waits
- * the row shows the blockers counter. Only when the supervisor can restart this daemon.
- */
-function RestartAction({ activity }) {
-  if (!NEEDS_RESTART.has(activity.key)) return null;
-  const state = updateState.value;
-  if (restartHolding.value) {
-    const blockers = restartBlockers(state);
-    return html`<span class="system-strip-elapsed" data-restart-blockers=${blockers}>${
-      state.phase === 'restarting' || !blockers
-        ? 'Restarting…'
-        : `Restarting after ${blockers} blocker${blockers === 1 ? '' : 's'}`
-    }</span>`;
-  }
-  if (!state?.canRestart) return null;
-  return html`<button class="system-strip-action" title="Restart Foundry once running turns finish or pause; they resume after it" onClick=${() => updateAction('restart')}>Restart</button>`;
-}
-
-/**
  * What the system is doing around this thread, above the composer (Aron, 2026-11-11): its project's
  * Wardens starting, a rate limit on the login, the last turn's unheard Wardens. One plain line in the
  * status colours; the chevron opens the technical log. Nothing shows while all is quiet.
@@ -527,7 +503,7 @@ function SystemStrip({ threadId }) {
       degraded
         ? html`<div class="system-strip-row" data-chorus-bar="open">
         <span class="system-strip-dot" data-tone="attention"></span>
-        <span class="system-strip-text" title=${notice.text}>On ${newest ? 'the last turn' : 'an earlier turn'}, ${notice.count} Warden${notice.count === 1 ? '' : 's'} went unheard.</span>
+        <span class="system-strip-text" title=${notice.text}>On ${newest ? 'the last turn' : 'an earlier turn'}, ${notice.line}.</span>
         <button class="system-strip-action" disabled=${busy} title="Ask these Wardens again on the same moment; what they say rides with your next message"
           onClick=${() => act('retry')}>Retry</button>
         <button class="system-strip-action" disabled=${busy} title="Close this notice; the turn keeps its record"
@@ -540,7 +516,7 @@ function SystemStrip({ threadId }) {
         ? html`<div class="system-strip-row" data-key=${view.head.key}>
         <span class="system-strip-dot" data-tone=${STRIP_DOT[view.state]}></span>
         <span class="system-strip-text">${view.head.summary}</span>
-        <${RestartAction} activity=${view.head} />
+
         ${view.elapsed ? html`<span class="system-strip-elapsed">${view.elapsed}</span>` : null}
         ${view.others.length ? html`<span class="system-strip-more">+${view.others.length} more</span>` : null}
         ${

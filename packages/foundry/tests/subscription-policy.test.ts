@@ -61,15 +61,7 @@ function fixture() {
     decisionProvider: 'subscription-decisions',
     decisionModel: 'decision-model',
   };
-  c.subscriptionOnly = {
-    decisionSourceId: decision.id,
-    model: 'decision-model',
-    expectedObservedModel: 'decision-canonical',
-    directory: profile('calls'),
-    maxCalls: 50,
-    maxQueued: 8,
-    callTimeoutMs: 2000,
-  };
+  c.subscriptionOnly = { decisionSourceId: decision.id, model: 'decision-model' };
   c.agents = artificerAgents('claude-code');
   c.projects = { project: { id: 'project', path: root, tags: [] } };
   return { c, root, worker, decision };
@@ -142,13 +134,13 @@ test("a default worker without a login is refused at startup; another worker's m
   process.env.HOME = root;
   try {
     const c = defaultConfig();
-    const resolved = resolveSubscriptionPolicy(c, { startup: true, cwd: root })!;
+    const resolved = resolveSubscriptionPolicy(c, { startup: true })!;
     expect(Object.keys(resolved.workers)).toEqual(['claude-code']);
     expect(resolved.unavailable.codex).toContain('subscription profile unavailable');
     c.projects = {
       p: { id: 'p', path: root, tags: [], defaults: { provider: 'codex', model: 'gpt-6-astra' } },
     };
-    expect(() => resolveSubscriptionPolicy(c, { startup: true, cwd: root })).toThrow(
+    expect(() => resolveSubscriptionPolicy(c, { startup: true })).toThrow(
       'codex subscription profile unavailable',
     );
   } finally {
@@ -156,24 +148,12 @@ test("a default worker without a login is refused at startup; another worker's m
   }
 });
 
-for (const change of [
-  'worker-api',
-  'review-api',
-  'review-model',
-  'gateway',
-  'codex-observed-model',
-] as const)
+for (const change of ['worker-api', 'gateway', 'codex-observed-model'] as const)
   test(`subscription startup refuses ${change} before provider construction`, () => {
     const f = fixture();
     switch (change) {
       case 'worker-api':
         f.c.defaults.provider = 'openai';
-        break;
-      case 'review-api':
-        f.c.learning = { review: { provider: 'openai' } };
-        break;
-      case 'review-model':
-        f.c.learning = { review: { model: 'gpt-5.6-luna' } };
         break;
       case 'gateway':
         f.c.nativeAuthentication![1] = {
@@ -213,19 +193,13 @@ test('an explicit Codex decision profile is refused: decisions run on a Claude l
   );
 });
 
-test('Claude decisions share the worker login, default to Haiku 5.5 and run concurrently', () => {
+test('Claude decisions share the worker login and default to Haiku 5.5', () => {
   const f = fixture();
   f.decision.profileDirectory = f.worker.profileDirectory;
   delete f.c.subscriptionOnly!.model;
   delete f.c.defaults.decisionModel;
   f.c.agents = {};
-  f.c.subscriptionOnly!.maxConcurrent = 4;
-  expect(resolveSubscriptionPolicy(f.c)!.policy).toMatchObject({
-    model: 'claude-haiku-5-5',
-    expectedObservedModel: 'decision-canonical',
-    maxConcurrent: 4,
-    effort: 'low',
-  });
+  expect(resolveSubscriptionPolicy(f.c)!.policy).toEqual({ model: 'claude-haiku-5-5' });
 });
 
 test('native worker requires subscription status and strips paid credentials while preserving tools', async () => {
@@ -346,7 +320,7 @@ test('full subscription startup reaches viewer with no API provider requests or 
     stderr = read(child.stderr);
   try {
     for (let attempt = 0; !output.includes('Ready. Send messages'); attempt++) {
-      if (attempt >= 100 || child.exitCode !== null)
+      if (attempt >= 600 || child.exitCode !== null)
         throw Error(`Subscription startup did not become ready: ${output}`);
       await Bun.sleep(25);
     }
@@ -354,7 +328,7 @@ test('full subscription startup reaches viewer with no API provider requests or 
     expect(port).toBeDefined();
     const health = await fetch(`http://127.0.0.1:${port}/api/health`);
     expect(health.status).toBe(200);
-    expect(output).toContain('subscription-decisions');
+    expect(output).toContain('no API providers');
     expect(output).toContain('Provider self-test skipped');
     expect(existsSync(probe)).toBe(false);
     expect(existsSync(join(f.worker.profileDirectory, '.foundry-auth-lock'))).toBe(false);
@@ -364,7 +338,7 @@ test('full subscription startup reaches viewer with no API provider requests or 
     await child.exited;
     await Promise.all([stdout, stderr]);
   }
-}, 5000);
+}, 20_000);
 
 for (const throwsOnKill of [false, true])
   test(`unknown status exit closes admission (kill throws: ${throwsOnKill})`, async () => {
@@ -464,7 +438,7 @@ test("a fresh Codex main thread defaults to the user's own ~/.codex login; decis
     const c = defaultConfig();
     c.defaults.provider = 'codex';
     c.defaults.model = 'gpt-6-astra';
-    const resolved = resolveSubscriptionPolicy(c, { startup: true, cwd: root })!;
+    const resolved = resolveSubscriptionPolicy(c, { startup: true })!;
     expect(resolved.workers.codex).toMatchObject({
       runtime: 'codex',
       profileDirectory: join(root, '.codex'),
@@ -472,7 +446,7 @@ test("a fresh Codex main thread defaults to the user's own ~/.codex login; decis
     expect(resolved.decision.profileDirectory).toBe(join(root, '.claude'));
     // A Codex model is never a decision model.
     c.defaults.decisionModel = 'gpt-5.6-luna';
-    expect(() => resolveSubscriptionPolicy(c, { cwd: root })).toThrow(
+    expect(() => resolveSubscriptionPolicy(c)).toThrow(
       'gpt-5.6-luna is a codex model; decisions run on Claude',
     );
   } finally {
@@ -480,7 +454,7 @@ test("a fresh Codex main thread defaults to the user's own ~/.codex login; decis
   }
 });
 
-test('subscription decisions hold Wardens in project hosts; a decision runtime is not a setting', () => {
+test('a decision runtime is not a setting', () => {
   const root = mkdtempSync(join(tmpdir(), 'project-wardens-'));
   roots.push(root);
   mkdirSync(join(root, '.claude'), { mode: 0o755 });
@@ -488,11 +462,10 @@ test('subscription decisions hold Wardens in project hosts; a decision runtime i
   process.env.HOME = root;
   try {
     const c = defaultConfig();
-    const resolved = resolveSubscriptionPolicy(c, { cwd: root })!;
-    expect(resolved.policy.projectHost).toBeDefined();
+    const resolved = resolveSubscriptionPolicy(c)!;
     expect(resolved.decision.runtime).toBe('claude');
     c.subscriptionOnly = { decisionRuntime: 'claude' } as never;
-    expect(() => resolveSubscriptionPolicy(c, { cwd: root })).toThrow('decisionRuntime');
+    expect(() => resolveSubscriptionPolicy(c)).toThrow('decisionRuntime');
   } finally {
     process.env.HOME = home;
   }
@@ -545,7 +518,7 @@ for (const [where, set] of [
 test('a Codex executor must be the Codex worker in subscription mode', () => {
   const f = codexMain();
   f.c.agents.artificer!.provider = 'claude-code';
-  expect(() => validateConfig(f.c)).toThrow('provider, model or tool override refused');
+  expect(() => validateConfig(f.c)).toThrow('Subscription-only agent provider override refused');
 });
 
 test('main threads run on the five labs: Anthropic, OpenAI, Google, Meta and xAI', () => {

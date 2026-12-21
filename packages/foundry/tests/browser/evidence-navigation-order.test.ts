@@ -51,8 +51,6 @@ test('late or superseded historical detail never publishes, re-opens or toasts; 
     expect((await scenario.send('a', 'a-one', 'Perform the migration')).status).toBe(200);
     expect((await scenario.send('a', 'a-two')).status).toBe(200);
     expect((await scenario.send('b', 'b-one', 'Perform the migration')).status).toBe(200);
-    await scenario.settled('a');
-    await scenario.settled('b');
     server = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
@@ -153,7 +151,11 @@ test('late or superseded historical detail never publishes, re-opens or toasts; 
     await bounded(h.requested.promise, 'held a-one for dismissal', 5000);
     await store(`s => s.dismissTraceSelection()`);
     await store(`s => s.inspectLayer("architecture")`); // operator moved on to a layer (a layer chip in the chat)
-    await page.locator('.detail-drawer .warden-understanding').waitFor();
+    await page
+      .locator('.detail-drawer .detail-section-title')
+      .filter({ hasText: /^Cached content/ })
+      .first()
+      .waitFor();
     h.gate.resolve();
     await store(`async s => { await window.__p; }`);
     await settle();

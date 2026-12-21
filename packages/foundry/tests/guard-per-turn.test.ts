@@ -4,20 +4,18 @@ import {
   ContextStack,
   EventStream,
   Harness,
-  type LLMMessage,
-  type LLMProvider,
   type NativeEvidence,
   type ThreadMeta,
 } from '@inixiative/foundry-core';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
-import { oneCall, renderTurnActivity } from '../src/agents/warden';
 import { reduceMiddleware } from '../src/archives/reduced-middleware';
-import { KnowledgePersistence } from '../src/persistence/knowledge-persistence';
 import { LocalSessionStore } from '../src/persistence/local-session-store';
+import { PhasePersistence } from '../src/persistence/phase-persistence';
 import { serializeTrace } from '../src/persistence/trace-record';
 import { SubagentRecorder, type SubagentSpawn, type SubagentTurnEnd } from '../src/turns/subagents';
 import { type FoundryConfig, starterConfig, validateConfig } from '../src/viewer/config';
+import { fakeChorus, type WardenAnswer } from './helpers/fake-chorus';
 
 // One guard per turn (Aron, 2026-10-15): the Wardens are asked once over the turn's tool activity in
 // call order, when the turn's tool activity ends, not once per tool call; `guard: "per-call"` restores
@@ -29,10 +27,6 @@ const closes: Array<() => void> = [];
 afterEach(() => {
   for (const close of closes.splice(0).reverse()) close();
 });
-const GUARD = '## Response protocol (guard phase';
-const BRIEF = 'trigger: subagent-spawn)';
-const MILESTONE = '## Milestone the agent is about to reach';
-const HAND_BACK = '## Message the agent handed back';
 async function until(predicate: () => boolean, label: string, ms = 2000) {
   const end = performance.now() + ms;
   while (!predicate()) {
@@ -46,6 +40,11 @@ interface Call {
   input: Record<string, unknown>;
   output?: string;
 }
+
+/** One chorus call as a test reads it: its moment (advice) or its observations (guard), as text. */
+type Asked = Array<Array<{ content: string; input: Record<string, unknown> }>>;
+const said = (text: string | undefined) =>
+  text && text !== 'NO_COMMENT' ? text.split('\n').filter(Boolean) : undefined;
 
 function fixture(
   opts: {
@@ -75,46 +74,47 @@ function fixture(
   layer.set('Snapshots are column-only: use pickColumns.');
   const stack = new ContextStack([layer]);
   const events = new EventStream();
-  const aux: LLMMessage[][] = [];
-  const guardCalls: LLMMessage[][] = [];
-  const briefCalls: LLMMessage[][] = [];
-  const milestoneCalls: LLMMessage[][] = [];
-  const handBackCalls: LLMMessage[][] = [];
-  const auxiliary: LLMProvider = {
-    id: 'controlled-aux',
-    async complete(messages) {
-      aux.push(structuredClone(messages));
-      const text = messages.map((m) => m.content).join('\n');
-      if (text.includes(GUARD)) {
-        guardCalls.push(structuredClone(messages));
-        return { model: 'controlled', content: 'NO_COMMENT' };
-      }
-      if (text.includes(MILESTONE)) {
-        milestoneCalls.push(structuredClone(messages));
-        if (opts.milestoneDelayMs) await Bun.sleep(opts.milestoneDelayMs);
-        return { model: 'controlled', content: opts.milestone ?? 'NO_COMMENT' };
-      }
-      if (text.includes(HAND_BACK)) {
-        handBackCalls.push(structuredClone(messages));
-        return { model: 'controlled', content: opts.handBack ?? 'NO_COMMENT' };
-      }
-      if (text.includes(BRIEF)) {
-        briefCalls.push(structuredClone(messages));
-        if (opts.briefDelayMs) await Bun.sleep(opts.briefDelayMs);
-        return {
-          model: 'controlled',
+  const chorus = fakeChorus(['architecture']);
+  const asked = (operation: string): Asked =>
+    chorus.sent
+      .filter((call) => call.operation === operation)
+      .map((call) => [
+        {
+          input: call.input,
           content:
-            opts.brief ??
-            '{"layers":[],"snippets":["Snapshots are column-only: use pickColumns (fb_7)."],"confidence":0.9}',
-        };
-      }
-      if (text.includes('## Message to route'))
-        return {
-          model: 'controlled',
-          content: '{"domains":["architecture"],"layers":["architecture"],"confidence":1}',
-        };
-      return { model: 'controlled', content: 'NO_COMMENT' };
-    },
+            operation === 'chorus.guard'
+              ? JSON.stringify(call.input.observations)
+              : String(call.input.moment),
+        },
+      ]);
+  const delayed = (operation: string, ms: number | undefined) => {
+    if (!ms) return;
+    const call = chorus.remote.call.bind(chorus.remote);
+    chorus.remote.call = (async (op, input) => {
+      if (op === operation) await Bun.sleep(ms);
+      return call(op, input);
+    }) as typeof chorus.remote.call;
+  };
+  delayed('chorus.brief', opts.briefDelayMs);
+  delayed('chorus.milestone', opts.milestoneDelayMs);
+  const brief =
+    opts.brief === undefined
+      ? ['Snapshots are column-only: use pickColumns (fb_7).']
+      : said(opts.brief);
+  // Each trigger point's operation, answered for the one Warden as the options say.
+  const architecture = (answer: string[] | undefined): Record<string, WardenAnswer> =>
+    answer ? { architecture: answer } : {};
+  chorus.speakOn = {
+    'chorus.brief': architecture(brief),
+    'chorus.milestone': architecture(said(opts.milestone)),
+    'chorus.handBack': architecture(said(opts.handBack)),
+  };
+  config.projects = {
+    P: {
+      id: 'P',
+      path: import.meta.dir,
+      chorus: { enabled: true },
+    } as FoundryConfig['projects'][string],
   };
   const manager = new ThreadRuntimeManager({
     config,
@@ -122,16 +122,7 @@ function fixture(
     log() {},
     warn() {},
     eventStream: events,
-    codeWardens: [
-      {
-        domain: 'architecture',
-        layerId: 'architecture',
-        guardTriggers: ['Write', 'Edit', 'Bash'],
-        guardPrompt: 'CUSTOM_GUARD: storage only.',
-      },
-    ],
-    learning: { enabled: false },
-    llm: auxiliary,
+    chorusRemote: () => chorus.remote,
   });
   const central: string[] = [];
   const factory = new ThreadFactory({
@@ -148,7 +139,7 @@ function fixture(
     }),
   });
   const store = new LocalSessionStore(':memory:');
-  new KnowledgePersistence(manager, store, events, []);
+  new PhasePersistence(manager, store, events, []);
   const thread = factory.create('per-turn', { projectId: 'P' });
   const runtime = manager.get(thread.id)!;
   closes.push(() => {
@@ -205,11 +196,19 @@ function fixture(
     thread,
     runtime,
     store,
-    aux,
-    guardCalls,
-    briefCalls,
-    milestoneCalls,
-    handBackCalls,
+    chorus,
+    get guardCalls() {
+      return asked('chorus.guard');
+    },
+    get briefCalls() {
+      return asked('chorus.brief');
+    },
+    get milestoneCalls() {
+      return asked('chorus.milestone');
+    },
+    get handBackCalls() {
+      return asked('chorus.handBack');
+    },
     central,
     turn,
     rows,
@@ -249,23 +248,38 @@ test('per-turn: the chorus is asked once, when the turn ends, over every guardab
     },
   });
   expect((outcome.record.observation as Record<string, unknown>).callId).toBeUndefined();
-  // The Warden saw the turn's actions in order, with the projector's summaries as input and output.
-  const seen = f.guardCalls[0]!.map((m) => m.content).join('\n');
-  expect(seen).toContain("## The agent's actions this turn (3 tool calls, in order)");
-  const order = [
-    '### Call 1: Write (call-2)',
-    '### Call 2: Edit (call-3)',
-    '### Call 3: Bash (call-4)',
-  ].map((marker) => seen.indexOf(marker));
-  expect(order.every((i) => i >= 0)).toBe(true);
-  expect(order).toEqual([...order].sort((a, b) => a - b));
-  expect(seen).toContain('Input: {"file_path":"schema.prisma","old_string":"a","new_string":"b"}');
-  expect(seen).toContain('Output: written');
-  // The thread state above the moment may mention the read; the moment itself holds no reads.
-  expect(seen.slice(seen.indexOf("## The agent's actions this turn"))).not.toContain('Read');
-  // The request row carries the same identity; the turn's own meta recorded the one guard entry.
+  // The chorus saw the turn's actions in order, with the projector's summaries as input and output;
+  // one call to the whole chorus (no domains), never a read.
+  const guard = f.guardCalls[0]![0]!.input;
+  expect(guard.domains).toBeUndefined();
+  expect(guard.observations).toEqual(
+    [
+      {
+        callIndex: 0,
+        tool: 'Write',
+        filePath: undefined,
+        summary: '{"file_path":"contacts.ts"}',
+        detail: 'written',
+      },
+      {
+        callIndex: 1,
+        tool: 'Edit',
+        filePath: undefined,
+        summary: '{"file_path":"schema.prisma","old_string":"a","new_string":"b"}',
+      },
+      {
+        callIndex: 2,
+        tool: 'Bash',
+        filePath: undefined,
+        summary: '{"command":"bun test"}',
+        detail: 'ok',
+      },
+    ].map(({ filePath: _f, ...o }) => o),
+  );
+  // One request row for the call, with the same identity; the turn's own meta recorded the one guard entry.
   const request = f.rows('turn-1').find((r) => r.phase === 'guard-request')!;
-  expect(request.record).toMatchObject({ domain: 'architecture', wraps: 'turn:turn-1' });
+  expect(request.record).toMatchObject({ wraps: 'turn:turn-1' });
+  expect(outcome.record.requestRecord).toBe(request.id);
   expect((request.record.observation as any).momentId).toBe(
     (outcome.record.observation as any).momentId,
   );
@@ -286,20 +300,19 @@ test('per-call: every tool call is its own moment, wrapping its call id', async 
     { tool: 'Write', input: { file_path: 'contacts.ts' } },
     { tool: 'Edit', input: { file_path: 'schema.prisma' } },
   ]);
+  // A read is no call worth guarding: no moment, no row.
   await until(
-    () => f.rows('turn-1').filter((r) => r.phase === 'guard-outcome').length === 3,
-    'three guard outcomes',
+    () => f.rows('turn-1').filter((r) => r.phase === 'guard-outcome').length === 2,
+    'two guard outcomes',
   );
   expect(f.guardCalls).toHaveLength(2);
   const outcomes = f.rows('turn-1').filter((r) => r.phase === 'guard-outcome');
-  expect(outcomes.map((r) => r.record.wraps)).toEqual(['call-1', 'call-2', 'call-3']);
+  expect(outcomes.map((r) => r.record.wraps)).toEqual(['call-2', 'call-3']);
   expect(outcomes.map((r) => (r.record.observation as any).momentId)).toEqual([
-    'sig-tool-1',
     'sig-tool-2',
     'sig-tool-3',
   ]);
-  expect(outcomes[0]!.record).toMatchObject({ mode: 'per-call', wardensChecked: [] });
-  expect(outcomes[1]!.record).toMatchObject({ wardensChecked: ['architecture'] });
+  expect(outcomes[0]!.record).toMatchObject({ mode: 'per-call', wardensChecked: ['architecture'] });
 });
 
 test("an observed subagent's turn is guarded once when it ends, on its node", async () => {
@@ -388,14 +401,11 @@ test('subagent-spawn: the chorus briefs the handoff from the task text; the brie
       f.rows('turn-1').some((r) => r.phase === 'advice' && r.record.trigger === 'subagent-spawn'),
     'brief journalled',
   );
-  // The Warden was asked once, with the handoff as its moment and the brief protocol.
+  // The chorus was asked once (`chorus.brief`), with the handoff as its moment.
   expect(f.briefCalls).toHaveLength(1);
   const asked = f.briefCalls[0]!.map((m) => m.content).join('\n');
-  expect(asked).toContain('## Handoff to a subagent');
   expect(asked).toContain('general-purpose "audit scalar snapshots"');
   expect(asked).toContain('Make the audit snapshots column-only and drop relations.');
-  expect(asked).toContain('## Response protocol (advice phase, trigger: subagent-spawn)');
-  expect(asked).toContain('the moment touches nothing in your domain, whatever it says to build');
   // Journalled on the parent, wrapping the handoff, with the Warden's decision and snippets.
   const brief = f
     .rows('turn-1')
@@ -553,28 +563,6 @@ test('the guard setting takes per-turn or per-call, nothing else', () => {
   expect(() => validateConfig(config)).not.toThrow();
   (config as { guard: unknown }).guard = 'sometimes';
   expect(() => validateConfig(config)).toThrow('guard must be one of "per-turn", "per-call"');
-});
-
-test('the moment is bounded: each call clipped, the middle of a long turn elided with a count', () => {
-  const activity = {
-    turnId: 't',
-    observations: Array.from({ length: 60 }, (_, i) => ({
-      tool: 'Write',
-      input: { file_path: `${i}.ts`, content: 'x'.repeat(5_000) },
-      output: 'y'.repeat(3_000),
-      callId: `c${i}`,
-    })),
-  };
-  const text = renderTurnActivity(activity);
-  expect(text.length).toBeLessThan(70_000);
-  expect(text).toContain('### Call 1: Write (c0)');
-  expect(text).toContain('### Call 60: Write (c59)');
-  expect(text).toMatch(/… \d+ call\(s\) elided …/);
-  expect(text).toMatch(/Input: \{"file_path":"0\.ts","content":"x+… \[\d+ more chars\]/); // the input past 4 000 chars
-  expect(text).toContain('… [2000 more chars]'); // the output past 1 000 chars
-  expect(renderTurnActivity(oneCall({ tool: 'Bash', input: { command: 'ls' }, ok: false }))).toBe(
-    '### Call 1: Bash — FAILED\nInput: {"command":"ls"}',
-  );
 });
 
 // Every turn that would get injection calls the Wardens, subagents included (Aron, 2026-11-02). A

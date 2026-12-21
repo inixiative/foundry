@@ -4,6 +4,7 @@
  * @partOf primitive:secrets
  */
 import {
+  chmodSync,
   closeSync,
   constants,
   fstatSync,
@@ -94,4 +95,11 @@ export function writePrivateFile(path: string, content: string): void {
 export function writePrivateJson(path: string, value: Record<string, unknown>): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   writePrivateFile(path, JSON.stringify(value));
+}
+
+/** A private (0700) directory, created when missing. */
+export function privateDirectory(path: string): string {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  chmodSync(path, 0o700);
+  return path;
 }

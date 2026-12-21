@@ -40,41 +40,6 @@
     "description": "Kingdom subscription pools this Foundry draws main-thread logins from: one per owner's Signet (URL, credential file, pool selection)."
   },
   {
-    "path": "__devMode",
-    "scope": "foundry",
-    "description": "Dev mode (R-2026-11-25-05): the `__` settings below take effect only while it is on. Anyone may turn it on. Machine only: never in a repository."
-  },
-  {
-    "path": "__chorus",
-    "scope": "foundry",
-    "description": "Dev mode's local Chorus host: while dev mode is on, every chorus-on project's Warden calls go to it directly, no Kingdom. `tokenKey` names the keychain entry holding its bearer token (default `CHORUS_DEV_TOKEN`); the token itself never goes in settings."
-  },
-  {
-    "path": "__chorus.url",
-    "scope": "foundry",
-    "description": "The host's base URL (http or https), e.g. `http://localhost:4900`."
-  },
-  {
-    "path": "__chorus.tokenKey",
-    "scope": "foundry",
-    "description": "The keychain entry (or environment variable) holding its bearer token, default `CHORUS_DEV_TOKEN`; Chorus's starts `CHORUS_`. Never the token."
-  },
-  {
-    "path": "__oracle",
-    "scope": "foundry",
-    "description": "Dev mode's local Oracle host: only its health is checked, from the Dev settings section."
-  },
-  {
-    "path": "__oracle.url",
-    "scope": "foundry",
-    "description": "The host's base URL (http or https), e.g. `http://localhost:4900`."
-  },
-  {
-    "path": "__oracle.tokenKey",
-    "scope": "foundry",
-    "description": "The keychain entry (or environment variable) holding its bearer token, default `CHORUS_DEV_TOKEN`; Chorus's starts `CHORUS_`. Never the token."
-  },
-  {
     "path": "kingdomAccess",
     "scope": "foundry",
     "description": "Project-scoped integration grants. Independent of inference resource selection. Restart to apply."
@@ -88,11 +53,6 @@
     "path": "nativeAuthenticationSelections",
     "scope": "foundry",
     "description": "Explicit thread-to-source UUID assignments, applied on Foundry startup."
-  },
-  {
-    "path": "learning",
-    "scope": "foundry",
-    "description": "Background domain review phase; does not override decision or executor profiles."
   },
   {
     "path": "feedback",
@@ -117,7 +77,7 @@
   {
     "path": "guard",
     "scope": "foundry",
-    "description": "How often the Wardens' guard fires: `per-turn` (default), once over a turn's whole tool activity when the turn's tool activity ends; or `per-call`, on each tool call (Aron, 2026-10-15)."
+    "description": "How often the chorus's guard is asked: `per-turn` (default), once over a turn's whole tool activity when the turn's tool activity ends; or `per-call`, on each tool call (Aron, 2026-10-15)."
   },
   {
     "path": "threadOnMerge",
@@ -282,7 +242,7 @@
   {
     "path": "agents.*.kind",
     "scope": "foundry",
-    "description": "What the agent does in a turn: `executor`, or `warden` for a generated Warden."
+    "description": "What the agent does in a turn: `executor`."
   },
   {
     "path": "agents.*.domain",
@@ -313,16 +273,6 @@
     "path": "agents.*.temperature",
     "scope": "foundry",
     "description": "Temperature, set per agent. Decisions want 0, creative agents want higher."
-  },
-  {
-    "path": "agents.*.domainKnowledge",
-    "scope": "foundry",
-    "description": "Warden: source ids its domain knowledge composes from, before the composition view's files (docs/usage-and-context.md, \"Composition view\"). A project extension appends its own."
-  },
-  {
-    "path": "agents.*.guardTriggers",
-    "scope": "foundry",
-    "description": "Tool names that trigger this configured Warden's post-action guard. [] disables guards."
   },
   {
     "path": "agents.*.tools",
@@ -690,11 +640,6 @@
     "description": "Memory-backed sources only. Bounded automatic selection is on by default: pinned kinds always, records relevant to the current message, a few recent captures, and an explicit account of what was left out. Override fields of the policy here, or set `false` to inject the full formatted log."
   },
   {
-    "path": "__devMode",
-    "scope": "project",
-    "description": "Dev mode for this project alone, over this machine's `__devMode` (R-2026-11-25-05): `true` sends this project's Warden calls to this machine's `__chorus` host while the rest stay local, `false` keeps them local while dev mode is on elsewhere. Machine only: never in a repository."
-  },
-  {
     "path": "enabled",
     "scope": "project",
     "description": "Whether this project is enabled. Default: true."
@@ -707,7 +652,7 @@
   {
     "path": "chorus",
     "scope": "project",
-    "description": "This project's Wardens: each knows one topic of the project and reminds its threads what already exists and where it's written down. Merged over the `chorus` of the repository's Chorus working copy (`~/.chorus/projects/<owner>/<repo>/project.json`, kept by the Chorus host from the region store), these settings winning. Wardens run only when `enabled` is true; absent, the project has no Wardens and topics present are reported as off. In a resolved project view this is normalized (`enabled` effective, `layers` absolute); see docs/usage-and-context.md, \"Chorus\"."
+    "description": "This project's Wardens: each knows one topic of the project and reminds its threads what already exists and where it's written down. They run on the project's hosted Chorus, reached through Kingdom, and only while `enabled` is true; see docs/usage-and-context.md, \"Chorus\". This machine's settings only: a checkout never configures a Warden."
   },
   {
     "path": "chorus.delivery",
@@ -732,22 +677,12 @@
   {
     "path": "chorus.enabled",
     "scope": "project",
-    "description": "Run this project's Wardens. Off by default."
-  },
-  {
-    "path": "chorus.regions",
-    "scope": "project",
-    "description": "The one topics folder the Wardens read (absolute or relative to the Chorus working copy; default `regions`)."
-  },
-  {
-    "path": "chorus.layers",
-    "scope": "project",
-    "description": "Several topics folders in order, a later layer's topic replacing an earlier one (e.g. template base, then this project)."
+    "description": "Ask this project's hosted Chorus. Off by default."
   },
   {
     "path": "chorus.consumed",
     "scope": "project",
-    "description": "The `consumed` trigger: Wardens are asked when a thread takes in a work item. Off by default."
+    "description": "The `consumed` trigger: the chorus is asked when a thread takes in a work item. Off by default."
   },
   {
     "path": "chorus.consumed.enabled",
@@ -775,29 +710,9 @@
     "description": "The reception charter (`CHORUS_RECEPTION`): how the main thread reads a Warden's reminder, held once as a standing layer. On with the Wardens (themselves opt-in); `false` leaves it out, e.g. for a baseline."
   },
   {
-    "path": "chorus.wardens",
-    "scope": "project",
-    "description": "How the Wardens classify (classify/): their stages, at most three. Omitted, the two-layer chain: Haiku 5.5 low answers with its why inline and escalates each yes, without the why, to Sonnet 5.5 low on the same knowledge.md (Oracle finding 2026-11-01-l2-nowhy); with API-token decisions, one stage. The machine's list replaces the repository's whole."
-  },
-  {
-    "path": "chorus.wardens.stages",
-    "scope": "project",
-    "description": "Its stages, each `{ model?, effort?, doc?, outcomes?, reason?, task?, pointer?, escalate?, carryWhy?, deadline? }`."
-  },
-  {
-    "path": "chorus.wardens.debugReason",
-    "scope": "project",
-    "description": "After a region Warden's decision is journalled, ask its last answering stage \"why did you answer that?\" with the stage's own exchange resent inline (classify `FOLLOWUP_QUESTION`), unless that stage's own follow-up gave it: its own call at the lowest priority, never on a held spare, journalled and archived beside the one it explains, never delaying it. On unless `false` (Aron, 2026-11-18: it stays on for now)."
-  },
-  {
     "path": "chorus.heralds",
     "scope": "project",
-    "description": "How Herald topics would classify: the socket only. Heralds are not built; their topics do not run."
-  },
-  {
-    "path": "chorus.heralds.stages",
-    "scope": "project",
-    "description": "Its stages, each `{ model?, effort?, doc?, outcomes?, reason?, task?, pointer?, escalate?, carryWhy?, deadline? }`."
+    "description": "Heralds: the socket only. Heralds are not built (AGENT-001); nothing reads this."
   },
   {
     "path": "conversations",

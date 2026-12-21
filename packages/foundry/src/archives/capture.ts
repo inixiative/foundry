@@ -48,26 +48,6 @@ const stamp = (served: ServedModel | undefined) =>
       }
     : {};
 
-/** The one model and effort a decision phase record says answered; none when absent or mixed. */
-function phaseServed(record: unknown): ServedModel | undefined {
-  const found = new Map<string, ServedModel>();
-  const walk = (value: unknown) => {
-    if (!value || typeof value !== 'object') return;
-    if (Array.isArray(value)) return value.forEach(walk);
-    for (const [key, nested] of Object.entries(value)) {
-      const served = nested as Partial<ServedModel> | undefined;
-      if (key === 'served' && typeof served?.model === 'string')
-        found.set(JSON.stringify([served.model, served.effort]), {
-          model: served.model,
-          ...(typeof served.effort === 'string' ? { effort: served.effort } : {}),
-        });
-      else walk(nested);
-    }
-  };
-  walk(record);
-  return found.size === 1 ? [...found.values()][0] : undefined;
-}
-
 /** The runtime that keeps a thread personal: its worker's, or Muse's once it ever ran on Muse. */
 function personalRuntime(journal: LocalSessionStore, threadId: string, worker: string | undefined) {
   const workers = new Set([
@@ -258,7 +238,6 @@ export function captureThread(
       text: JSON.stringify({ phase: phase.phase, record: phase.record }),
       timestamp: phase.storedAt,
       sourceRef: `phase:${phase.id}`,
-      ...stamp(phaseServed(phase.record)),
     });
   }
   for (const turn of records.turns)

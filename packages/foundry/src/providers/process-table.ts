@@ -29,7 +29,6 @@ export function elapsedSeconds(etime: string): number {
 }
 
 const ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+(\S+)\s+(.*)$/;
-const MEMORY_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/;
 
 /** Parses `ps -A -o pid=,ppid=,rss=,%cpu=,etime=,command=` output (in the C locale). */
 export function parseProcessTable(out: string): ProcessRow[] {
@@ -66,31 +65,6 @@ export async function fetchProcessTable(): Promise<ProcessRow[] | undefined> {
   }
 }
 
-/** Pid, parent and memory only: the narrow read the Warden hosts' health check runs every tick. */
-function readMemoryTable(): ProcessRow[] | undefined {
-  try {
-    const run = Bun.spawnSync([PS, '-A', '-o', 'pid=,ppid=,rss='], { env: PS_ENV });
-    if (!run.success) return undefined;
-    const rows: ProcessRow[] = [];
-    for (const line of run.stdout.toString().split('\n')) {
-      const match = MEMORY_ROW.exec(line);
-      if (!match) continue;
-      const [, pid = '', ppid = '', rss = ''] = match;
-      rows.push({
-        pid: Number(pid),
-        ppid: Number(ppid),
-        rssKb: Number(rss),
-        cpu: 0,
-        ageSeconds: 0,
-        command: '',
-      });
-    }
-    return rows;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Each process's children, by parent pid. */
 export function childrenByParent(table: readonly ProcessRow[]): Map<number, ProcessRow[]> {
   const children = new Map<number, ProcessRow[]>();
@@ -117,13 +91,4 @@ export function processTree(table: readonly ProcessRow[], pid: number): ProcessR
   };
   walk(root);
   return out;
-}
-
-/** Resident memory (MB) of `pid` and every process below it. */
-export function processTreeRssMb(pid: number): number | undefined {
-  const table = readMemoryTable();
-  if (!table) return undefined;
-  const tree = processTree(table, pid);
-  if (!tree.length) return undefined;
-  return Math.round(tree.reduce((kb, row) => kb + row.rssKb, 0) / 1024);
 }

@@ -249,7 +249,7 @@ function SelectionCard({ current, providersById }) {
       <span class="settings-label">Decision model</span>
       <span class="model-selection-value" data-choice="decision">${name(current.decision)}</span>
     </div>
-    <p class="settings-desc decision-hint">The Wardens of a project that has them on, and feedback, run on it.</p>
+    <p class="settings-desc decision-hint">What Foundry's own small decisions run on. A project's Wardens run on its hosted Chorus instead.</p>
     ${current.issue ? html`<p class="settings-desc" role="alert">${current.issue}</p>` : null}
     <div class="model-selection-row">
       <span class="settings-label">API keys</span>

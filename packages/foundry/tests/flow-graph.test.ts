@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
 import {
   applyFlowFrame,
-  domainLayer,
   edgePath,
   emptyFlow,
   layoutColumns,
-  learningLoop,
   threadGraph,
   turnFlowGraph,
 } from '../src/viewer/ui/flow-graph.js';
@@ -125,7 +123,6 @@ const turn = {
           {
             domain: 'architecture',
             outcome: { status: 'answered', result: 'spoke' },
-            threadKnowledgeRevision: 2,
           },
           {
             domain: 'security',
@@ -144,7 +141,9 @@ const turn = {
         observation: { momentId: 's1', tool: 'Bash', callId: 'c1' },
         status: 'reported',
         findings: 2,
-        outcomes: [{ domain: 'security', status: 'completed', findings: 2 }],
+        outcomes: [
+          { domain: 'security', outcome: { status: 'answered', result: 'findings' }, findings: 2 },
+        ],
       },
     },
   ],
@@ -153,25 +152,10 @@ const turn = {
   ],
   delivery: {
     layers: [
-      {
-        id: 'architecture',
-        domain: 'architecture',
-        assessedHash: 'aaa',
-        deliveredHash: 'bbb',
-        drift: true,
-      },
-      {
-        id: 'thread-knowledge:architecture',
-        domain: 'architecture',
-        assessedHash: 'k',
-        deliveredHash: 'k',
-        assessedRevision: 2,
-        deliveredRevision: 3,
-        relation: 'advanced',
-        drift: false,
-      },
+      { id: 'architecture', deliveredHash: 'bbb', drift: false },
+      { id: 'thread-state', deliveredHash: 'k', deliveredRevision: 3, drift: false },
     ],
-    committed: ['architecture', 'thread-knowledge:architecture'],
+    committed: ['architecture', 'thread-state'],
   },
   outcome: { executionOutcome: 'completed' },
   tasks: [
@@ -186,66 +170,8 @@ const turn = {
   ],
   native: { events: 3, tools: 0 },
 };
-const learning = [
-  {
-    storedAt: 1,
-    signal: {
-      id: 'l1',
-      content: { domain: 'architecture', decision: 'requested', evidence: { messageId: 't1' } },
-    },
-  },
-  {
-    storedAt: 2,
-    signal: {
-      id: 'l2',
-      content: {
-        domain: 'architecture',
-        decision: 'native-evidence',
-        evidence: { messageId: 't1' },
-      },
-    },
-  },
-  {
-    storedAt: 3,
-    signal: {
-      id: 'l3',
-      content: {
-        domain: 'architecture',
-        decision: 'learned',
-        revision: 3,
-        job: { id: 'j', base: { revision: 2 } },
-        evidence: { messageId: 't1' },
-      },
-    },
-  },
-  {
-    storedAt: 4,
-    signal: {
-      id: 'l4',
-      content: {
-        domain: 'security',
-        decision: 'error',
-        reason: 'provider down',
-        evidence: { messageId: 't1' },
-      },
-    },
-  },
-  {
-    storedAt: 5,
-    signal: {
-      id: 'l5',
-      content: {
-        domain: 'architecture',
-        decision: 'learned',
-        revision: 9,
-        evidence: { messageId: 'other-turn' },
-      },
-    },
-  },
-];
-
-test('turn flow: input → domains → sealed phases → delivered layers → executor → guards, tasks → delivery → writeback', () => {
-  const g = turnFlowGraph(turn, { learning });
+test('turn flow: input → domains → sealed phases → delivered layers → executor → guards, tasks, delivery', () => {
+  const g = turnFlowGraph(turn);
   const byId = new Map(g.nodes.map((n: any) => [n.id, n]));
   expect(g.nodes.map((n: any) => n.id)).toEqual([
     'input',
@@ -253,13 +179,11 @@ test('turn flow: input → domains → sealed phases → delivered layers → ex
     'domain:security',
     'plan',
     'layer:architecture',
-    'layer:thread-knowledge:architecture',
+    'layer:thread-state',
     'executor',
     'delivery',
     'tasks:TodoWrite',
     'guard:0',
-    'learn:architecture',
-    'learn:security',
   ]);
   // Columns strictly advance along the loop.
   const col = (id: string) => byId.get(id).col;
@@ -270,47 +194,35 @@ test('turn flow: input → domains → sealed phases → delivered layers → ex
   expect(
     col('plan') < col('layer:architecture') &&
       col('layer:architecture') < col('executor') &&
-      col('executor') < col('delivery') &&
-      col('delivery') < col('learn:architecture'),
+      col('executor') < col('delivery'),
   ).toBe(true);
-  // The ledger heads the column after the executor, with the guards and tasks below it: the executor→ledger
-  // edge (and its drift label) never runs through another step.
+  // The ledger heads the column after the executor, with the guards and tasks below it: the
+  // executor→ledger edge never runs through another step.
   expect(col('guard:0')).toBe(col('delivery'));
   expect(col('tasks:TodoWrite')).toBe(col('delivery'));
   expect(byId.get('delivery').y).toBeLessThan(byId.get('guard:0').y);
   // Recorded decisions drive status; nothing absent is filled in.
   expect(byId.get('domain:architecture')).toMatchObject({
     status: 'ok',
-    sub: 'answered:spoke · rev 2',
+    sub: 'answered:spoke',
   });
   expect(byId.get('domain:security').status).toBe('warn');
   expect(byId.get('plan')).toMatchObject({ status: 'skip', sub: 'journalled phases only' });
   expect(byId.get('layer:architecture')).toMatchObject({
-    status: 'warn',
-    sub: 'drift',
+    status: 'ok',
+    sub: 'delivered',
     target: { type: 'layer', layerId: 'architecture' },
   });
-  expect(byId.get('layer:thread-knowledge:architecture').sub).toBe('delivered · rev 2→3');
+  expect(byId.get('layer:thread-state').sub).toBe('delivered · rev 3');
   expect(byId.get('guard:0')).toMatchObject({ status: 'warn', sub: 'reported · 2 findings' });
   expect(byId.get('tasks:TodoWrite')).toMatchObject({ sub: '1/2 completed', status: 'pending' });
-  expect(byId.get('delivery').sub).toBe('2 layers committed · 1 drift');
-  // Writeback: the latest outcome per domain from this turn's evidence, bookkeeping and other turns excluded.
-  expect(byId.get('learn:architecture')).toMatchObject({
-    sub: 'learned · rev 2→3',
-    status: 'ok',
-    target: { type: 'layer', layerId: 'architecture' },
-  });
-  expect(byId.get('learn:security')).toMatchObject({
-    status: 'error',
-    target: { type: 'layer', layerId: 'thread-knowledge:security' },
-  });
+  expect(byId.get('delivery').sub).toBe('2 layers committed');
   // Decisions ride the edges; every node but input has an incoming edge.
   const edge = (from: string, to: string) =>
     g.edges.find((e: any) => e.from === from && e.to === to);
   expect(edge('domain:security', 'plan').label).toBe('failed:timeout');
   expect(edge('executor', 'guard:0')).toMatchObject({ label: 'Bash', status: 'warn' });
-  expect(edge('executor', 'delivery').label).toBe('1 drift');
-  expect(edge('delivery', 'learn:architecture').label).toBe('learned');
+  expect(edge('executor', 'delivery').label).toBe('delivered');
   const targets = new Set(g.edges.map((e: any) => e.to));
   expect(g.nodes.filter((n: any) => n.id !== 'input' && !targets.has(n.id))).toEqual([]);
   expect(g.nodes.every((n: any) => n.target)).toBe(true);
@@ -329,18 +241,18 @@ test('turn flow: a sealed plan supplies timings; a running turn with no delivery
     plan: {
       elapsed: 42,
       layers: ['architecture'],
-      outstanding: [{ kind: 'advise', participant: 'security' }],
+      unanswered: [{ operation: 'chorus.advise', kind: 'timeout', reason: 'no answer' }],
       contributions: [
         {
           domain: 'architecture',
           outcome: { status: 'answered', result: 'no-comment' },
-          provenance: { threadKnowledgeRevision: 0, elapsedMs: 17 },
+          provenance: { elapsedMs: 17 },
           snippets: [],
         },
       ],
     },
   };
-  const g = turnFlowGraph(running, { learning: [] });
+  const g = turnFlowGraph(running);
   const byId = new Map(g.nodes.map((n: any) => [n.id, n]));
   expect(g.nodes.map((n: any) => n.id)).toEqual([
     'input',
@@ -351,118 +263,13 @@ test('turn flow: a sealed plan supplies timings; a running turn with no delivery
   expect(byId.get('plan')).toMatchObject({ status: 'warn', sub: '1 layer · 42 ms' });
   expect(byId.get('domain:architecture')).toMatchObject({
     status: 'skip',
-    sub: 'answered:no-comment · rev 0 · 17 ms',
+    sub: 'answered:no-comment · 17 ms',
   });
   expect(byId.get('executor').status).toBe('pending');
   expect(turnFlowGraph(null)).toEqual({ nodes: [], edges: [], width: 0, height: 0 });
 });
 
-const loopTurn = (turnId: string, startedAt: number, revisions: Record<string, number>) => ({
-  threadId: 'a',
-  turnId,
-  status: 'completed',
-  startedAt,
-  input: { preview: turnId },
-  phases: [
-    {
-      id: `adv-${turnId}`,
-      turnId,
-      phase: 'advice',
-      record: {
-        participants: Object.entries(revisions).map(([domain, r]) => ({
-          domain,
-          outcome: { status: 'answered', result: 'spoke' },
-          threadKnowledgeRevision: r,
-        })),
-      },
-    },
-  ],
-  delivery: {
-    layers: [{ id: 'arch-cache', domain: 'architecture', deliveredHash: 'h', drift: false }],
-    committed: [],
-  },
-});
-const entry = (
-  id: string,
-  turnId: string,
-  domain: string,
-  decision: string,
-  revision?: number,
-) => ({
-  storedAt: 1,
-  signal: {
-    id,
-    content: {
-      domain,
-      decision,
-      evidence: { messageId: turnId },
-      ...(revision === undefined ? {} : { revision }),
-    },
-  },
-});
-
-test('learning loop: a learned revision links to the first later turn that assessed it, and to the committed revision now', () => {
-  const flow = {
-    ...emptyFlow('a'),
-    journal: 'available',
-    turns: [
-      loopTurn('t1', 1, { architecture: 0, testing: 0 }),
-      loopTurn('t2', 2, { architecture: 0, testing: 1 }),
-      loopTurn('t3', 3, { architecture: 1, testing: 1 }),
-    ],
-    learning: [
-      entry('old', 't0', 'architecture', 'learned', 0),
-      entry('l1', 't1', 'architecture', 'learned', 1),
-      entry('l2', 't1', 'testing', 'learned', 1),
-      entry('l3', 't2', 'architecture', 'no-comment'),
-      entry('b', 't2', 'testing', 'capacity-settled'),
-    ],
-    knowledge: { domains: { architecture: { revision: 1 }, testing: { revision: 1 } } },
-    review: { architecture: { status: 'idle' }, testing: { status: 'pending', queued: 1 } },
-  };
-  const g = learningLoop(flow);
-  expect(g.lanes).toEqual(['architecture', 'testing']);
-  const feedback = g.edges
-    .filter((e: any) => e.kind === 'feedback')
-    .map((e: any) => `${e.from}->${e.to}`);
-  // Architecture's revision 1 (learned at t1) is first assessed at t3; testing's at t2.
-  expect(feedback).toEqual(
-    expect.arrayContaining([
-      'write:t1:architecture->assess:t3:architecture',
-      'write:t1:testing->assess:t2:testing',
-      'write:t1:architecture->now:architecture',
-      'write:t1:testing->now:testing',
-    ]),
-  );
-  expect(
-    g.edges
-      .filter((e: any) => e.kind === 'writeback')
-      .map((e: any) => e.from)
-      .sort(),
-  ).toEqual(['assess:t1:architecture', 'assess:t1:testing', 'assess:t2:architecture']);
-  const byId = new Map(g.nodes.map((n: any) => [n.id, n]));
-  expect(byId.has('write:t2:testing')).toBe(false); // bookkeeping is not an outcome
-  expect(byId.get('now:testing')).toMatchObject({ status: 'pending', sub: 'rev 1 · pending' });
-  expect(byId.get('now:architecture').target).toEqual({ type: 'layer', layerId: 'arch-cache' });
-  expect(byId.get('assess:t2:architecture').target).toEqual({
-    type: 'turn',
-    threadId: 'a',
-    turnId: 't2',
-  });
-  expect(g.earlier).toBe(1);
-  // Lanes are rows, turns are columns, and time runs left to right.
-  expect(byId.get('assess:t1:testing').y).toBeGreaterThan(byId.get('assess:t1:architecture').y);
-  expect(byId.get('assess:t2:architecture').x).toBeGreaterThan(byId.get('write:t1:architecture').x);
-  expect(overlaps(g.nodes)).toBe(false);
-});
-
-test('learning loop: no domains and no knowledge gives no lanes', () => {
-  expect(
-    learningLoop({ ...emptyFlow('a'), turns: [{ threadId: 'a', turnId: 't', phases: [] }] }).lanes,
-  ).toEqual([]);
-});
-
-test('flow frames: snapshot replaces, a turn append upserts in start order within the window, learning dedupes, knowledge replaces', () => {
+test('flow frames: snapshot replaces, a turn append upserts in start order within the window', () => {
   let state = applyFlowFrame(emptyFlow('a'), {
     action: 'snapshot',
     payload: {
@@ -472,10 +279,7 @@ test('flow frames: snapshot replaces, a turn append upserts in start order withi
         { turnId: 't2', startedAt: 2 },
         { turnId: 't1', startedAt: 1 },
       ],
-      learning: [{ signal: { id: 'x' } }],
-      knowledge: null,
-      review: null,
-      limits: { turns: 2, learning: 2 },
+      limits: { turns: 2 },
     },
   });
   expect(state.turns.map((t: any) => t.turnId)).toEqual(['t1', 't2']);
@@ -492,26 +296,6 @@ test('flow frames: snapshot replaces, a turn append upserts in start order withi
     payload: { kind: 'turn', turn: { turnId: 't3', startedAt: 3 } },
   });
   expect(state.turns.map((t: any) => t.turnId)).toEqual(['t2', 't3']);
-  const same = applyFlowFrame(state, {
-    action: 'append',
-    payload: { kind: 'learning', entries: [{ signal: { id: 'x' } }] },
-  });
-  expect(same).toBe(state);
-  state = applyFlowFrame(state, {
-    action: 'append',
-    payload: { kind: 'learning', entries: [{ signal: { id: 'y' } }, { signal: { id: 'z' } }] },
-  });
-  expect(state.learning.map((e: any) => e.signal.id)).toEqual(['y', 'z']);
-  state = applyFlowFrame(state, {
-    action: 'append',
-    payload: {
-      kind: 'knowledge',
-      knowledge: { domains: { d: { revision: 2 } } },
-      review: { d: { status: 'idle' } },
-    },
-  });
-  expect(state.knowledge.domains.d.revision).toBe(2);
-  expect(state.review.d.status).toBe('idle');
 });
 
 test("layout and edges: columns never overlap; paths leave the source's right edge (lr) or bottom (tb)", () => {
@@ -527,11 +311,8 @@ test("layout and edges: columns never overlap; paths leave the source's right ed
   expect(edgePath(a, b).d.startsWith('M100,20 ')).toBe(true);
   expect(edgePath(a, b).d.endsWith(' 200,120')).toBe(true);
   expect(edgePath(a, b, 'tb').d.startsWith('M50,40 ')).toBe(true);
-  // An arc leaves the top centre of its source and lands on the top centre of its target.
-  expect(edgePath(a, b, 'lr', true).d).toMatch(/^M50,0 C50,-14 250,-14 250,100$/);
-  expect(
-    domainLayer({ delivery: { layers: [{ id: 'thread-knowledge:x', domain: 'x' }] } }, 'x'),
-  ).toBe('thread-knowledge:x');
+  // An edge that runs backwards leaves the top centre of its source and lands on its target's.
+  expect(edgePath(b, a).d).toMatch(/^M250,100 C250,-14 50,-14 50,0$/);
 });
 
 test("turn flow: guards recorded only on the turn's result meta still show; an unreadable turn is an error, not a gap; labels are clipped", () => {
@@ -547,7 +328,7 @@ test("turn flow: guards recorded only on the turn's result meta still show; an u
       },
     ],
   };
-  const g = turnFlowGraph(legacy, { learning: [] });
+  const g = turnFlowGraph(legacy);
   expect(g.nodes.find((n: any) => n.id === 'guard:0')).toMatchObject({
     label: 'Guard Edit',
     status: 'ok',
@@ -575,7 +356,7 @@ test("turn flow: guards recorded only on the turn's result meta still show; an u
         record: {
           participants: Array.from({ length: 12 }, (_, i) => ({
             domain: `d${i}`,
-            decision: 'contribute',
+            outcome: { status: 'answered', result: 'spoke' },
             snippets: ['a', 'b'],
           })),
         },
@@ -607,9 +388,4 @@ test('flow frames: a rejected open empties the view; a turn after a listing erro
     { action: 'append', payload: { kind: 'turn', turn: { turnId: 't', startedAt: 1 } } },
   );
   expect(recovered).toMatchObject({ journal: 'available', error: null });
-  const blocked = applyFlowFrame(emptyFlow('a'), {
-    action: 'append',
-    payload: { kind: 'knowledge', knowledge: null, review: null, learningError: 'quarantined' },
-  });
-  expect(blocked.learningError).toBe('quarantined');
 });

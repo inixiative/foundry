@@ -10,13 +10,13 @@ export const CONCEPTS: ConceptRegistry = {
   'feature:threads': { docs: ['FLOW.md'] }, // thread runtime, sessions, the one turn path, local session store
   'feature:threadTree': { docs: ['THREAD-TREE.md'] }, // native subagents as child threads, reduced middleware entries, stitching
   'feature:flow': { docs: ['FLOW.md', 'api/PRIMITIVES.md'] }, // the FLOW.md roles: orchestrator, Librarian
-  'feature:wardens': { docs: ['FLOW.md', 'subscription-decisions.md'] }, // region Wardens: roster, triggers, reception, in-session
+  'feature:wardens': { docs: ['FLOW.md', 'subscription-decisions.md'] }, // the project's hosted Chorus: remotes, moments, triggers, reception, catch-up
   'feature:toolGate': { docs: ['FLOW.md'] }, // the user's structural tool rules: the only thing that can deny a tool call
   'feature:feedback': { docs: ['FEEDBACK-LOOP.md'] }, // explicit feedback, lifecycle, routing, repeats, correction detection
   'feature:evals': {}, // Warden eval machinery: probes, charter runs, reports, experiment gate (docs live in Oracle)
   'feature:composition': { docs: ['usage-and-context.md'] }, // the instruction ladder: standing instructions, composed role slots
   'feature:usage': { docs: ['usage-and-context.md'] }, // token counts, usage attribution, analytics, native context budgets
-  'feature:auditLog': { docs: ['THREAD-TREE.md'] }, // the one audit log and composition versions (spec B)
+  'feature:auditLog': { docs: ['THREAD-TREE.md'] }, // the one audit log (spec B)
   'feature:viewer': { docs: ['SYSTEM.md'] }, // the local dashboard: HTTP server, routes, browser UI
   'feature:acp': { docs: ['reference/FOUNDRY-ACP.md'] }, // foundry-acp: hosts (Paseo, T3 Code, Zed) drive Foundry threads over ACP
   'feature:mcpBridge': { docs: ['FLOW.md'] }, // the `foundry` MCP server: the mid-session bridge (Loop 2)
@@ -35,8 +35,7 @@ export const CONCEPTS: ConceptRegistry = {
   'primitive:middleware': { docs: ['api/PRIMITIVES.md'] }, // middleware chain, hooks, retry
   'primitive:signals': { docs: ['api/PRIMITIVES.md'] }, // SignalBus, event stream, interventions, action prompts
   'primitive:traces': { docs: ['api/PRIMITIVES.md'] }, // trace spans, trace records, checkpoint import
-  'primitive:classify': {}, // the one classification primitive: stages, charters, protocols, pointers
-  'primitive:decisions': { docs: ['subscription-decisions.md'] }, // decision roles on subscription logins: hosts, priming, budgets, priority
+  'primitive:decisions': { docs: ['subscription-decisions.md'] }, // the decision model settings and call priority
   'primitive:nativeSessions': { docs: ['FLOW.md'] }, // native Claude Code / Codex sessions via agent-session: launch, delivery, evidence
   'primitive:providers': {}, // LLM provider interface and the API-key providers (Anthropic, OpenAI, Gemini, OpenAI-compatible)
   'primitive:modelRegistry': {}, // capability vocabulary, provider/model table, vendor settings

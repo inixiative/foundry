@@ -5,13 +5,12 @@
  */
 /**
  * Search: its own page (only the top bar beside it). One input over Foundry's settings, the projects'
- * docs, their Atlas, what Heralds would raise, then threads, messages, PRs and tickets, feedback and
+ * Atlas, what Heralds would raise, then threads, messages, PRs and tickets, feedback and
  * people, in that order; each group shows five until "Show all". A preview pane shows the highlighted
  * result; ↑↓ moves it, Enter opens it, Esc goes back where you came from.
  *
  * Sources: settings from `GET /api/settings/index` (the catalog generated from the config interfaces,
- * with each value and whether it is yours, everyone's or the default); doc sections from
- * `/api/projects/:id/doc-sections` (the chorus regions' docs); Atlas from `/api/projects/:id/atlas`;
+ * with each value and whether it is yours, everyone's or the default); Atlas from `/api/projects/:id/atlas`;
  * Heralds from `/api/projects/:id/overlaps` and the Watchtower's stages; messages from the local
  * Archive; threads, linked PRs and tickets, and feedback from what the viewer already holds.
  */
@@ -37,8 +36,7 @@ import { STAGES, stageOf } from './watchtower.js';
 const SHOWN = 5;
 const SOURCE_LABEL = {
   yours: 'Set by you',
-  everyone:
-    'Set for everyone (the repository’s .foundry/project.json; the chorus: its Chorus working copy’s project.json)',
+  everyone: 'Set for everyone (the repository’s .foundry/project.json)',
   default: 'Default',
 };
 
@@ -198,7 +196,6 @@ export function SearchPage() {
   const [scope, setScope] = useState('all');
   const [expanded, setExpanded] = useState(() => new Set());
   const [at, setAt] = useState(0);
-  const [reading, setReading] = useState(null);
   const input = useRef(null);
   useEffect(() => input.current?.focus(), []);
   const query = raw.trim().toLowerCase();
@@ -211,7 +208,6 @@ export function SearchPage() {
     '/api/settings/index',
     ...scoped.map((id) => `/api/settings/index?projectId=${enc(id)}`),
   ]);
-  const docs = useReads(scoped.map((id) => `/api/projects/${enc(id)}/doc-sections`));
   const atlas = useReads(scoped.map((id) => `/api/projects/${enc(id)}/atlas`));
   const overlaps = useReads(scoped.map((id) => `/api/projects/${enc(id)}/overlaps`));
   const archive = useArchiveSearch(query, projectId);
@@ -238,27 +234,6 @@ export function SearchPage() {
       title: 'Settings',
       items: ranked(settings, query),
       empty: foundrySettings === undefined ? 'Reading settings…' : 'No setting matches.',
-    });
-
-    const docHits = scoped.flatMap((id, i) =>
-      (docs[i]?.sections ?? [])
-        .filter((d) => has(query, d.heading, d.text, d.doc, d.region))
-        .map((d) => ({
-          key: `doc:${id}:${d.pointer}`,
-          title: d.heading,
-          sub: d.pointer,
-          where: projectLabel(id),
-          preview: () =>
-            html`<div class="sp-doc"><h3>${d.heading}</h3><p class="sp-pointer">${d.pointer} · topic ${d.region}</p><pre>${d.text || '(no text under this heading)'}</pre></div>`,
-          open: () => setReading({ title: d.heading, pointer: d.pointer, text: d.text }),
-        })),
-    );
-    groups.push({
-      title: 'Docs',
-      items: ranked(docHits, query),
-      empty: docs.every((d) => !d?.sections?.length)
-        ? 'Not indexed yet: no project in scope has Warden topics with docs.'
-        : 'No doc section matches.',
     });
 
     const atlasHits = scoped.flatMap((id, i) =>
@@ -444,8 +419,7 @@ export function SearchPage() {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (reading) setReading(null);
-      else closeSearch();
+      closeSearch();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setAt((n) => Math.min(n + 1, Math.max(visible.length - 1, 0)));
@@ -461,7 +435,7 @@ export function SearchPage() {
   return html`<main class="search-page" aria-label="Search">
     <header class="search-head">
       <h2>Search</h2>
-      <span class="search-meta">Settings, docs, Atlas and Heralds first; then threads, messages, PRs and tickets, feedback and people</span>
+      <span class="search-meta">Settings, Atlas and Heralds first; then threads, messages, PRs and tickets, feedback and people</span>
     </header>
     <input ref=${input} class="search-input" type="search" placeholder="Search everything…" autocomplete="off"
       aria-label="Search everything" value=${raw} onInput=${(e) => setRaw(e.target.value)} onKeyDown=${onKey} />
@@ -469,13 +443,7 @@ export function SearchPage() {
       <button type="button" aria-pressed=${scope === 'all'} onClick=${() => setScope('all')}>Everywhere</button>
       ${live.map((p) => html`<button key=${p.id} type="button" aria-pressed=${scope === p.id} onClick=${() => setScope(p.id)}>${p.label}</button>`)}
     </div>
-    ${
-      reading
-        ? html`<article class="search-reading" aria-label=${reading.title}>
-            <button type="button" class="proj-btn" onClick=${() => setReading(null)}>‹ Results</button>
-            <h3>${reading.title}</h3><p class="sp-pointer">${reading.pointer}</p><pre>${reading.text}</pre>
-          </article>`
-        : html`<div class="search-columns">
+    ${html`<div class="search-columns">
             <div class="search-results">
               ${
                 query
@@ -507,14 +475,13 @@ export function SearchPage() {
                         }
                       </section>`;
                     })
-                  : html`<p class="search-empty">Type to search Foundry’s settings, the projects’ docs and Atlas, what others are working on, and your threads.</p>`
+                  : html`<p class="search-empty">Type to search Foundry’s settings, the projects’ Atlas, what others are working on, and your threads.</p>`
               }
             </div>
             <aside class="search-preview" aria-label="Preview">
               ${current ? current.preview() : html`<p class="search-empty">The highlighted result shows here. ↑↓ to move, Enter to open, Esc to go back.</p>`}
               ${current?.open ? html`<button type="button" class="proj-btn is-go" onClick=${() => open(current)}>Open ↵</button>` : null}
             </aside>
-          </div>`
-    }
+          </div>`}
   </main>`;
 }

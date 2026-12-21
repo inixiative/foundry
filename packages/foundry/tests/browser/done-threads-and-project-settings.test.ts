@@ -1,6 +1,6 @@
 import '../helpers/isolate-archive';
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,6 @@ import {
 import { ProjectRegistry } from '../../src/agents/project';
 import { ConfigStore, defaultAgents, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
-import { prepareChorusWorkingCopy } from '../helpers/regions';
 import { type ReleaseStep, releaseAll } from '../helpers/release-all';
 
 const { chromium } = createRequire(import.meta.url)(
@@ -24,54 +23,12 @@ const { chromium } = createRequire(import.meta.url)(
 
 // A done thread (its branch merged) reads light blue with its text on the row, the header and the
 // Board; Settings › Threads sets what a merge does, Foundry-wide and per project; the project's
-// About names its Kingdom project; the Knowledge page shows this machine's region builds and the
-// last detection test, and Build topics runs one after a confirm, with its log.
-test('done threads, the merge setting, the Kingdom project link and the region pipeline', async () => {
+// About names its Kingdom project.
+test('done threads, the merge setting, and the Kingdom project link', async () => {
   const cleanup: ReleaseStep[] = [];
   const dir = mkdtempSync(join(tmpdir(), 'foundry-done-'));
   cleanup.push(['dir', () => rmSync(dir, { recursive: true, force: true })]);
-  const saved = { data: process.env.WARDEN_REGIONS_DATA, oracle: process.env.ORACLE_CHECKOUT };
-  cleanup.push([
-    'env',
-    () => {
-      process.env.WARDEN_REGIONS_DATA = saved.data;
-      process.env.ORACLE_CHECKOUT = saved.oracle;
-      if (saved.data === undefined) delete process.env.WARDEN_REGIONS_DATA;
-      if (saved.oracle === undefined) delete process.env.ORACLE_CHECKOUT;
-    },
-  ]);
   try {
-    // The pipeline reads a temp machine: one build, one detection finding, and a build script that
-    // only prints (no model calls).
-    const data = join(dir, 'regions-data');
-    const oracle = join(dir, 'oracle');
-    mkdirSync(join(data, 'build-2026-11-01-abc1234'), { recursive: true });
-    writeFileSync(
-      join(data, 'build-2026-11-01-abc1234', 'BUILD.json'),
-      JSON.stringify({
-        templateCommit: 'abc1234def',
-        builtAt: '2026-11-01T10:00:00Z',
-        regions: ['a', 'b', 'c'],
-        maxTokens: 24000,
-        over20k: ['a'],
-      }),
-    );
-    mkdirSync(join(oracle, 'docs', 'findings'), { recursive: true });
-    writeFileSync(
-      join(oracle, 'docs', 'findings', '2026-10-17-stage1-detect.json'),
-      JSON.stringify({
-        date: '2026-10-17',
-        metrics: { reading: 'Recall holds the bar.', recall: 0.81, falseYes: 0.027 },
-      }),
-    );
-    mkdirSync(join(oracle, 'pipelines', 'warden-regions'), { recursive: true });
-    writeFileSync(
-      join(oracle, 'pipelines', 'warden-regions', 'build_regions.py'),
-      'import sys\nprint("splitting regions for", sys.argv[1])\n',
-    );
-    process.env.WARDEN_REGIONS_DATA = data;
-    process.env.ORACLE_CHECKOUT = oracle;
-
     const projects = new ProjectRegistry();
     const shop = projects.register({
       id: 'shop',
@@ -87,11 +44,6 @@ test('done threads, the merge setting, the Kingdom project link and the region p
     merged.meta.done = { kind: 'merged', text: 'Merged into main', at: Date.now() };
     shop.addThread(merged);
 
-    // The project's Warden brief, in its Chorus working copy, which the Knowledge page shows with
-    // each Warden's layers.
-    const copy = prepareChorusWorkingCopy(dir);
-    mkdirSync(copy, { recursive: true });
-    writeFileSync(join(copy, 'warden-brief.md'), '# acme-shop, for its Wardens\n\nA shop.');
     const configStore = new ConfigStore(dir);
     const config = starterConfig('controlled', 'controlled');
     config.agents = defaultAgents();
@@ -249,29 +201,6 @@ test('done threads, the merge setting, the Kingdom project link and the region p
     expect(await kingdoms.innerText()).not.toContain('OrganizationUser:');
     await page.goto(`${origin}/#project=shop&home=1`);
     await about.waitFor();
-
-    // Knowledge: the build and the last detection test; Build topics asks first, then runs.
-    await page.getByRole('button', { name: 'Knowledge and Wardens' }).click();
-    const know = page.locator('.knowledge');
-    await know.locator('.kbuilds tr', { hasText: 'abc1234def' }).waitFor();
-    // What each Warden is given: the charter, the brief, its region, the thread; never CLAUDE.md.
-    const layers = know.getByRole('table', { name: 'Warden layers' });
-    await layers.locator('tr', { hasText: 'warden-brief.md' }).waitFor();
-    expect(await layers.locator('tr').count()).toBe(4);
-    await know.getByText('No CLAUDE.md or AGENTS.md', { exact: false }).waitFor();
-    await know.locator('summary', { hasText: 'Read the Warden brief' }).click();
-    await know.locator('.kbrief pre', { hasText: 'acme-shop, for its Wardens' }).waitFor();
-    await know.locator('.kdetect', { hasText: 'Recall holds the bar.' }).waitFor();
-    await know.locator('.kdetect td', { hasText: '0.027' }).waitFor();
-    expect(
-      await know.getByRole('button', { name: 'Run the detection test · not built' }).isDisabled(),
-    ).toBe(true);
-    await know.getByRole('button', { name: 'Build topics', exact: true }).click();
-    const confirm = know.getByRole('group', { name: 'Confirm the topic build' });
-    await confirm.locator('b', { hasText: 'This spends model calls.' }).waitFor();
-    expect(await confirm.locator('input').inputValue()).toBe('abc1234def');
-    await confirm.getByRole('button', { name: 'Spend model calls and build' }).click();
-    await know.locator('.krun-log', { hasText: 'splitting regions for abc1234def' }).waitFor();
     expect(errors).toEqual([]);
   } finally {
     await releaseAll(cleanup);

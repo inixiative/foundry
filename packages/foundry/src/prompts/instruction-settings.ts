@@ -21,15 +21,6 @@ export type CompositionSlot = (typeof COMPOSITION_SLOTS)[number];
  */
 export const MAIN_ROLE = roleIdIn(roleNamespace.thread, 'main');
 
-/**
- * Default budget for a middleware role's composed instructions plus domain knowledge, in characters:
- * under the decision input cap (DECISION_INPUT_CAP, 160,000 serialized), leaving room for the
- * charter, thread knowledge, thread state and the turn, so an overflow is this budget's named error,
- * not the cap's. Sized so a region Warden at the hard cap of the healthy-size test (40k tokens of
- * knowledge, about 100,000 characters; H itself is 20k) is admitted with its instructions.
- */
-export const DEFAULT_ROLE_BUDGET = 120_000;
-
 /** Who a composed file is for, narrowest first. An untiered file is personal_private. */
 export const CORPUS_TIERS = ['personal_private', 'personal_public', 'team', 'org'] as const;
 export type CorpusTier = (typeof CORPUS_TIERS)[number];
@@ -108,11 +99,6 @@ export interface RoleComposition {
   audience?: CorpusTier;
   /** Overrides `composition.dedupe` for this role. */
   dedupe?: CompositionDedupe;
-  /**
-   * Characters allowed for instructions plus domain knowledge. Over it, the role's phase reports an
-   * error and does not run. Default: none for thread roles, DEFAULT_ROLE_BUDGET for middleware roles.
-   */
-  budget?: number;
   /** Set on a thread role (see ThreadRoleSettings); on a built-in, each field written replaces the built-in's. */
   thread?: ThreadRoleSettings;
 }
@@ -587,7 +573,7 @@ export function validateCompositionSettings(
     if (!picks || typeof picks !== 'object' || Array.isArray(picks))
       throw Error(`${where} must be an object`);
     for (const key of Object.keys(picks))
-      if (![...COMPOSITION_SLOTS, 'audience', 'dedupe', 'budget', 'thread'].includes(key))
+      if (![...COMPOSITION_SLOTS, 'audience', 'dedupe', 'thread'].includes(key))
         throw Error(`${where}: unknown field ${key}`);
     if (role === MAIN_ROLE) {
       const picked = Object.keys(picks).filter((key) => key !== 'audience');
@@ -642,38 +628,21 @@ export function validateCompositionSettings(
     if (picks.audience !== undefined && !CORPUS_TIERS.includes(picks.audience))
       throw Error(`${where}.audience must be one of ${CORPUS_TIERS.join(', ')}`);
     checkDedupe(`${where}.dedupe`, picks.dedupe);
-    if (
-      picks.budget !== undefined &&
-      !(Number.isSafeInteger(picks.budget) && (picks.budget as number) > 0)
-    )
-      throw Error(`${where}.budget must be a positive whole number of characters`);
   }
 }
 
 /**
  * A role's picks with its defaults: a built-in thread role's picks under what settings write, slot by
- * slot; budget none for a thread role, DEFAULT_ROLE_BUDGET otherwise. `main.audience` is who every
- * main thread's composition is for unless its thread role names its own. A middleware role's output
- * reaches the main thread (a Warden chiming in), so its audience is never wider in what it may read
- * than main's: a team main thread makes every role team.
+ * slot. `main.audience` is who every main thread's composition is for unless its thread role names
+ * its own.
  */
 export function roleComposition(
   settings: CompositionSettings | undefined,
   role: string,
-): RoleComposition & { audience: CorpusTier; budget: number } {
+): RoleComposition & { audience: CorpusTier } {
   const { thread: _thread, ...builtIn } = BUILT_IN_THREAD_ROLES[role] ?? {};
   const picks: RoleComposition = { ...builtIn, ...settings?.roles?.[role] };
   const main = settings?.roles?.[MAIN_ROLE]?.audience ?? 'personal_private';
   const thread = role === MAIN_ROLE || isThreadRole(settings, role);
-  const own = picks.audience ?? (thread ? main : 'personal_private');
-  // A middleware role serves every main thread of its project, whatever their roles: its cap is the
-  // widest audience any of them composes for.
-  const widest = threadRoles(settings)
-    .map((other) => settings?.roles?.[other.id]?.audience ?? main)
-    .reduce((a, b) => (corpusTierRank(b) > corpusTierRank(a) ? b : a), main);
-  return {
-    ...picks,
-    audience: thread || corpusTierRank(own) >= corpusTierRank(widest) ? own : widest,
-    budget: picks.budget ?? (thread ? Number.POSITIVE_INFINITY : DEFAULT_ROLE_BUDGET),
-  };
+  return { ...picks, audience: picks.audience ?? (thread ? main : 'personal_private') };
 }

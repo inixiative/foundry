@@ -4,12 +4,17 @@
  * @partOf feature:wardens
  */
 import { ADVICE_RESULTS, type AdviceOutcome, parseCallOutcome } from '@inixiative/foundry-core';
-import type { EarlierMessages } from './warden';
 
 /** A Warden catching up is asked on at most this many user messages at once, the current one included. */
 export const CATCH_UP_MAX_MESSAGES = 5;
 /** And on at most about 4k tokens of them; the current message is always sent whole. */
 export const CATCH_UP_MAX_CHARS = 16_000;
+
+/** User messages a Warden missed, oldest first, and how many older ones the cap left out. */
+export interface EarlierMessages {
+  readonly messages: readonly string[];
+  readonly dropped: number;
+}
 
 /** One journalled advice row, as `restore` reads it (`advice` phase, oldest first). */
 export interface CatchUpRow {
@@ -24,6 +29,14 @@ export interface CatchUpAnswer {
   readonly outcome: AdviceOutcome;
 }
 
+/** What a moment's calls settled beyond each Warden's own answer. */
+export interface CatchUpMoment {
+  /** A call sent to the whole chorus (no `domains`) was answered. */
+  readonly wholeChorusAnswered: boolean;
+  /** Known Wardens an answered call covered but did not answer for: they left the roster. */
+  readonly leftRoster: readonly string[];
+}
+
 /**
  * Whether this answer counts as answering the message: a chime or `NO_COMMENT`. A chime the budget
  * left out did not reach the thread, so it is asked again.
@@ -32,17 +45,21 @@ export const answeredMessage = ({ outcome }: CatchUpAnswer): boolean =>
   outcome.status === 'answered' && outcome.result !== 'omitted-budget';
 
 /**
- * Each Warden's cursor over a thread's user messages (Aron: "wardens should try and inject in the
- * delta of messages after their last injection"). The cursor is the last user message the Warden
- * answered; the next user-message advice it is asked carries the ones it missed since, oldest first.
- * A Warden first asked at a message starts just before it, so a Warden added mid-thread is not
- * handed the thread's history. Cursors only move forward. Rebuilt from the journal on restore.
+ * The cursors over a thread's user messages (Aron: "wardens should try and inject in the delta of
+ * messages after their last injection"), the only place Foundry remembers domain ids, and only those
+ * the hosted Chorus answered for. Each known Warden's cursor is the last user message it answered;
+ * one more cursor is the chorus's as a whole, for Wardens not known yet: it starts just before the
+ * first message asked and moves when a call to the whole chorus is answered. A Warden first seen in
+ * an answer starts at the chorus's cursor. Cursors only move forward. Rebuilt from the journal on
+ * restore.
  */
 export class WardenCatchUp {
   /** The newest user messages, numbered from 1; a duplicate prepare of one message keeps its number. */
   private _messages: { readonly seq: number; readonly key?: string; readonly text: string }[] = [];
   private _lastSeq = 0;
   private readonly _answered = new Map<string, number>();
+  /** The whole chorus's cursor; undefined until the first message is asked. */
+  private _chorus: number | undefined;
 
   /** Record the user message the chorus is asked on now and return its number. `key` is its message id. */
   message(text: string, key?: string): number {
@@ -52,6 +69,7 @@ export class WardenCatchUp {
     this._messages = [...this._messages, { seq, ...(key ? { key } : {}), text }].slice(
       -CATCH_UP_MAX_MESSAGES,
     );
+    if (this._chorus === undefined) this._chorus = seq - 1;
     return seq;
   }
 
@@ -60,17 +78,27 @@ export class WardenCatchUp {
     return this._lastSeq;
   }
 
-  /**
-   * What `domain` missed before message `seq`: the newest messages that fit `CATCH_UP_MAX_MESSAGES`
-   * (the current one included) and `CATCH_UP_MAX_CHARS`, oldest first, and how many older ones were
-   * left out. A Warden seen for the first time starts at `seq - 1`: nothing missed.
-   */
+  /** The Wardens the chorus has answered for in this thread, each with its cursor. */
+  get known(): ReadonlyMap<string, number> {
+    return this._answered;
+  }
+
+  /** What the chorus as a whole missed before message `seq`: what a call to the whole chorus carries. */
+  missedByChorus(seq: number): EarlierMessages | undefined {
+    return this._missedSince(this._chorus ?? seq - 1, seq);
+  }
+
+  /** What a known Warden missed before message `seq`. */
   missedBy(domain: string, seq: number): EarlierMessages | undefined {
     const after = this._answered.get(domain);
-    if (after === undefined) {
-      this._answered.set(domain, seq - 1);
-      return undefined;
-    }
+    return after === undefined ? undefined : this._missedSince(after, seq);
+  }
+
+  /**
+   * The messages after `after` and before `seq` that fit `CATCH_UP_MAX_MESSAGES` (the current one
+   * included) and `CATCH_UP_MAX_CHARS`, oldest first, and how many older ones were left out.
+   */
+  private _missedSince(after: number, seq: number): EarlierMessages | undefined {
     const missed = seq - 1 - after;
     if (missed <= 0) return undefined;
     let chars = this._messages.find((m) => m.seq === seq)?.text.length ?? 0;
@@ -88,19 +116,26 @@ export class WardenCatchUp {
     return { messages, dropped: missed - messages.length };
   }
 
-  /** The answers at message `seq`: each Warden that answered moves its cursor there (never back). */
-  answered(seq: number, answers: readonly CatchUpAnswer[]): void {
+  /**
+   * The answers at message `seq`: a Warden seen for the first time starts at the chorus's cursor,
+   * each that answered moves its cursor there (never back), a Warden that left the roster is
+   * forgotten, and an answered call to the whole chorus moves the chorus's cursor.
+   */
+  answered(seq: number, answers: readonly CatchUpAnswer[], moment: CatchUpMoment): void {
     for (const answer of answers) {
-      if (!this._answered.has(answer.domain)) this._answered.set(answer.domain, seq - 1);
+      if (!this._answered.has(answer.domain))
+        this._answered.set(answer.domain, Math.min(this._chorus ?? seq - 1, seq - 1));
       if (answeredMessage(answer))
         this._answered.set(answer.domain, Math.max(this._answered.get(answer.domain)!, seq));
     }
+    for (const domain of moment.leftRoster) this._answered.delete(domain);
+    if (moment.wholeChorusAnswered) this._chorus = Math.max(this._chorus ?? seq, seq);
   }
 
   /** A Retry on a user message answered: the newest held message with that text is the one it answered. */
-  answeredMoment(text: string, answers: readonly CatchUpAnswer[]): void {
+  answeredMoment(text: string, answers: readonly CatchUpAnswer[], moment: CatchUpMoment): void {
     const seq = this._messages.findLast((m) => m.text === text)?.seq;
-    if (seq !== undefined) this.answered(seq, answers);
+    if (seq !== undefined) this.answered(seq, answers, moment);
   }
 
   /**
@@ -124,7 +159,12 @@ export class WardenCatchUp {
       }
       if (seq === undefined) continue;
       seqOfRow.set(row.id, seq);
-      this.answered(seq, rowAnswers(record.participants));
+      this.answered(seq, rowAnswers(record.participants), {
+        wholeChorusAnswered: record.wholeChorusAnswered === true,
+        leftRoster: Array.isArray(record.leftRoster)
+          ? record.leftRoster.filter((d): d is string => typeof d === 'string')
+          : [],
+      });
     }
   }
 }

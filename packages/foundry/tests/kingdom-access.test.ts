@@ -384,13 +384,6 @@ test('the native launch bridge transports integration reads and persists their o
   const thread = new Thread(scope.threadId, new ContextStack(), { projectId });
   const runtime = new ThreadRuntimeManager({
     config: defaultConfig(),
-    codeWardens: [],
-    llm: {
-      id: 'controlled',
-      async complete() {
-        throw Error('No model calls');
-      },
-    },
     log() {},
     warn() {},
   });

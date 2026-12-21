@@ -384,13 +384,9 @@ test('capture stamps what Foundry ran: the executor per turn, decision roles per
   };
   journal.registerNative(t, warden);
   journal.appendNative(t, { ...warden, text: 'warden answer', observedAt: 3 });
-  const supplied = (served?: object) => ({
-    status: 'supplied',
-    phase: 'advice',
-    providerId: 'decisions',
-    messages: [],
-    capturedAt: 1,
-    ...(served ? { served } : {}),
+  const readBy = (...models: string[]) => ({
+    finalStage: models.length - 1,
+    stages: models.map((model, stage) => ({ stage, task: 'point', model, outcome: 'yes' })),
   });
   const phase = (id: string, record: Record<string, unknown>) =>
     journal.appendPhase(t, {
@@ -402,8 +398,8 @@ test('capture stamps what Foundry ran: the executor per turn, decision roles per
     });
   phase('advice', {
     participants: [
-      { domain: 'architecture', request: supplied({ model: 'gpt-6-luna', effort: 'low' }) },
-      { domain: 'security', request: supplied({ model: 'claude-opus-5-5' }) },
+      { domain: 'architecture', classified: readBy('gpt-6-luna') },
+      { domain: 'security', classified: readBy('claude-haiku-5-5', 'claude-opus-5-5') },
     ],
   });
   journal.completeTurn(
@@ -446,10 +442,10 @@ test('capture stamps what Foundry ran: the executor per turn, decision roles per
       (e) => e.kind === 'assistant' && e.text.includes('warden answer'),
     );
     expect(decision).not.toHaveProperty('model');
-    // Middleware calls reach Archive reduced, one entry per call, each with the model that served it.
+    // Middleware calls reach Archive reduced, one entry per call, each with the model of the layer that read it.
     expect(entry('middleware:advice:architecture')).toEqual({
       model: 'gpt-6-luna',
-      effort: 'low',
+      effort: undefined,
       kind: 'event',
     });
     expect(entry('middleware:advice:security').model).toBe('claude-opus-5-5');
@@ -460,7 +456,7 @@ test('capture stamps what Foundry ran: the executor per turn, decision roles per
       expect.arrayContaining([
         { model: 'claude-opus-5-5', effort: 'high', entries: 2 },
         // One Warden on gpt-6-luna; the other Warden on Opus.
-        { model: 'gpt-6-luna', effort: 'low', entries: 1 },
+        { model: 'gpt-6-luna', entries: 1 },
         { model: 'claude-opus-5-5', entries: 1 },
       ]),
     );

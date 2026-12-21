@@ -20,14 +20,34 @@ const outcomeLabel = (value: unknown) => recordedOutcomeLabel(value, ADVICE_RESU
 export interface ContextSummary {
   readonly text: string;
   readonly participants: Array<{ domain: string; outcome: string; reason?: string }>;
-  /** Wardens the system kept quiet (timed out, failed, not admitted), as the row records them (FEAT-008). */
+  /** Wardens the system kept quiet (timed out, failed, not sent), as the row records them (FEAT-008). */
   readonly degraded: Record_[];
+  /** The chorus calls that brought nothing back, why each did not. */
+  readonly unanswered: Array<{ operation: string; kind: string; reason: string }>;
 }
 
 /** A row's `degraded` list, as recorded. */
 export function degradedOf(record: unknown): Record_[] {
   return isRecord(record) && Array.isArray(record.degraded) ? record.degraded.filter(isRecord) : [];
 }
+
+/** A row's `unanswered` calls, without the request each was sent as. */
+export function unansweredOf(record: unknown): ContextSummary['unanswered'] {
+  const calls =
+    isRecord(record) && Array.isArray(record.unanswered) ? record.unanswered.filter(isRecord) : [];
+  return calls.map((call) => ({
+    operation: String(call.operation),
+    kind: String(call.kind),
+    reason: String(call.reason),
+  }));
+}
+
+/** "The Wardens were not heard: …" for each call that brought nothing back. */
+export const unansweredLines = (unanswered: ContextSummary['unanswered']): string[] =>
+  unanswered.map(
+    ({ reason }) =>
+      `The Wardens were not heard: ${reason}. The turn went on without them. Retry is in the Foundry viewer.`,
+  );
 
 /** "Some Wardens went unheard …" in words: which Wardens went unheard, at which layer, and why. */
 export function degradedLine(degraded: readonly Record_[]): string | null {
@@ -36,8 +56,7 @@ export function degradedLine(degraded: readonly Record_[]): string | null {
     const layer = typeof d.layer === 'number' ? `Layer ${d.layer} ` : '';
     const kind =
       d.kind === 'timeout' ? 'timed out' : d.kind === 'not-started' ? 'not started' : 'failed';
-    const spoke = d.silent === false ? '; spoke from Layer 1 only, unconfirmed' : '';
-    return `${String(d.domain)} (${layer}${kind}${spoke})`;
+    return `${String(d.domain)} (${layer}${kind})`;
   });
   return `Some Wardens went unheard; the turn went on without them: ${what.join(', ')}. Retry is in the Foundry viewer.`;
 }
@@ -73,9 +92,12 @@ export function contextSummary(turn: unknown): ContextSummary | null {
   const degraded = degradedOf(advice?.record);
   const line = degradedLine(degraded);
   if (line) lines.push(line);
+  const unanswered = unansweredOf(advice?.record);
+  lines.push(...unansweredLines(unanswered));
   return {
     text: lines.join('\n') || 'No advice recorded.',
     participants,
     degraded,
+    unanswered,
   };
 }

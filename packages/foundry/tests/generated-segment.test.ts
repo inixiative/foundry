@@ -5,12 +5,10 @@ import {
   ContextStack,
   type LLMProvider,
   SignalBus,
-  Thread,
 } from '@inixiative/foundry-core';
 import { Librarian } from '../src/agents/librarian';
 import { buildAgents, buildLayers, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
-import { Warden } from '../src/agents/warden';
 import { starterConfig, validateConfig } from '../src/viewer/config';
 
 // Foundry construction sites of generated, thread-private layers carry the typed
@@ -36,13 +34,7 @@ function runtimeSetup() {
   const cache = new ContextLayer({ id: 'conventions', prompt: 'Configured instructions' });
   cache.set('CONFIGURED_DOMAIN_FACT');
   const stack = new ContextStack([cache]);
-  const runtime = new ThreadRuntimeManager({
-    config,
-    llm: provider,
-    log() {},
-    warn() {},
-    codeWardens: [{ domain: 'conventions', layerId: 'conventions', guardTriggers: [] }],
-  });
+  const runtime = new ThreadRuntimeManager({ config, log() {}, warn() {} });
   const factory = new ThreadFactory({
     stack,
     agents: buildAgents(config, stack, { provider }),
@@ -51,39 +43,28 @@ function runtimeSetup() {
   return { factory, runtime, cache };
 }
 
-test('the runtime-created thread-knowledge layer carries the segment on the actual thread stack', () => {
+test('the runtime-created thread-state layer carries the segment on the actual thread stack', () => {
   const { factory, runtime } = runtimeSetup();
   try {
     const thread = factory.create('owned', { projectId: 'project' });
-    const lib = runtime.get('owned')!.wardens.get('conventions')!;
-    expect(lib.threadKnowledge.layer.segment).toBe('thread-knowledge');
-    expect(thread.stack.layers.find((l) => l.id === 'thread-knowledge:conventions')?.segment).toBe(
-      'thread-knowledge',
-    );
-    lib.threadKnowledge.layer.set('PRIVATE_THREAD_FACT');
+    const state = runtime.get('owned')!.librarian.layer;
+    expect(state.segment).toBe('thread-knowledge');
+    expect(thread.stack.layers.find((l) => l.id === state.id)?.segment).toBe('thread-knowledge');
+    state.set('PRIVATE_THREAD_FACT');
     expect(kinds(thread.stack)).toMatchObject({
       PRIVATE_THREAD_FACT: 'thread-knowledge',
       CONFIGURED_DOMAIN_FACT: 'domain-knowledge',
       'Configured instructions': 'instructions',
     });
-    expect(lib.threadKnowledge.layer.snapshotInstance('owned').segment).toBe('thread-knowledge');
+    expect(state.snapshotInstance('owned').segment).toBe('thread-knowledge');
   } finally {
     runtime.disposeAll();
   }
 });
 
-test('a standalone Warden default layer and a Librarian with a custom layer id are thread knowledge by segment', () => {
+test('a Librarian with a custom layer id is thread knowledge by segment', () => {
   const cache = new ContextLayer({ id: 'security' });
   cache.set('DOMAIN');
-  const lib = new Warden({
-    domain: 'security',
-    cache,
-    signals: new SignalBus(),
-    llm: provider,
-    guardTriggers: [],
-  });
-  expect(lib.threadKnowledge.layer.id).toBe('thread-knowledge:security');
-  expect(lib.threadKnowledge.layer.segment).toBe('thread-knowledge');
   const stack = new ContextStack([cache]);
   const librarian = new Librarian({ signals: new SignalBus(), stack, layerId: 'custom-state-id' });
   expect(librarian.layer.id).toBe('custom-state-id');
@@ -131,14 +112,14 @@ test('a historical artifact keeps its recorded kinds after later assembly, and g
   const { factory, runtime } = runtimeSetup();
   try {
     const owned = factory.create('owned', { projectId: 'project' });
-    const lib = runtime.get('owned')!.wardens.get('conventions')!;
-    lib.threadKnowledge.layer.set('PRIVATE_THREAD_FACT');
+    const state = runtime.get('owned')!.librarian.layer;
+    state.set('PRIVATE_THREAD_FACT');
     const historical = buildInjectionArtifact({
       userMessage: 'u',
       assembled: owned.stack.assemble(),
     });
     const recorded = JSON.stringify(historical);
-    lib.threadKnowledge.layer.set('LATER_FACT');
+    state.set('LATER_FACT');
     const other = factory.create('other', { projectId: 'project' });
     const otherArtifact = buildInjectionArtifact({
       userMessage: 'u',
@@ -147,9 +128,7 @@ test('a historical artifact keeps its recorded kinds after later assembly, and g
     expect(JSON.stringify(historical)).toBe(recorded);
     expect(JSON.stringify(otherArtifact)).not.toContain('PRIVATE_THREAD_FACT');
     expect(JSON.stringify(otherArtifact)).not.toContain('LATER_FACT');
-    expect(other.stack.layers.find((l) => l.id === 'thread-knowledge:conventions')?.segment).toBe(
-      'thread-knowledge',
-    );
+    expect(other.stack.layers.find((l) => l.id === state.id)?.segment).toBe('thread-knowledge');
   } finally {
     runtime.disposeAll();
   }

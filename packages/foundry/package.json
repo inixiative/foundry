@@ -11,7 +11,6 @@
     "./viewer": "./src/viewer/index.ts",
     "./tools": "./src/tools/index.ts",
     "./runtime": "./src/runtime/index.ts",
-    "./classify": "./src/classify/index.ts",
     "./kingdom": "./src/kingdom/index.ts",
     "./headless-host": "./src/conversations/headless-host.ts",
     "./headless-host/protocol": "./src/conversations/headless-host-protocol.ts",

@@ -22,10 +22,10 @@ import { LocalSessionStore } from '../src/persistence/local-session-store';
 import { ConfigStore, starterConfig } from '../src/viewer/config';
 import { registerRuntimeRoutes } from '../src/viewer/routes/runtime';
 import { withStreams } from './helpers/data-stream';
-import { writeRegions } from './helpers/regions';
+import { fakeChorus } from './helpers/fake-chorus';
 
 for (const operation of ['create', 'fork'] as const) {
-  test(`HTTP ${operation} resolves the project's region Wardens before runtime ownership is captured`, async () => {
+  test(`HTTP ${operation} gives the thread its project, and so its project's hosted Chorus, before runtime ownership is captured`, async () => {
     const dir = await mkdtemp(join(tmpdir(), 'foundry-project-route-'));
     let runtime: ThreadRuntimeManager | undefined;
     try {
@@ -51,8 +51,8 @@ for (const operation of ['create', 'fork'] as const) {
           enabled: true,
         },
       };
-      // The project's Wardens are its regions; the settings declare none.
-      writeRegions(dir, [{ id: 'compatibility' }]);
+      // The project's Wardens are its hosted Chorus's; the settings declare none.
+      const chorus = fakeChorus(['compatibility']);
       config.projects.P = {
         id: 'P',
         path: dir,
@@ -70,7 +70,6 @@ for (const operation of ['create', 'fork'] as const) {
         },
       };
       const events = new EventStream();
-      // A region's knowledge is its markdown file; nothing here calls a model.
       const sourceResolver: SourceResolver = (id, cfg) => {
         const source = cfg.sources[id];
         return source?.type === 'markdown'
@@ -82,14 +81,11 @@ for (const operation of ['create', 'fork'] as const) {
       const agentDeps = { provider: llm };
       runtime = new ThreadRuntimeManager({
         config: saved,
-        resolveSource: sourceResolver,
-        llm,
+        chorusRemote: (projectId) => (projectId === 'P' ? chorus.remote : undefined),
         eventStream: events,
         log() {},
         warn() {},
       });
-      const capturedOwner = (id: string) =>
-        Reflect.get(runtime!.get(id)!, 'owner') as Readonly<{ projectId?: string }>;
       const factory = new ThreadFactory({
         stack,
         agents: buildAgents(saved, stack, agentDeps),
@@ -98,7 +94,7 @@ for (const operation of ['create', 'fork'] as const) {
       });
       const main = factory.create('main');
       // Outside a project there is no chorus.
-      expect(runtime.get(main.id)!.wardens.size).toBe(0);
+      expect(runtime.get(main.id)!.chorus()).toBeUndefined();
       const registry = new ProjectRegistry();
       const project = registry.register({
         id: 'P',
@@ -109,8 +105,7 @@ for (const operation of ['create', 'fork'] as const) {
       });
       const source = factory.create('source', { projectId: project.id, cwd: dir });
       project.addThread(source);
-      expect(capturedOwner(source.id).projectId).toBe(project.id);
-      expect([...runtime.get(source.id)!.wardens.keys()]).toEqual(['compatibility']);
+      expect(runtime.get(source.id)!.chorus()).toBe(chorus.remote);
       const app = new Hono();
       registerRuntimeRoutes(
         app,
@@ -140,10 +135,7 @@ for (const operation of ['create', 'fork'] as const) {
       const thread = project.threads.get(body.threadId)!;
       expect(thread.meta.projectId).toBe(project.id);
       const owned = runtime.get(thread.id)!;
-      expect({
-        projectId: capturedOwner(thread.id).projectId,
-        wardens: [...owned.wardens.keys()],
-      }).toEqual({ projectId: project.id, wardens: ['compatibility'] });
+      expect(owned.chorus()).toBe(chorus.remote);
       expect(thread.stack.getLayer('reference')).toBeUndefined();
       expect(calls).toBe(0);
     } finally {

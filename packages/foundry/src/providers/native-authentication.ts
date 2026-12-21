@@ -259,7 +259,7 @@ export class NativeAuthentication {
   private sources = new Map<string, Readonly<NativeAuthenticationSource>>();
   private selections = new Map<string, string>();
   private revoked = new Set<string>();
-  /** `shared`: concurrent holders of a native profile (bounded decision processes on one login). They
+  /** `shared`: concurrent holders of a native profile (every main thread on one login). They
    * exclude, and are excluded by, the exclusive lock that a warm worker holds.
    * `privateHome`: Codex native profiles run on a Foundry-owned CODEX_HOME under `directory` that holds only the
    * profile's login, so the user's instructions, memories, skills, config and history never reach the child. The

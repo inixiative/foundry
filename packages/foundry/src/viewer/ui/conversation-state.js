@@ -205,25 +205,15 @@ function orderHistory(merged) {
 }
 
 /**
- * Which thread's durable state an owned event (from its thread data stream) may have changed.
- * Completed or failed work changes the message journal; learning decisions
- * change knowledge inspection. Context/token-level events change neither, so
- * they never trigger a history fetch.
+ * Which thread's message journal an owned event (from its thread data stream) may have changed:
+ * completed or failed work. Context/token-level events do not, so they never trigger a history fetch.
  */
 export function reconcileTargets(event) {
   const threadId =
     event?.threadId ?? (event?.kind === 'session' ? event.event?.threadId : undefined);
   if (!threadId) return null;
-  if (event.kind === 'error' || event.kind === 'journal')
-    return {
-      threadId,
-      messages: true,
-      knowledge: event.scope === 'phase' || event.scope === 'learning',
-    };
-  if (event.kind !== 'signal') return null;
-  const kind = event.signal?.kind;
-  if (kind === 'dispatch') return { threadId, messages: true, knowledge: false };
-  if (kind === 'warden_learning') return { threadId, messages: false, knowledge: true };
+  if (event.kind === 'error' || event.kind === 'journal') return { threadId };
+  if (event.kind === 'signal' && event.signal?.kind === 'dispatch') return { threadId };
   return null;
 }
 
@@ -235,12 +225,7 @@ export function selectedDetailTarget(event, selected, activeThread) {
     event?.threadId !== selected.threadId
   )
     return null;
-  const turnId =
-    event.kind === 'journal'
-      ? event.turnId
-      : event.kind === 'signal' && event.signal?.kind === 'warden_learning'
-        ? event.signal.content?.evidence?.messageId
-        : null;
+  const turnId = event.kind === 'journal' ? event.turnId : null;
   return turnId === selected.turnId ? { threadId: selected.threadId, turnId } : null;
 }
 

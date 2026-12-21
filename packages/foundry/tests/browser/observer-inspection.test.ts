@@ -20,13 +20,11 @@ import { createViewer } from '../../src/viewer/server';
 import { releaseAll } from '../helpers/release-all';
 
 // Opt-in browser evidence (FOUNDRY_QA_PLAYWRIGHT). Production runtime, viewer,
-// HTTP, SQLite and WebSocket with a controlled reviewer and executor: proves an
-// open observer sees externally admitted work and can inspect historical versus
-// current learning. Not native latency, model or retention evidence.
+// HTTP, SQLite and WebSocket with a controlled executor: proves an open observer
+// sees externally admitted work. Not native latency, model or retention evidence.
 const { chromium } = createRequire(import.meta.url)(
   process.env.FOUNDRY_QA_PLAYWRIGHT ?? 'playwright',
 );
-const fact = 'Zephyr rollback requires migration order C before B.';
 
 async function fixture(name: string, withNative = false) {
   const output = resolve('.foundry/qa', `${name}-${new Date().toISOString().replaceAll(':', '-')}`);
@@ -61,31 +59,11 @@ async function fixture(name: string, withNative = false) {
     const events = new EventStream();
     const inputs: LLMMessage[][] = [];
     let native: NativeEvidence | undefined;
-    let release!: (result: string) => void;
-    const held = new Promise<string>((r) => {
-      release = r;
-    });
-    let reviews = 0;
     const manager = new ThreadRuntimeManager({
       config,
       log() {},
       warn() {},
       eventStream: events,
-      learning: { timeoutMs: 5, hardTimeoutMs: 120_000 },
-      codeWardens: [{ domain: 'conventions', layerId: 'conventions', guardTriggers: [] }],
-      llm: {
-        id: 'controlled-review',
-        async complete(messages) {
-          return {
-            model: 'controlled',
-            content: messages.some((m) => m.content.includes('## Completed work'))
-              ? ++reviews === 1
-                ? await held
-                : 'NO_COMMENT'
-              : '{"domains":["conventions"],"layers":["conventions"],"snippets":[],"confidence":1}',
-          };
-        },
-      },
     });
     const factory = new ThreadFactory({
       stack,
@@ -120,7 +98,6 @@ async function fixture(name: string, withNative = false) {
     });
     const thread = factory.create('main');
     setupCleanup.push(['runtime', () => manager.disposeAll()]);
-    const owned = manager.get('main')!;
     const harness = new Harness(thread);
     harness.setDefaultExecutor('worker');
     const configDir = join(output, 'state');
@@ -167,7 +144,7 @@ async function fixture(name: string, withNative = false) {
       checks: [],
       errors: [] as string[],
       scope:
-        'Production HTTP/SQLite/WebSocket viewer with controlled reviewer and executor; not native evidence.',
+        'Production HTTP/SQLite/WebSocket viewer with a controlled executor; not native evidence.',
     };
     const page = async (width = 1440) => {
       const p = await browser.newPage({ viewport: { width, height: 900 } });
@@ -185,9 +162,7 @@ async function fixture(name: string, withNative = false) {
       return p;
     };
     const close = async () => {
-      release('NO_COMMENT');
       const failures = await releaseAll([
-        ['learning', () => owned.learningSettled()],
         ['browser', () => browser.close()],
         ['server', () => server.stop(true)],
         ['runtime', () => manager.disposeAll()],
@@ -201,10 +176,8 @@ async function fixture(name: string, withNative = false) {
       origin,
       send,
       page,
-      owned,
       viewer,
       inputs,
-      release,
       report,
       output,
       close,
@@ -456,128 +429,3 @@ test('a reply on the thread you have open stays in it while its seen mark is sti
     await f.close();
   }
 }, 60_000);
-
-test('Turn Context shows historical pending learning that stays fixed after commit, and the thread view inspects current knowledge', async () => {
-  const f = await fixture('observer-inspection');
-  try {
-    await f.send('main', 'origin');
-    await Bun.sleep(15);
-    expect(f.owned.learningState.domains.conventions.status).toBe('delayed');
-    const immediate = await f.send('main', 'before-commit');
-    expect(immediate.meta.delivery.learningBarrier).toMatchObject({
-      outcome: 'pending',
-      waitedMs: 0,
-    });
-    const observer = await f.page();
-    await observer.goto(`${f.origin}/#thread=main`);
-    const pendingMessage = observer.locator('.chat-agent').filter({ hasText: 'OBSERVED_WORK_2' });
-    await pendingMessage.locator('.chat-trace-btn').click();
-    await observer.getByRole('button', { name: 'Turn Context', exact: true }).click();
-    const panel = observer.locator('.panel-right');
-    const before = await panel.innerText();
-    expect(before).toMatch(/\blearning\b[^\n]*\bpending\b|\bpending\b[^\n]*\blearning\b/i);
-    expect(before).toMatch(/0 ms added wait/);
-    expect(before).toMatch(/historical/i);
-    expect(before).toMatch(/conventions/);
-    f.report.checks.push({ case: 'historical-pending-visible', passed: true });
-    // Commit the fact; the selected historical record must not change.
-    f.release(
-      JSON.stringify({
-        knowledge: fact,
-        facts: [fact],
-        reason: 'Verified completed work',
-      }),
-    );
-    await f.owned.learningSettled();
-    expect(f.viewer.localStore!.knowledge('main')!.domains.conventions.content).toBe(fact);
-    await f.send('main', 'after-commit');
-    await observer
-      .locator('.chat-agent')
-      .filter({ hasText: 'OBSERVED_WORK_3' })
-      .waitFor({ timeout: 4_000 });
-    await observer.waitForTimeout(500);
-    const after = await panel.innerText();
-    expect(after).toMatch(/\blearning\b[^\n]*\bpending\b|\bpending\b[^\n]*\blearning\b/i);
-    // Post-review sits beside the frozen preparation and shows current understanding, labeled as such.
-    const historical = await panel.evaluate((el: Element) => {
-      const c = el.cloneNode(true) as Element;
-      for (const n of c.querySelectorAll('.selected-review-history')) n.remove();
-      return c.textContent ?? '';
-    });
-    expect(historical).not.toContain(fact);
-    expect(historical).not.toMatch(/learned/i);
-    expect(await panel.locator('.selected-review-current').innerText()).toContain(fact);
-    f.report.checks.push({ case: 'historical-record-unchanged-after-commit', passed: true });
-    // Current knowledge inspection in the thread view.
-    await observer.getByRole('button', { name: 'Clear', exact: true }).click();
-    const current = observer.locator('.panel-right');
-    await current.locator('.rp-reference > summary').click();
-    await current
-      .locator('.detail-section-title')
-      .filter({ hasText: /^Thread knowledge \(current\)$/ })
-      .waitFor();
-    await current.getByText(/^conventions: /).waitFor();
-    const text = await current.innerText();
-    // The controlled reviewer answers NO_COMMENT on the post-commit work, so the live
-    // status is no-comment while the durable revision remains the committed fact.
-    expect(text).toMatch(/Review status\s*\n?\s*no-comment/i);
-    expect(text).toMatch(/Latest committed revision\s*\n?\s*1 by conventions-reviewer/);
-    expect(text).toMatch(/Native outcome\s*\n?\s*unknown/);
-    expect(text).not.toMatch(/acknowledged by/i);
-    await current
-      .locator('.detail-section-title')
-      .filter({ hasText: /^Requested review configuration/ })
-      .click();
-    // After the post-commit review, the segment is the copy frozen at that review's
-    // admission (base revision 1); without a job it would be the latest durable commit.
-    await current
-      .locator('.detail-section-title')
-      .filter({
-        hasText: /^Thread knowledge \((frozen at review admission|latest durable commit)\)$/,
-      })
-      .click();
-    const expanded = await current.innerText();
-    expect(expanded).toContain(
-      'Requested by Foundry for this review; the native engine has not acknowledged these values.',
-    );
-    expect(expanded).toContain(fact);
-    // Section titles render uppercase via CSS; innerText reflects that transform.
-    expect(expanded).toMatch(/Review instructions/i);
-    expect(expanded).toMatch(/Configured domain knowledge/i);
-    f.report.checks.push({ case: 'current-knowledge-inspection', passed: true });
-    // Layout at three widths: no horizontal overflow, no page errors.
-    for (const width of [333, 390, 1440]) {
-      const p = await f.page(width);
-      await p.goto(`${f.origin}/#thread=main`);
-      await p
-        .locator('.chat-agent')
-        .filter({ hasText: 'OBSERVED_WORK_2' })
-        .locator('.chat-trace-btn')
-        .click();
-      await p.getByRole('button', { name: 'Turn Context', exact: true }).click();
-      await p
-        .locator('.panel-right')
-        .getByText(/Learning at this turn/)
-        .first()
-        .waitFor();
-      let overflow = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
-      await p.screenshot({ path: join(f.output, `turn-context-${width}.png`), fullPage: true });
-      await p.getByRole('button', { name: 'Clear', exact: true }).click();
-      await p.locator('.rp-reference > summary').click();
-      await p
-        .locator('.panel-right')
-        .getByText(/^conventions: /)
-        .waitFor();
-      overflow =
-        overflow || (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1));
-      await p.screenshot({ path: join(f.output, `knowledge-${width}.png`), fullPage: true });
-      f.report.checks.push({ case: 'layout', width, overflow });
-      expect(overflow).toBe(false);
-      await p.close();
-    }
-    expect(f.report.errors).toEqual([]);
-    f.report.passed = true;
-  } finally {
-    await f.close();
-  }
-}, 120_000);

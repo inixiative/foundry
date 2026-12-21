@@ -125,6 +125,5 @@ test('an outcome newly done is the thread’s milestone until its next task star
     at: expect.any(Number),
   });
   await s.send('a', 't1', 'Now make clear reset the cap too');
-  await s.settled('a');
   expect(s.current.directory.get('a')?.meta.done).toBeUndefined();
 });

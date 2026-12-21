@@ -523,22 +523,6 @@ body {
   background: var(--text-dimmer);
 }
 
-.chorus-dev-badge {
-  font-size: 9px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-  padding: 1px 5px;
-  margin-left: 4px;
-  border-radius: 3px;
-  color: var(--accent);
-  background: var(--accent-dim);
-}
-.chorus-dev-badge--failing {
-  color: var(--warn);
-  background: var(--warn-dim);
-}
-
 .thread-add-form {
   display: flex;
   flex-direction: column;
@@ -5202,11 +5186,6 @@ body {
   stroke: var(--err);
   stroke-opacity: 0.7;
 }
-.graph-edge--feedback path {
-  stroke: var(--accent);
-  stroke-dasharray: 5 3;
-  stroke-opacity: 0.8;
-}
 .graph-edge--folded path {
   stroke-dasharray: 3 3;
 }
@@ -5220,22 +5199,6 @@ body {
   paint-order: stroke;
   stroke: var(--bg);
   stroke-width: 3px;
-}
-
-.graph-lane {
-  fill: var(--surface);
-  stroke: var(--line);
-  stroke-width: 0.5;
-}
-.graph-lane-label {
-  fill: var(--text-dim);
-  font-size: 10px;
-  font-family: var(--font);
-}
-.graph-turn-label {
-  fill: var(--text-dimmer);
-  font-size: 9px;
-  font-family: var(--font);
 }
 
 .graph-controls {
@@ -5365,9 +5328,6 @@ body {
 }
 .graph-task--in_progress .graph-task-status {
   color: var(--accent);
-}
-.graph-caption--warn {
-  color: var(--warn);
 }
 
 /* Thread names and linked work */
@@ -7722,9 +7682,6 @@ a.thread-ref:hover {
 .system-strip-dot.band-chorus-dot {
   width: 7px;
   height: 7px;
-}
-.band-chorus .chorus-dev-badge {
-  margin-left: 2px;
 }
 .band-chorus-count,
 .band-chorus-layer-count {

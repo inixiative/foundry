@@ -293,8 +293,8 @@ export interface RoleView {
   readonly included: Readonly<Record<CompositionSlot, readonly string[]>>;
   /**
    * Whether a slot carries Claude Code's instruction preamble: only an instructions slot that composes
-   * general files (CLAUDE.md and the like). A role that takes none (a region Warden) reads its
-   * brief without "these instructions OVERRIDE any default behavior" over its charter.
+   * general files (CLAUDE.md and the like). A role that takes none reads
+   * its role files without "these instructions OVERRIDE any default behavior" over them.
    */
   readonly framed: Readonly<Record<CompositionSlot, boolean>>;
   /** False for a role that takes no general files in any slot: none reach it by import or slotted source either. */
@@ -393,8 +393,8 @@ export async function composeRoleView(
         ? EMPTY_STACK
         : await discoverInstructionStack({ ...discover, slot, unslotted: general });
   }
-  // A role that takes no general files in any slot (a region Warden) takes none by
-  // any other route either: not as an `@` import of its brief, not as a slotted source.
+  // A role that takes no general files in any slot takes none by any other route either: not as an
+  // `@` import of a role file, not as a slotted source.
   const takesNoGeneral = COMPOSITION_SLOTS.every((slot) => {
     const general = generals[slot];
     return general !== 'all' && !general.length;
@@ -520,12 +520,11 @@ export function instructionStackReport(
 
 /**
  * A role's two slots, and every later load at the same place, share one composition while nothing it
- * read has changed (`roleViewChanged`): the minute's roster refresh re-composed every Warden's view
- * from disk, a 3-4 s stall on a large project. Oldest dropped past the cap.
+ * read has changed (`roleViewChanged`). Oldest dropped past the cap.
  */
 const SHARED_VIEW_CAP = 2048;
 const sharedViews = new Map<string, { view: Promise<RoleView>; settled?: RoleView }>();
-/** Advances whenever a caller says the files changed (`invalidateComposition`). */
+/** Advances whenever a caller says the files changed (`forgetSharedRoleViews`). */
 let generation = 0;
 /** Drop shared compositions and mark every composed slot changed, so the next load reads the files again. */
 export function forgetSharedRoleViews(): void {
@@ -621,7 +620,7 @@ export function instructionStackSource(
     id,
     bind: (next) => instructionStackSource(id, options, next),
     // Checked before every assembly: an edited, added or removed instruction or role file, a moved
-    // cwd or project, a changed thread role or worker, or an `invalidateComposition()` makes the
+    // cwd or project, a changed thread role or worker, or a `forgetSharedRoleViews()` makes the
     // slot re-read on the next turn.
     changed: () =>
       !!loaded &&
@@ -687,7 +686,7 @@ function deliveredPicks(
   role: string,
   delivered: readonly CompositionSlot[],
 ): RoleComposition {
-  const { budget: _budget, thread: _thread, ...picks } = roleComposition(config.composition, role);
+  const { thread: _thread, ...picks } = roleComposition(config.composition, role);
   for (const other of COMPOSITION_SLOTS) if (!delivered.includes(other)) picks[other] = false;
   return picks;
 }

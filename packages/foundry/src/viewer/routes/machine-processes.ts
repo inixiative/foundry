@@ -5,13 +5,9 @@
  */
 import type { Hono } from 'hono';
 import { fetchProcessTable, type ProcessRow } from '../../providers/process-table';
-import type { ProjectHostState } from '../../providers/project-warden-hosts';
 import { machineProcesses } from '../machine-processes';
 
 export interface MachineProcessRouteDeps {
-  /** The project Warden hosts' snapshot (`ProjectWardenHosts.snapshot`), when they run. */
-  readonly hosts?: () => { projects: Record<string, ProjectHostState> } | undefined;
-  readonly projectLabel: (projectId: string) => string | undefined;
   /**
    * Every native session binding (`FileExternalSessionStore.all`, `sessions.json`, held in memory):
    * the id a thread's CLI is resumed with, by its Foundry session key `<thread id>:…`.
@@ -43,10 +39,7 @@ export function registerMachineProcessRoutes(app: Hono, deps: MachineProcessRout
     const threadBySession = new Map(
       bindings.map((b) => [b.externalSessionId, b.threadId.split(':')[0] ?? b.threadId]),
     );
-    const hosts = deps.hosts?.()?.projects;
     const root = machineProcesses(rows, process.pid, {
-      ...(hosts ? { hosts } : {}),
-      projectLabel: deps.projectLabel,
       threadOfSession: (sessionId) => threadBySession.get(sessionId),
       threadName: deps.threadName,
     });

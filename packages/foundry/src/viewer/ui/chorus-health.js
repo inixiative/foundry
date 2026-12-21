@@ -6,8 +6,8 @@
 /**
  * A degraded chorus in words (FEAT-008). Pure: reads the `chorus` the message index puts on an agent
  * row (`TurnChorus`: every degraded row of the turn, and which are still open) and says which Wardens
- * went unheard, at which layer, and why. The turn went on without them; Retry asks them again, from
- * the one prompt in the strip above the composer.
+ * went unheard, at which layer, and why, or that a whole call was. The turn went on without them;
+ * Retry asks them again, from the one prompt in the strip above the composer.
  */
 
 const KIND = { timeout: 'timed out', error: 'failed', 'not-started': 'not started' };
@@ -15,9 +15,11 @@ const KIND = { timeout: 'timed out', error: 'failed', 'not-started': 'not starte
 /** One Warden in words: "security (Layer 1 timed out)". */
 export function wardenLine(warden) {
   const layer = typeof warden.layer === 'number' ? `Layer ${warden.layer} ` : '';
-  const spoke = warden.silent === false ? '; spoke from Layer 1 only, unconfirmed' : '';
-  return `${warden.domain} (${layer}${KIND[warden.kind] ?? 'failed'}${spoke})`;
+  return `${warden.domain} (${layer}${KIND[warden.kind] ?? 'failed'})`;
 }
+
+/** A call that brought back no result: no Warden was heard on it. */
+const unheardLine = (call) => `the Wardens were not heard: ${call.reason}`;
 
 const MOMENT = {
   'user-message': 'on the message',
@@ -38,14 +40,17 @@ export function chorusNotice(chorus) {
   const still = notices.filter((n) => open.has(n.rowId));
   if (still.length) {
     const parts = still.map((n) =>
-      `${MOMENT[n.trigger] ?? ''} ${n.degraded.map(wardenLine).join(', ')}`.trim(),
+      `${MOMENT[n.trigger] ?? ''} ${[...n.unanswered.map(unheardLine), ...n.degraded.map(wardenLine)].join(', ')}`.trim(),
     );
     const wardens = new Set(still.flatMap((n) => n.degraded.map((d) => d.domain)));
-    const silent = still.some((n) => n.degraded.some((d) => d.silent !== false));
+    const unanswered = still.flatMap((n) => n.unanswered);
     return {
       state: 'open',
-      count: wardens.size,
-      text: `Some Wardens went unheard on this turn: ${parts.join('; ')}. The turn went on without ${silent ? 'them' : 'their confirmation'}.`,
+      // What the strip says after "On the last turn, ".
+      line: unanswered.length
+        ? unheardLine(unanswered[0])
+        : `${wardens.size} Warden${wardens.size === 1 ? '' : 's'} went unheard`,
+      text: `Some Wardens went unheard on this turn: ${parts.join('; ')}. The turn went on without them.`,
     };
   }
   return null;

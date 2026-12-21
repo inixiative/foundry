@@ -5,32 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalSessionStore } from '../src/persistence/local-session-store';
 import { guardOutcomes } from '../src/viewer/ui/inspector-data.js';
-import { m0Scenario, noComment } from './helpers/m0-warden-loop';
-
-test('a configured request-journal failure withholds learning before admitting any reviewer and keeps the thread', async () => {
-  const f = await m0Scenario({ review: () => noComment });
-  const runtime = f.current.manager.get('a')!;
-  const store = f.current.localStore!;
-  try {
-    // Reject the actual SQLite write, not an absent optional persistence adapter.
-    (store as unknown as { db: Database }).db.exec(`
-      CREATE TRIGGER reject_requested BEFORE INSERT ON session_learning
-      WHEN json_extract(NEW.record, '$.content.decision') = 'requested'
-      BEGIN SELECT RAISE(ABORT, 'CONTROLLED_REQUESTED_WRITE_REFUSAL'); END
-    `);
-    await f.send('a', 'write-failure', 'Continue');
-    await runtime.learningSettled();
-    expect(runtime.disposed).toBe(false);
-    expect(f.calls.filter((call) => call.phase === 'post')).toHaveLength(0);
-    expect(
-      store
-        .learningHistory('a')
-        .filter((row) => (row.signal.content as { decision?: string }).decision === 'learned'),
-    ).toHaveLength(0);
-  } finally {
-    await f.close();
-  }
-});
 
 test('phase idempotency includes immutable turn, dispatch and phase associations', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'phase-identity-contract-'));
@@ -75,7 +49,7 @@ test('phase idempotency includes immutable turn, dispatch and phase associations
   }
 });
 
-test('guard history joins the referenced input and preserves another same-domain pending request', () => {
+test('guard history joins the outcome to the request it references, never another of the same moment', () => {
   const observation = {
     momentId: 'original-signal',
     tool: 'Write',
@@ -88,7 +62,6 @@ test('guard history joins the referenced input and preserves another same-domain
     id,
     phase: 'guard-request',
     record: {
-      domain: 'architecture',
       observation,
       correlation: 'live-dispatch',
       request: {
@@ -108,13 +81,12 @@ test('guard history joins the referenced input and preserves another same-domain
       observation,
       correlation: 'live-dispatch',
       status: 'reported',
-      requests: { architecture: 'request-1' },
+      requestRecord: 'request-1',
       outcomes: [
         {
           domain: 'architecture',
           outcome: { status: 'answered', result: 'all-clear' },
           findings: 0,
-          requestRecord: 'request-1',
         },
       ],
     },
@@ -128,12 +100,13 @@ test('guard history joins the referenced input and preserves another same-domain
       ],
     },
   });
-  const outcomes = (actual ?? []).flatMap((entry) => entry.outcomes);
-  expect(
-    outcomes.find((entry) => entry.outcome?.status === 'answered')?.request.messages[0].content,
-  ).toBe('ORIGINAL_REQUEST');
-  expect(outcomes.filter((entry) => entry.outcome === null)).toHaveLength(1);
-  expect(outcomes.find((entry) => entry.outcome === null)?.request.messages[0].content).toBe(
-    'SECOND_REQUEST',
-  );
+  // Joined only through the outcome's own reference, never to the latest request of the moment.
+  expect(actual).toHaveLength(1);
+  expect(actual![0]).toMatchObject({
+    status: 'reported',
+    reference: 'resolved',
+    requestRecord: 'request-1',
+    outcomes: [{ domain: 'architecture', outcome: { status: 'answered', result: 'all-clear' } }],
+  });
+  expect(actual![0]!.request.messages[0].content).toBe('ORIGINAL_REQUEST');
 });

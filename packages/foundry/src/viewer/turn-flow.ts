@@ -4,24 +4,18 @@
  * @partOf feature:threads, feature:viewer
  */
 import { type NativeEvidence, toolInputPaths, WRITE_TOOLS } from '@inixiative/foundry-core';
-import type { LearningState, ThreadKnowledgeBundle } from '../agents/thread-runtime';
 import { REDUCED_PHASE } from '../archives/reduced-middleware';
-import type {
-  LocalSessionStore,
-  StoredLearning,
-  TurnFlowRecord,
-} from '../persistence/local-session-store';
+import type { LocalSessionStore, TurnFlowRecord } from '../persistence/local-session-store';
 
 /**
  * Bounded projection of the owned journal for the viewer's graph panel (`flow:<threadId>`).
  * Recorded fields only, in the shapes the inspector already reads (phase rows, the sealed plan,
- * the delivery record, learning signals), minus the heavy payloads: provider request messages and
+ * the delivery record), minus the heavy payloads: provider request messages and
  * Warden segments become counts, long text is clipped. The full record stays one click away on the
  * turn-detail route.
  */
 
 export const FLOW_TURNS = 16;
-export const FLOW_LEARNING = 200;
 const MAX_TEXT = 600;
 const MAX_ITEMS = 64;
 const MAX_DEPTH = 8;
@@ -161,7 +155,7 @@ export function turnFiles(history: readonly NativeEvidence[]): TurnFile[] {
 export const FLOW_TOOL_NAMES: readonly string[] = [...Object.keys(TASK_SOURCES), ...WRITE_TOOLS];
 
 // ---------------------------------------------------------------------------
-// Turn, learning and knowledge projections
+// Turn projections
 // ---------------------------------------------------------------------------
 
 type Span = {
@@ -288,112 +282,19 @@ export function readTurn(store: LocalSessionStore, threadId: string, turnId: str
   }
 }
 
-/** One learning outcome: what the inspector's learning entries read, without the review job's inputs or knowledge text. */
-export function slimLearning(entry: StoredLearning) {
-  const content = isObject(entry.signal.content) ? entry.signal.content : {};
-  const job = isObject(content.job) ? content.job : null;
-  const base = isObject(job?.base) ? job.base : null;
-  const evidence = isObject(content.evidence) ? content.evidence : null;
-  const picked: Record<string, unknown> = Object.fromEntries(
-    ['domain', 'decision', 'revision', 'reason', 'author', 'at', 'persistence', 'admission']
-      .filter((key) => content[key] !== undefined)
-      .map((key) => [key, slim(content[key])]),
-  );
-  if (evidence)
-    picked.evidence = Object.fromEntries(
-      ['kind', 'id', 'messageId', 'agentId', 'ok', 'timestamp']
-        .filter((key) => evidence[key] !== undefined)
-        .map((key) => [key, evidence[key]]),
-    );
-  if (job)
-    picked.job = {
-      id: job.id,
-      ...(base ? { base: { revision: base.revision, hash: base.hash } } : {}),
-    };
-  if (content.request !== undefined) picked.request = slimRequest(content.request);
-  return {
-    storedAt: entry.storedAt,
-    signal: { id: entry.signal.id, kind: entry.signal.kind, content: picked },
-  };
-}
-
-/** Committed revision per domain; the knowledge text stays in the journal. */
-export function slimKnowledge(bundle: ThreadKnowledgeBundle | undefined) {
-  if (!bundle) return null;
-  return {
-    capturedAt: bundle.capturedAt,
-    domains: Object.fromEntries(
-      Object.entries(bundle.domains).map(([domain, snapshot]) => [
-        domain,
-        {
-          revision: snapshot.revision,
-          hash: snapshot.hash,
-          author: snapshot.author,
-          updatedAt: snapshot.updatedAt,
-          chars: snapshot.content.length,
-        },
-      ]),
-    ),
-  };
-}
-
-/** Live review status per domain, without the job's inputs. */
-export function slimReview(state: LearningState | undefined) {
-  if (!state) return null;
-  return Object.fromEntries(
-    Object.entries(state.domains).map(([domain, s]) => [
-      domain,
-      { status: s.status, queued: s.queued, closed: s.closed ?? false },
-    ]),
-  );
-}
-
 export interface FlowJournal {
   store: LocalSessionStore | null;
-  /** The thread runtime's live learning state, when a runtime owns the thread. */
-  learningState?: (threadId: string) => LearningState | undefined;
-  /** Why the thread's learning is quarantined; its learning is then withheld, as the knowledge route withholds it. */
-  blocked?: (threadId: string) => string | undefined;
 }
 
-/** Learning history, committed revisions and live review status, or why they are withheld or unreadable. */
-export function readLearning(journal: FlowJournal, threadId: string, history = true) {
-  const blocked = journal.blocked?.(threadId);
-  if (blocked)
-    return { learning: [], knowledge: null, review: null, learningError: clip(blocked, 300) };
-  try {
-    return {
-      learning: history
-        ? journal.store!.learningHistory(threadId, FLOW_LEARNING).map(slimLearning)
-        : [],
-      knowledge: slimKnowledge(journal.store!.knowledge(threadId)),
-      review: slimReview(journal.learningState?.(threadId)),
-      learningError: null,
-    };
-  } catch (error) {
-    return {
-      learning: [],
-      knowledge: null,
-      review: null,
-      learningError: clip(error instanceof Error ? error.message : String(error), 300),
-    };
-  }
-}
-
-/** A thread's recent turns, learning history, committed knowledge and live review state. One unreadable turn or
- * learning row is reported in place; the rest of the thread still shows. */
+/** A thread's recent turns. One unreadable turn is reported in place; the rest of the thread still shows. */
 export function flowSnapshot(journal: FlowJournal, threadId: string) {
   const { store } = journal;
-  const limits = { turns: FLOW_TURNS, learning: FLOW_LEARNING };
+  const limits = { turns: FLOW_TURNS };
   if (!store)
     return {
       threadId,
       journal: 'unavailable' as const,
       turns: [],
-      learning: [],
-      knowledge: null,
-      review: null,
-      learningError: null,
       limits,
     };
   let ids: string[];
@@ -405,10 +306,6 @@ export function flowSnapshot(journal: FlowJournal, threadId: string) {
       journal: 'error' as const,
       error: clip(error instanceof Error ? error.message : String(error), 300),
       turns: [],
-      learning: [],
-      knowledge: null,
-      review: null,
-      learningError: null,
       limits,
     };
   }
@@ -420,7 +317,6 @@ export function flowSnapshot(journal: FlowJournal, threadId: string) {
     threadId,
     journal: 'available' as const,
     turns,
-    ...readLearning(journal, threadId),
     limits,
   };
 }

@@ -5,21 +5,13 @@
  */
 /**
  * The Status view's process list: the daemon and every process below it, each named for what it is
- * (a project's Warden host, a one-shot, a thread's native session, an MCP server), with its memory, CPU and age. Read from the machine's process table
- * (`providers/process-table.ts`); the project Warden hosts name their own pids, and a native session
- * resumed with `--resume <id>` is matched to its thread through the journal.
+ * (a one-shot, a thread's native session, an MCP server), with its memory, CPU and age. Read from
+ * the machine's process table (`providers/process-table.ts`); a native session resumed with
+ * `--resume <id>` is matched to its thread through the journal.
  */
 import { childrenByParent, type ProcessRow } from '../providers/process-table';
-import type { ProjectHostState } from '../providers/project-warden-hosts';
 
-export type MachineProcessRole =
-  | 'daemon'
-  | 'warden-host'
-  | 'one-shot'
-  | 'thread'
-  | 'session'
-  | 'mcp'
-  | 'other';
+export type MachineProcessRole = 'daemon' | 'one-shot' | 'thread' | 'session' | 'mcp' | 'other';
 
 export interface MachineProcess {
   readonly pid: number;
@@ -40,10 +32,6 @@ export interface MachineProcess {
 }
 
 export interface MachineProcessSources {
-  /** The project Warden hosts' states, keyed by project (and lane), as their snapshot names them. */
-  readonly hosts?: Record<string, ProjectHostState>;
-  /** A project's label, by id. */
-  readonly projectLabel?: (projectId: string) => string | undefined;
   /** The thread a native session id belongs to. */
   readonly threadOfSession?: (sessionId: string) => string | undefined;
   /** A thread's name. */
@@ -60,23 +48,13 @@ const isNativeCli = (command: string) =>
 function identify(
   row: ProcessRow,
   sources: MachineProcessSources,
-  hostByPid: Map<number, { projectId: string; state: ProjectHostState }>,
 ): Pick<MachineProcess, 'role' | 'label' | 'model' | 'threadId'> {
   const command = row.command;
   const model = flag(command, '--model');
   const withModel = model ? { model } : {};
-  const host = hostByPid.get(row.pid);
-  if (host) {
-    const project = sources.projectLabel?.(host.projectId) ?? host.projectId;
-    return {
-      role: 'warden-host',
-      label: `Wardens · ${project}${host.state.lane ? ` (${host.state.lane})` : ''}`,
-      ...withModel,
-    };
-  }
   if (isNativeCli(command)) {
     if (flag(command, '--max-turns') === '1')
-      return { role: 'one-shot', label: 'Warden one-shot', ...withModel };
+      return { role: 'one-shot', label: 'One-shot', ...withModel };
     const resumed = flag(command, '--resume');
     if (resumed) {
       const threadId = sources.threadOfSession?.(resumed);
@@ -122,14 +100,6 @@ export function machineProcesses(
   const root = table.find((row) => row.pid === rootPid);
   if (!root) return undefined;
   const children = childrenByParent(table);
-  const hostByPid = new Map<number, { projectId: string; state: ProjectHostState }>();
-  for (const [key, state] of Object.entries(sources.hosts ?? {}))
-    if (state.pid !== undefined)
-      // A lane's snapshot key is `<project> (<lane>)`; the label names the lane from its state.
-      hostByPid.set(state.pid, {
-        projectId: state.lane ? key.replace(` (${state.lane})`, '') : key,
-        state,
-      });
   const seen = new Set<number>();
   const build = (row: ProcessRow, isRoot: boolean): MachineProcess => {
     seen.add(row.pid);
@@ -139,7 +109,7 @@ export function machineProcesses(
     const rssMb = Math.round(row.rssKb / 1024);
     const what = isRoot
       ? { role: 'daemon' as const, label: 'Foundry daemon' }
-      : identify(row, sources, hostByPid);
+      : identify(row, sources);
     return {
       pid: row.pid,
       ...what,

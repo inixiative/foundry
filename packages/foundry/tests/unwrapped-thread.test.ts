@@ -17,6 +17,7 @@ import {
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
 import { FEEDBACK_ROLE, FORGE_MASTER_ROLE } from '../src/prompts/instruction-settings';
 import { defaultAgents, type FoundryConfig, starterConfig } from '../src/viewer/config';
+import { fakeChorus } from './helpers/fake-chorus';
 
 /** A fresh install: the starter config and its one executor, nothing else. */
 function fresh(): FoundryConfig {
@@ -30,16 +31,12 @@ function harness(
   secretNote?: (messageId: string) => string | undefined,
   role?: string,
   threadWorker?: string,
+  projectId?: string,
 ) {
-  const decisions: string[] = [];
+  // The project's hosted Chorus, serving only while `serving.on`: a thread asks it only then.
+  const chorus = fakeChorus(['conventions']);
+  const serving = { on: false };
   const central: Array<{ messages: LLMMessage[]; opts?: CompletionOpts }> = [];
-  const decision: LLMProvider = {
-    id: 'decisions',
-    async complete(_messages, opts) {
-      decisions.push(opts?.threadId ?? '');
-      return { content: '{"layers":[],"domains":[],"confidence":1}', model: 'luna' };
-    },
-  };
   const worker: LLMProvider = {
     id: 'central',
     async complete(messages, opts) {
@@ -50,15 +47,11 @@ function harness(
   const sourceResolver: SourceResolver = (id, cfg) =>
     cfg.sources[id] ? { id, load: async () => cfg.sources[id]!.uri } : null;
   const stack = new ContextStack(buildLayers(config, { sourceResolver }));
-  const providers = new Map<string, LLMProvider>([
-    [decision.id, decision],
-    [worker.id, worker],
-  ]);
+  const providers = new Map<string, LLMProvider>([[worker.id, worker]]);
   if (threadWorker) providers.set(threadWorker, { ...worker, id: threadWorker });
   const manager = new ThreadRuntimeManager({
     config,
-    llm: decision,
-    providers,
+    chorusRemote: () => (serving.on ? chorus.remote : undefined),
     ...(secretNote ? { secretNote } : {}),
     log() {},
     warn() {},
@@ -72,12 +65,13 @@ function harness(
   });
   const thread = factory.create('lead', {
     cwd: '/tmp',
+    ...(projectId ? { projectId } : {}),
     ...(role ? { role } : {}),
     ...(threadWorker ? { worker: threadWorker } : {}),
   });
   const h = new Harness(thread);
   h.setDefaultExecutor('executor');
-  return { thread, harness: h, manager, decisions, central };
+  return { thread, harness: h, manager, chorusCalls: chorus.sent, serving, central };
 }
 
 test('a fresh install has one executor that inherits the defaults, and no layers or sources', () => {
@@ -90,8 +84,8 @@ test('a fresh install has one executor that inherits the defaults, and no layers
   expect(config.sources).toEqual({});
 });
 
-test('an unwrapped thread sends the message as typed with only the session briefing: no decision call, no other context, no thread-state', async () => {
-  const { thread, harness: h, manager, decisions, central } = harness(fresh());
+test('an unwrapped thread sends the message as typed with only the session briefing: no chorus call, no other context, no thread-state', async () => {
+  const { thread, harness: h, manager, chorusCalls, central } = harness(fresh());
   try {
     const result = await h.send({ id: 'm1', payload: 'Add a login endpoint' });
     expect(result.result.output).toBe('done');
@@ -100,7 +94,7 @@ test('an unwrapped thread sends the message as typed with only the session brief
       'ingress',
       'execute',
     ]);
-    expect(decisions).toEqual([]);
+    expect(chorusCalls).toEqual([]);
     expect(central).toHaveLength(1);
     expect(central[0]!.messages).toEqual([
       { role: 'system', content: FOUNDRY_TOOLS_NOTE },
@@ -122,12 +116,12 @@ test("a scope's thread holds its brief as a standing layer beside the session br
     thread,
     harness: h,
     manager,
-    decisions,
+    chorusCalls,
     central,
   } = harness(fresh(), undefined, FEEDBACK_ROLE);
   try {
     await h.send({ id: 'm1', payload: 'What is in the inbox?' });
-    expect(decisions).toEqual([]);
+    expect(chorusCalls).toEqual([]);
     expect(central[0]!.opts?.delivery?.standing.map((part) => part.id)).toEqual([
       'foundry-tools',
       SCOPE_BRIEF_LAYER,
@@ -178,14 +172,14 @@ test("the Forge Master's brief follows a settings edit on the next turn; a Feedb
   }
 });
 
-test('an unwrapped thread still carries the secret reminder after the message, once, with no decision call', async () => {
+test('an unwrapped thread still carries the secret reminder after the message, once, with no chorus call', async () => {
   const notes = new Map([
     ['m1', 'Foundry: this message held a secret the person sent without $$.'],
   ]);
   const {
     harness: h,
     manager,
-    decisions,
+    chorusCalls,
     central,
   } = harness(fresh(), (id) => {
     const note = notes.get(id);
@@ -195,7 +189,7 @@ test('an unwrapped thread still carries the secret reminder after the message, o
   try {
     await h.send({ id: 'm1', payload: 'deploy with †m1.1' });
     await h.send({ id: 'm2', payload: 'and again' });
-    expect(decisions).toEqual([]);
+    expect(chorusCalls).toEqual([]);
     expect(central[0]!.messages.at(-1)).toEqual({
       role: 'user',
       content:
@@ -223,11 +217,11 @@ test('a configured layer wraps the thread: thread-state is assembled', async () 
     uri: 'RULES_TEXT',
     enabled: true,
   };
-  const { thread, harness: h, manager, decisions, central } = harness(config);
+  const { thread, harness: h, manager, chorusCalls, central } = harness(config);
   try {
     for (const layer of thread.stack.layers) await layer.warm?.();
     await h.send({ id: 'm1', payload: 'Add a login endpoint' });
-    expect(decisions).toEqual([]);
+    expect(chorusCalls).toEqual([]);
     expect(thread.stack.layers.map((layer) => layer.id)).toEqual([
       'thread-state',
       'rules',
@@ -235,6 +229,44 @@ test('a configured layer wraps the thread: thread-state is assembled', async () 
     ]);
     const system = central[0]!.messages.find((message) => message.role === 'system');
     expect(system?.content).toContain('RULES_TEXT');
+  } finally {
+    manager.disposeAll();
+  }
+});
+
+test("whether a project's thread is wrapped follows its hosted Chorus, read live: none serving, it is unwrapped and nothing is asked", async () => {
+  const config = fresh();
+  config.projects.P = { id: 'P', path: '/tmp', chorus: { enabled: true } };
+  const {
+    thread,
+    harness: h,
+    manager,
+    chorusCalls,
+    serving,
+    central,
+  } = harness(config, undefined, undefined, undefined, 'P');
+  try {
+    await h.send({ id: 'm1', payload: 'Add a login endpoint' });
+    expect(chorusCalls).toEqual([]);
+    expect(thread.stack.layers.map((layer) => layer.id)).toEqual(['foundry-tools']);
+    expect(central[0]!.messages.at(-1)).toEqual({ role: 'user', content: 'Add a login endpoint' });
+    // The hosted Chorus serves now: the next turn holds the reception charter and asks it.
+    serving.on = true;
+    await h.send({ id: 'm2', payload: 'Add a logout endpoint' });
+    expect(chorusCalls.map((call) => call.operation)).toContain('chorus.advise');
+    expect(thread.stack.layers.map((layer) => layer.id)).toContain('chorus-reception');
+    const system = central[1]!.messages
+      .filter((message) => message.role === 'system')
+      .map((message) => message.content)
+      .join('\n');
+    expect(system).toContain('# Chimes from the Warden chorus');
+    // It stops serving: nothing is asked; the standing reception charter stays, so a host that
+    // stops answering for a while never changes the session's standing context.
+    chorusCalls.length = 0;
+    serving.on = false;
+    await h.send({ id: 'm3', payload: 'Add a reset endpoint' });
+    expect(chorusCalls).toEqual([]);
+    expect(thread.stack.layers.map((layer) => layer.id)).toContain('chorus-reception');
   } finally {
     manager.disposeAll();
   }

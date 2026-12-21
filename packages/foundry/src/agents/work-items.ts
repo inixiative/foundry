@@ -23,7 +23,7 @@ import {
 import { classifyTool } from '../turns/tool-gate';
 import type { ConsumedSettings } from '../viewer/config';
 import type { WorkItemMoment } from './flow-orchestrator';
-import type { ToolObservation } from './warden';
+import type { ToolObservation } from './tool-activity';
 
 /** Where tickets and specs are usually written in a repository: prose files only, never test specs. */
 export const DEFAULT_CONSUMED_PATHS: readonly string[] = Object.freeze([

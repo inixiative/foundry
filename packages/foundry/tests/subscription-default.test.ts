@@ -7,25 +7,18 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { regionRoleId } from '../src/agents/region-roster';
 import { defaultProfileSource } from '../src/providers/default-profiles';
 import { NativeAuthentication } from '../src/providers/native-authentication';
 import {
   ClaudeCodeSessionAdapter,
   InMemoryExternalSessionStore,
 } from '../src/providers/session-adapter';
-import {
-  PROJECT_HOST_DEFAULTS,
-  resolveSubscriptionPolicy,
-} from '../src/providers/subscription-policy';
+import { resolveSubscriptionPolicy } from '../src/providers/subscription-policy';
 import { ConfigStore, defaultConfig, starterConfig, validateConfig } from '../src/viewer/config';
-import { resolveProjectView } from '../src/viewer/config-resolve';
-import { writeRegions } from './helpers/regions';
 import { subscriptionTransport } from './helpers/subscription-transport';
 
 const roots: string[] = [];
@@ -47,13 +40,11 @@ function userHome() {
 }
 
 test("a fresh configuration is subscription-only: Claude worker and Claude Haiku 5.5 decisions on the user's own login", () => {
-  const root = userHome(),
-    cwd = join(root, 'project');
-  mkdirSync(cwd);
+  const root = userHome();
   const config = defaultConfig();
   expect(config.apiTokens).toBeUndefined();
   expect(() => validateConfig(config)).not.toThrow();
-  const resolved = resolveSubscriptionPolicy(config, { startup: true, cwd })!;
+  const resolved = resolveSubscriptionPolicy(config, { startup: true })!;
   expect(resolved.workers['claude-code']).toMatchObject({
     runtime: 'claude',
     mode: 'native-profile',
@@ -61,19 +52,7 @@ test("a fresh configuration is subscription-only: Claude worker and Claude Haiku
   });
   // Worker and decisions share the one Claude login.
   expect(resolved.workers['claude-code']).toEqual(resolved.decision);
-  expect(resolved.policy).toEqual({
-    model: 'claude-haiku-5-5',
-    directory: join(cwd, '.foundry', 'decision-receipts'),
-    maxCalls: 10000,
-    maxQueued: 512,
-    maxQueuedPerThread: 256,
-    maxConcurrent: 16,
-    callTimeoutMs: 60000,
-    effort: 'low',
-    // Wardens are held in project hosts (Aron, 2026-11-03).
-    projectHost: PROJECT_HOST_DEFAULTS,
-  });
-  expect(statSync(resolved.policy.directory).mode & 0o777).toBe(0o700);
+  expect(resolved.policy).toEqual({ model: 'claude-haiku-5-5' });
   expect(resolved.config.defaults).toMatchObject({
     provider: 'claude-code',
     decisionProvider: 'subscription-decisions',
@@ -81,28 +60,9 @@ test("a fresh configuration is subscription-only: Claude worker and Claude Haiku
   });
 });
 
-test("a project's region Wardens run on the subscription decision model: an enabled chorus loads under subscription-only", () => {
-  const root = userHome(),
-    project = join(root, 'project');
-  mkdirSync(project);
-  writeRegions(project, [{ id: 'locks' }]);
-  const config = defaultConfig();
-  config.projects.P = { id: 'P', path: project };
-  // Before 2026-10-18 a generated Warden carried no provider or model, so the policy refused the
-  // whole settings file once a project enabled its chorus.
-  const resolved = resolveSubscriptionPolicy(config, { cwd: project })!;
-  expect(
-    resolveProjectView(resolved.config, 'P')!.config.agents[regionRoleId('locks')],
-  ).toMatchObject({
-    kind: 'warden',
-    provider: 'subscription-decisions',
-    model: 'claude-haiku-5-5',
-  });
-});
-
 test('decisions run on the Claude login only: a Codex login or a Codex model is refused as the decision source', () => {
-  const root = userHome(),
-    config = defaultConfig();
+  userHome();
+  const config = defaultConfig();
   config.nativeAuthentication = [
     {
       ...defaultProfileSource('codex'),
@@ -111,14 +71,14 @@ test('decisions run on the Claude login only: a Codex login or a Codex model is 
     },
   ];
   config.subscriptionOnly = { decisionSourceId: config.nativeAuthentication[0]!.id };
-  expect(() => resolveSubscriptionPolicy(config, { cwd: root })).toThrow(
+  expect(() => resolveSubscriptionPolicy(config)).toThrow(
     'subscriptionOnly.decisionSourceId must be a Claude login',
   );
   // A Codex model recorded as the decision model is refused, never sent to the Claude login.
   config.subscriptionOnly = {};
   config.defaults.decisionProvider = 'subscription-decisions';
   config.defaults.decisionModel = 'gpt-5.6-luna';
-  expect(() => resolveSubscriptionPolicy(config, { cwd: root })).toThrow(
+  expect(() => resolveSubscriptionPolicy(config)).toThrow(
     'Decision model gpt-5.6-luna is a codex model; decisions run on Claude',
   );
 });
@@ -126,12 +86,12 @@ test('decisions run on the Claude login only: a Codex login or a Codex model is 
 test("the user's default profiles are referenced in place but their credential files must stay private", () => {
   const root = userHome();
   writeFileSync(join(root, '.claude', '.credentials.json'), '{}', { mode: 0o644 });
-  expect(() => resolveSubscriptionPolicy(defaultConfig(), { startup: true, cwd: root })).toThrow(
+  expect(() => resolveSubscriptionPolicy(defaultConfig(), { startup: true })).toThrow(
     'claude subscription profile unavailable',
   );
   chmodSync(join(root, '.claude', '.credentials.json'), 0o600);
   rmSync(join(root, '.claude'), { recursive: true });
-  expect(() => resolveSubscriptionPolicy(defaultConfig(), { startup: true, cwd: root })).toThrow(
+  expect(() => resolveSubscriptionPolicy(defaultConfig(), { startup: true })).toThrow(
     'claude subscription profile unavailable',
   );
   // Saving settings does not depend on this machine's logins.
@@ -146,7 +106,7 @@ test('API tokens are an explicit, exclusive opt-in', () => {
   const opted = defaultConfig();
   opted.apiTokens = true;
   expect(resolveSubscriptionPolicy(opted)).toBeUndefined();
-  opted.subscriptionOnly = { maxCalls: 5 };
+  opted.subscriptionOnly = { model: 'claude-haiku-5-5' };
   expect(() => validateConfig(opted)).toThrow('exclusive');
   const worker = defaultConfig();
   worker.defaults.provider = 'anthropic';
@@ -297,13 +257,13 @@ test('a fresh install starts subscription-only with no settings, API provider or
       await Bun.sleep(25);
     }
     expect(foundry.output).toContain(
-      `Subscription-only: workers claude-code (${join(root, '.claude')}), codex (${join(root, '.codex')}), decisions claude claude-haiku-5-5 (${join(root, '.claude')}); no API providers`,
+      `Subscription-only: workers claude-code (${join(root, '.claude')}), codex (${join(root, '.codex')}); no API providers`,
     );
     // Every usable worker's adapter is built at start; building one spawns nothing.
     expect(foundry.output).toContain('Session adapters: claude-code, codex-app-server');
-    expect(foundry.output).toContain('Librarian (subscription-decisions)');
-    expect(foundry.output).not.toContain('openai-decisions');
-    expect(foundry.output).not.toContain('Decision roles use subscription decisions');
+    expect(foundry.output).toContain(
+      "Flow: a Librarian per thread; each project's Wardens on its hosted Chorus",
+    );
     const port = foundry.output.match(/Foundry Viewer running at http:\/\/localhost:(\d+)/)?.[1];
     expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(200);
     const saved = JSON.parse(readFileSync(join(foundry.cwd, '.foundry', 'settings.json'), 'utf8'));
@@ -314,28 +274,10 @@ test('a fresh install starts subscription-only with no settings, API provider or
       decisionModel: 'claude-haiku-5-5',
     });
     expect(existsSync(foundry.probe)).toBe(false);
-    expect(statSync(join(foundry.cwd, '.foundry', 'decision-receipts')).mode & 0o777).toBe(0o700);
+    expect(existsSync(join(foundry.cwd, '.foundry', 'decision-receipts'))).toBe(false);
   } finally {
     await foundry.stop();
   }
-}, 10000);
-
-test('API tokens opted in without a key refuse startup instead of falling back to subscriptions', async () => {
-  const root = userHome(),
-    config = defaultConfig();
-  config.apiTokens = true;
-  mkdirSync(join(root, 'project', '.foundry'), { recursive: true });
-  writeFileSync(join(root, 'project', '.foundry', 'settings.json'), JSON.stringify(config), {
-    mode: 0o600,
-  });
-  const foundry = await startFoundry(root, { ANTHROPIC_API_KEY: '' });
-  const code = await foundry.child.exited;
-  await foundry.stop();
-  expect(code).not.toBe(0);
-  expect(foundry.output).toContain(
-    'Foundry decisions require ANTHROPIC_API_KEY for anthropic/claude-haiku-5-5',
-  );
-  expect(foundry.output).not.toContain('Subscription-only');
 }, 10000);
 
 test("shutdown stops live worker processes so the user's profile lock is released", async () => {

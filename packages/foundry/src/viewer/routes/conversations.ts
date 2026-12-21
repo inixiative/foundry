@@ -11,7 +11,6 @@ import {
 } from '@inixiative/integrations/contracts';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { REPOSITORY_SETTINGS_FILE } from '../../agents/region-roster';
 import type { ConversationService } from '../../conversations/service';
 import {
   conversationSettingSources,
@@ -24,7 +23,7 @@ import {
   kingdomIntegrationId,
 } from '../../providers/kingdom-installation-connection';
 import { type ConfigStore, kingdomProjectOn } from '../config';
-import { readRepositorySettings } from '../config-resolve';
+import { REPOSITORY_SETTINGS_FILE, readRepositorySettings } from '../config-resolve';
 
 const floorBody = z.strictObject({ mode: floorModeSchema.nullable() });
 const conchBody = z.strictObject({

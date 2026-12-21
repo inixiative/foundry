@@ -557,8 +557,6 @@ export const tokenUsage = signal(null);
 // Conversation — chat messages (user + agent responses)
 // Each entry: { actor: "user"|"agent", content, timestamp, traceId?, error? }
 export const messages = signal([]);
-/** Current owned learning inspection for the active thread: { threadId, payload, error, loadedAt }. Live, not historical. */
-export const knowledgeInspection = signal(null);
 export const threadContextTokens = computed(() => estimateContextTokens(messages.value));
 export const inflight = signal(0); // count of in-flight API requests
 export const sending = computed(() => inflight.value > 0); // backwards compat
@@ -1130,25 +1128,16 @@ const reconcileTimers = new Map();
 // Latest issued history request per thread; an older response never regresses a newer reconciliation.
 const reconcileRequests = new Map();
 let reconcileSequence = 0;
-let knowledgeTimer = null;
 
 function scheduleReconcile(events) {
-  const targets = new Map();
+  const targets = new Set();
   for (const event of events) {
     if (selectedDetailTarget(event, currentTrace.value?.selectedTurn, activeThreadId.value))
       requestSelectedDetail();
     const target = reconcileTargets(event);
-    if (!target) continue;
-    const current = targets.get(target.threadId) ?? { messages: false, knowledge: false };
-    targets.set(target.threadId, {
-      messages: current.messages || target.messages,
-      knowledge: current.knowledge || target.knowledge,
-    });
+    if (target) targets.add(target.threadId);
   }
-  for (const [threadId, target] of targets) {
-    if (target.messages) requestReconcile(threadId);
-    if (target.knowledge && activeThreadId.value === threadId) requestKnowledge(threadId);
-  }
+  for (const threadId of targets) requestReconcile(threadId);
 }
 
 /** Debounced per thread; a burst of events for one thread costs one fetch. */
@@ -1285,76 +1274,6 @@ export async function loadOlderMessages(threadId = activeThreadId.value) {
     if (olderRequests.get(threadId) !== requestId) return;
     _setPaging(threadId, { loading: false, error: `Older history unavailable: ${err.message}` });
   }
-}
-
-function requestKnowledge(threadId) {
-  if (knowledgeTimer) return;
-  knowledgeTimer = setTimeout(() => {
-    knowledgeTimer = null;
-    loadKnowledge(threadId);
-  }, 400);
-}
-
-// Request ownership: the latest issued request per thread owns the published
-// state. An older same-thread response, success or failure, that resolves later
-// is dropped and counted; arrival time and revision numbers are never used to
-// decide which observation is newer, so a generation change with a lower
-// revision still wins when it was requested later.
-const knowledgeRequests = new Map();
-let knowledgeSequence = 0;
-let knowledgeSuperseded = 0;
-
-/** Current owned learning from the existing knowledge endpoint. Only the latest request for the active thread may publish. */
-export async function loadKnowledge(threadId) {
-  if (!threadId) return;
-  const requestId = ++knowledgeSequence;
-  knowledgeRequests.set(threadId, requestId);
-  const current = knowledgeInspection.value;
-  if (current?.threadId === threadId) knowledgeInspection.value = { ...current, pending: true };
-  else if (activeThreadId.value === threadId) {
-    knowledgeInspection.value = {
-      threadId,
-      payload: null,
-      error: null,
-      loadedAt: null,
-      pending: true,
-      superseded: knowledgeSuperseded,
-    };
-  }
-  let outcome;
-  try {
-    // Live state bypasses the HTTP cache: Chromium serializes identical cacheable
-    // GETs behind a cache lock (up to 20 s), which would let a stalled older
-    // request delay the newer one it is supposed to lose to.
-    const res = await authFetch(`/api/threads/${encodeURIComponent(threadId)}/knowledge`, {
-      cache: 'no-store',
-    });
-    const payload = await res.json().catch(() => null);
-    const usable = res.ok
-      ? payload
-      : payload && typeof payload.status === 'string'
-        ? payload
-        : { status: 'unavailable', error: payload?.error ?? `HTTP ${res.status}` };
-    outcome = { payload: usable, error: res.ok ? null : (payload?.error ?? `HTTP ${res.status}`) };
-  } catch (err) {
-    outcome = { payload: { status: 'unavailable', error: err.message }, error: err.message };
-  }
-  if (knowledgeRequests.get(threadId) !== requestId) {
-    knowledgeSuperseded += 1;
-    const latest = knowledgeInspection.value;
-    if (latest?.threadId === threadId)
-      knowledgeInspection.value = { ...latest, superseded: knowledgeSuperseded };
-    return;
-  }
-  if (activeThreadId.value !== threadId) return;
-  knowledgeInspection.value = {
-    threadId,
-    ...outcome,
-    loadedAt: Date.now(),
-    pending: false,
-    superseded: knowledgeSuperseded,
-    requestId,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -3068,7 +2987,6 @@ export function init() {
     const active = activeThreadId.value;
     if (!active) return;
     requestReconcile(active, 0);
-    requestKnowledge(active);
   });
 }
 

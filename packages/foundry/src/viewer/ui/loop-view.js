@@ -9,7 +9,7 @@
  * A strip across the top places the thread on plan → build → review → land, from what is recorded
  * (a task list = planned; turns ran = building; guards ran or a pull request is linked = in review;
  * closed = landed). Then the agent's recorded loop (its goal, steps, stop check and rounds). Below
- * it, today's graph panel: the thread tree, each turn's flow and the learning loop.
+ * it, today's graph panel: the thread tree and each turn's flow.
  */
 import { outcomeSpoke } from './call-outcome.js';
 import { html } from './lib.js';

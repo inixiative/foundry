@@ -2,47 +2,30 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  ContextLayer,
-  ContextStack,
-  EventStream,
-  Harness,
-  type LLMMessage,
-  type LLMProvider,
-  SignalBus,
-} from '@inixiative/foundry-core';
-import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
-import { Librarian } from '../src/agents/librarian';
+import { ContextLayer, ContextStack, EventStream, Harness } from '@inixiative/foundry-core';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
-import { oneCall, Warden } from '../src/agents/warden';
-import { chartered, GUARD_RESPONSE_PROTOCOL } from '../src/classify';
-import { KnowledgePersistence } from '../src/persistence/knowledge-persistence';
 import { LocalSessionStore, type StoredPhase } from '../src/persistence/local-session-store';
+import { PhasePersistence } from '../src/persistence/phase-persistence';
 import { serializeTrace } from '../src/persistence/trace-record';
 import { starterConfig } from '../src/viewer/config';
-import {
-  guardOutcomes,
-  participantRequest,
-  wardenParticipants,
-} from '../src/viewer/ui/inspector-data.js';
+import { guardOutcomes, wardenParticipants } from '../src/viewer/ui/inspector-data.js';
+import { type FakeChorus, fakeChorus } from './helpers/fake-chorus';
 
-// Pending and late phase durability (Fable, CORE-006 LI). Real runtime, factory, Harness, orchestrator, Wardens,
-// knowledge persistence and a file-backed SQLite journal; controlled providers only. No model, browser or subprocess.
+// Pending and late phase durability (Fable, CORE-006 LI). Real runtime, factory, Harness, orchestrator
+// and a file-backed SQLite journal; a fake hosted Chorus answers. No model, browser or subprocess.
 
 const closes: Array<() => void> = [];
 afterEach(() => {
   for (const close of closes.splice(0).reverse()) close();
 });
 function gate() {
-  let resolve!: (v: string) => void, reject!: (e: unknown) => void;
-  const promise = new Promise<string>((res, rej) => {
-    resolve = res;
-    reject = rej;
+  let resolve!: () => void;
+  const promise = new Promise<undefined>((res) => {
+    resolve = () => res(undefined);
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
-const GUARD = '## Response protocol (guard phase';
 async function until(predicate: () => boolean, label: string, ms = 1500) {
   const end = performance.now() + ms;
   while (!predicate()) {
@@ -53,11 +36,7 @@ async function until(predicate: () => boolean, label: string, ms = 1500) {
 
 function fixture(
   path: string,
-  opts: {
-    guard?: (messages: LLMMessage[]) => Promise<string> | string;
-    central?: () => string;
-    journal?: boolean;
-  } = {},
+  opts: { chorus?: FakeChorus; central?: () => string; journal?: boolean } = {},
 ) {
   const config = starterConfig('controlled', 'controlled');
   config.agents = {
@@ -75,43 +54,15 @@ function fixture(
   layer.set('DOMAIN_BEFORE: existing readers keep working.');
   const stack = new ContextStack([layer]);
   const events = new EventStream();
-  const aux: LLMMessage[][] = [];
-  const auxiliary: LLMProvider = {
-    id: 'controlled-aux',
-    async complete(messages) {
-      aux.push(structuredClone(messages));
-      if (messages.some((m) => m.content.includes(GUARD)))
-        return {
-          model: 'controlled',
-          content: await (opts.guard ?? (() => 'NO_COMMENT'))(messages),
-        };
-      return {
-        model: 'controlled',
-        content: '{"layers":["architecture"],"snippets":["Keep legacy readers"],"confidence":1}',
-      };
-    },
-  };
-  const reviewer: LLMProvider = {
-    id: 'controlled-review',
-    async complete() {
-      return { model: 'controlled', content: 'NO_COMMENT' };
-    },
-  };
+  const chorus = opts.chorus ?? fakeChorus(['architecture']);
+  chorus.speak.architecture ??= ['Keep legacy readers'];
+  chorus.layers.architecture ??= ['architecture'];
   const manager = new ThreadRuntimeManager({
     config,
     log() {},
     warn() {},
     eventStream: events,
-    codeWardens: [
-      {
-        domain: 'architecture',
-        layerId: 'architecture',
-        guardTriggers: ['Write'],
-        guardPrompt: 'CUSTOM_GUARD: storage only.',
-      },
-    ],
-    learning: { reviewProvider: reviewer, timeoutMs: 2, hardTimeoutMs: 2000 },
-    llm: auxiliary,
+    chorusRemote: () => chorus.remote,
   });
   const factory = new ThreadFactory({
     stack,
@@ -129,7 +80,7 @@ function fixture(
     }),
   });
   const store = new LocalSessionStore(path);
-  if (opts.journal !== false) new KnowledgePersistence(manager, store, events, []);
+  if (opts.journal !== false) new PhasePersistence(manager, store, events, []);
   const thread = factory.create('durability', { projectId: 'P', cwd: tmpdir() });
   const runtime = manager.get(thread.id)!;
   closes.push(() => {
@@ -167,7 +118,7 @@ function fixture(
         id: turnId,
         payload: message,
         timestamp: Date.now(),
-      } as any);
+      } as never);
       store.completeTurn(
         thread,
         turnId,
@@ -181,48 +132,59 @@ function fixture(
       return { ok: false as const, error };
     }
   };
-  return { manager, thread, runtime, store, layer, aux, turn, observe, events };
+  return { manager, thread, runtime, store, layer, chorus, turn, observe, events };
 }
 
-test("a held guard's exact request is durable before its answer; the late outcome reconciles the original record after the turn is journalled", async () => {
+/** The hand-back advice a working turn gets, not awaited: these tests are about the guard's rows. */
+function isHandBack(row: StoredPhase): boolean {
+  return row.phase === 'advice' && row.record.trigger === 'hand-back';
+}
+
+const callRows = (f: ReturnType<typeof fixture>, turnId: string) =>
+  f.store
+    .phaseHistory(f.thread.id, { turnId })
+    .filter((r) => r.phase !== 'middleware-reduced' && !isHandBack(r));
+
+const guardCall = (f: ReturnType<typeof fixture>) =>
+  f.chorus.sent.filter((c) => c.operation === 'chorus.guard');
+
+export { fixture as durabilityFixture, isHandBack, until as untilSettled };
+
+test("a held guard's exact request is durable before its answer; the late outcome references it after the turn is journalled", async () => {
   const held = gate();
+  const chorus = fakeChorus(['architecture']);
+  chorus.before = (operation) => (operation === 'chorus.guard' ? held.promise : undefined);
   const dir = await mkdtemp(join(tmpdir(), 'phase-durability-'));
   const path = join(dir, 'sessions.sqlite');
-  const f = fixture(path, { guard: () => held.promise });
+  const f = fixture(path, { chorus });
   closes.push(() => {
-    held.resolve('NO_COMMENT');
+    held.resolve();
     f.store.close();
   });
-  const done = await f.turn('turn-1', 'Add preferred names');
-  expect(done.ok).toBe(true);
-  await f.runtime.learningSettled();
+  expect((await f.turn('turn-1', 'Add preferred names')).ok).toBe(true);
   await until(
-    () =>
-      f.store
-        .phaseHistory(f.thread.id, { turnId: 'turn-1' })
-        .some((r) => r.phase === 'guard-request'),
+    () => callRows(f, 'turn-1').some((r) => r.phase === 'guard-request'),
     'guard request journalled',
   );
-  // Journalled while the guard provider is still holding: advice and the guard request, no outcome.
-  const before = f.store
-    .phaseHistory(f.thread.id, { turnId: 'turn-1' })
-    .filter((r) => r.phase !== 'middleware-reduced' && !isHandBack(r));
+  // Journalled while the guard call is still held: advice and the guard request, no outcome.
+  const before = callRows(f, 'turn-1');
   expect(before.map((r) => r.phase)).toEqual(['advice', 'guard-request']);
   const request = before[1]!;
   expect(request.dispatchId).toBeTruthy();
-  expect(request.turnId).toBe('turn-1');
   expect(request.record).toMatchObject({
     correlation: 'live-dispatch',
-    domain: 'architecture',
-    threadKnowledgeRevision: 0,
     observation: { tool: 'Write', callId: 'call-1', agentId: 'worker', calls: 1, turnId: 'turn-1' },
     wraps: 'turn:turn-1',
   });
-  const guardCall = f.aux.find((ms) => ms.some((m) => m.content.includes(GUARD)))!;
-  expect((request.record.request as any).messages).toEqual(guardCall);
-  expect((request.record.request as any).messages[0]).toEqual({
-    role: 'system',
-    content: chartered('CUSTOM_GUARD: storage only.'),
+  // One call per moment, recorded exactly as it left.
+  expect(guardCall(f)).toHaveLength(1);
+  const sent = JSON.parse(
+    (request.record.request as { messages: { content: string }[] }).messages[0]!.content,
+  );
+  expect(sent).toEqual({
+    operation: 'chorus.guard',
+    projectId: 'P',
+    input: guardCall(f)[0]!.input,
   });
   // The completed turn's own meta says the guard is pending; nothing anywhere says all-clear.
   const detail = f.store.turnDetail(f.thread.id, 'turn-1')!;
@@ -236,195 +198,126 @@ test("a held guard's exact request is durable before its answer; the late outcom
     callId: 'call-1',
     failed: [],
     findings: null,
+    outcomes: [],
+    reference: 'unreferenced',
+    requestRecord: request.id,
+    request: { state: 'recorded', phase: 'guard' },
   });
-  expect(pending[0]!.outcomes).toEqual([
-    {
-      domain: 'architecture',
-      outcome: null,
-      findings: 0,
-      error: null,
-      admission: null,
-      revision: 0,
-      reference: 'unreferenced',
-      requestRecord: request.id,
-      request: {
-        state: 'recorded',
-        phase: 'guard',
-        providerId: 'controlled-aux',
-        capturedAt: (request.record.request as any).capturedAt,
-        messages: guardCall,
-      },
-    },
-  ]);
-  expect(
-    (detail.messages.find((m) => m.actor === 'agent')!.meta as any).phases.guards[0].status,
-  ).toBe('pending');
-  expect((detail.messages.find((m) => m.actor === 'agent')!.meta as any).phases.journal).toEqual({
-    advice: 'durable',
-  });
+  const agent = detail.messages.find((m) => m.actor === 'agent')!.meta as {
+    phases: { guards: { status: string }[]; journal: unknown };
+  };
+  expect(agent.phases.guards[0]!.status).toBe('pending');
+  expect(agent.phases.journal).toEqual({ advice: 'durable' });
   // Late answer: the outcome row references the original request; the request row is unchanged.
-  held.resolve('NO_COMMENT');
+  held.resolve();
   await until(
-    () =>
-      f.store
-        .phaseHistory(f.thread.id, { turnId: 'turn-1' })
-        .some((r) => r.phase === 'guard-outcome'),
+    () => callRows(f, 'turn-1').some((r) => r.phase === 'guard-outcome'),
     'guard outcome journalled',
   );
-  const after = f.store
-    .phaseHistory(f.thread.id, { turnId: 'turn-1' })
-    .filter((r) => r.phase !== 'middleware-reduced' && !isHandBack(r));
+  const after = callRows(f, 'turn-1');
   expect(after.map((r) => r.phase)).toEqual(['advice', 'guard-request', 'guard-outcome']);
   expect(after[1]).toEqual(request);
-  const outcome = after[2]!.record as any;
-  expect(outcome).toMatchObject({
+  expect(after[2]!.record).toMatchObject({
     status: 'reported',
     correlation: 'live-dispatch',
     failed: [],
     findings: 0,
-    requests: { architecture: request.id },
-  });
-  expect(outcome.outcomes[0]).toMatchObject({
-    domain: 'architecture',
-    outcome: { status: 'answered', result: 'all-clear' },
-    findings: 0,
     requestRecord: request.id,
-    requestState: 'supplied',
+    requestJournal: 'durable',
+    rosterRevision: 'r1',
+    outcomes: [{ domain: 'architecture', outcome: { status: 'answered', result: 'all-clear' } }],
   });
-  expect(outcome.outcomes[0].request).toBeUndefined(); // referenced, not repeated
   f.store.close();
   const reopened = new LocalSessionStore(path);
   closes.push(() => reopened.close());
   const settled = guardOutcomes({ detail: reopened.turnDetail(f.thread.id, 'turn-1') })!;
-  expect(settled[0]).toMatchObject({ status: 'reported', failed: [], findings: 0 });
+  expect(settled[0]).toMatchObject({
+    status: 'reported',
+    failed: [],
+    findings: 0,
+    reference: 'resolved',
+    request: { state: 'recorded' },
+  });
   expect(settled[0]!.outcomes[0]).toMatchObject({
     domain: 'architecture',
     outcome: { status: 'answered', result: 'all-clear' },
-    request: { state: 'recorded', messages: guardCall },
   });
 });
 
-test('successful, failed and thrown guard controls: findings are recorded, a provider failure is listed as not completed, a thrown guard is provider-error with an unobserved request', async () => {
-  let mode: 'findings' | 'throw' = 'findings';
+test('findings are recorded per Warden; a call that brought nothing back is recorded once, on the call', async () => {
+  const chorus = fakeChorus(['architecture']);
+  chorus.guard.architecture = ['Add a migration test'];
   const dir = await mkdtemp(join(tmpdir(), 'phase-durability-'));
-  const path = join(dir, 'sessions.sqlite');
-  const f = fixture(path, {
-    guard: () => {
-      if (mode === 'throw') throw Error('CONTROLLED_GUARD_REFUSAL');
-      return '{"findings":[{"severity":"advisory","description":"Add a migration test"}]}';
-    },
-  });
+  const f = fixture(join(dir, 'sessions.sqlite'), { chorus });
   closes.push(() => f.store.close());
   expect((await f.turn('turn-1', 'Add preferred names')).ok).toBe(true);
-  await until(
-    () =>
-      f.store
-        .phaseHistory(f.thread.id, { turnId: 'turn-1' })
-        .some((r) => r.phase === 'guard-outcome'),
-    'outcome 1',
-  );
+  await until(() => callRows(f, 'turn-1').some((r) => r.phase === 'guard-outcome'), 'outcome 1');
   const one = guardOutcomes({ detail: f.store.turnDetail(f.thread.id, 'turn-1') })!;
-  expect(one[0]).toMatchObject({ status: 'reported', failed: [], findings: 1 });
+  expect(one[0]).toMatchObject({ status: 'reported', failed: [], findings: 1, unanswered: [] });
   expect(one[0]!.outcomes[0]).toMatchObject({
     domain: 'architecture',
     outcome: { status: 'answered', result: 'findings' },
     findings: 1,
-    request: { state: 'recorded' },
   });
-  mode = 'throw';
+  chorus.before = (operation) =>
+    operation === 'chorus.guard'
+      ? { ok: false, failure: 'unreachable', message: 'CONTROLLED_UNREACHABLE' }
+      : undefined;
   expect((await f.turn('turn-2', 'Rename column')).ok).toBe(true);
-  await until(
-    () =>
-      f.store
-        .phaseHistory(f.thread.id, { turnId: 'turn-2' })
-        .some((r) => r.phase === 'guard-outcome'),
-    'outcome 2',
-  );
+  await until(() => callRows(f, 'turn-2').some((r) => r.phase === 'guard-outcome'), 'outcome 2');
   const two = guardOutcomes({ detail: f.store.turnDetail(f.thread.id, 'turn-2') })!;
-  expect(two[0]).toMatchObject({ status: 'reported', failed: ['architecture'], findings: 0 });
-  expect(two[0]!.outcomes[0]).toMatchObject({
-    domain: 'architecture',
-    outcome: { status: 'failed', cause: 'provider-error' },
-    error: 'CONTROLLED_GUARD_REFUSAL',
-    admission: 'unknown',
-    request: { state: 'recorded' },
+  expect(two[0]).toMatchObject({
+    status: 'reported',
+    failed: [],
+    findings: 0,
+    outcomes: [],
+    reference: 'resolved',
   });
-  // A guard that throws before its call boundary: the request is unobserved, never "not sent".
-  const lib = f.runtime.wardens.get('architecture')!;
-  Object.defineProperty(lib, 'guard', {
-    value: async () => {
-      throw Error('thrown before the boundary');
-    },
-    configurable: true,
-  });
-  const report = await f.runtime.flowOrchestrator.postAction(oneCall({ tool: 'Write', input: {} }));
-  expect(report.outcomes[0]).toMatchObject({
-    domain: 'architecture',
-    outcome: { status: 'failed', cause: 'provider-error' },
-    request: { status: 'unobserved', phase: 'guard' },
-  });
-  expect(participantRequest(report.outcomes[0]!.request)).toEqual({
-    state: 'unobserved',
-    phase: 'guard',
-    reason: 'guard threw before its request was observed',
-  });
+  expect(two[0]!.unanswered).toEqual([
+    { kind: 'not-sent', reason: expect.stringContaining('CONTROLLED_UNREACHABLE') },
+  ]);
 });
 
-test('a failed central turn retains the sealed advice requests with their three parts; the inspector reads them without an artifact', async () => {
+test('a failed central turn retains the sealed advice with each Warden and the call it came from; the inspector reads it without an artifact', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'phase-durability-'));
-  const path = join(dir, 'sessions.sqlite');
-  const f = fixture(path, {
+  const f = fixture(join(dir, 'sessions.sqlite'), {
     central: () => {
       throw Error('CONTROLLED_EXECUTOR_FAILURE');
     },
   });
   closes.push(() => f.store.close());
-  const failed = await f.turn('turn-1', 'Add preferred names');
-  expect(failed.ok).toBe(false);
-  await until(
-    () => f.store.phaseHistory(f.thread.id, { turnId: 'turn-1' }).length >= 1,
-    'sealed rows',
-  );
+  expect((await f.turn('turn-1', 'Add preferred names')).ok).toBe(false);
+  await until(() => callRows(f, 'turn-1').length >= 1, 'sealed rows');
   const detail = f.store.turnDetail(f.thread.id, 'turn-1')!;
   expect(detail.turn.status).toBe('failed');
   expect(detail.injection).toBeNull();
-  const phases = detail.phases.map((r) => r.phase);
-  expect(phases.slice(0, 1)).toEqual(['advice']);
-  const advice = detail.phases[0]!.record as any;
+  expect(detail.phases[0]!.phase).toBe('advice');
+  const advice = detail.phases[0]!.record as {
+    participants: Record<string, unknown>[];
+    rosterRevision: string;
+  };
+  expect(advice.rosterRevision).toBe('r1');
   expect(advice.participants[0]).toMatchObject({
     domain: 'architecture',
     outcome: { status: 'answered', result: 'spoke' },
-    segments: {
-      instructions: f.runtime.wardens.get('architecture')!.advisePrompt,
-      domainKnowledge: 'DOMAIN_BEFORE: existing readers keep working.',
-      threadKnowledge: '',
-    },
+    snippets: ['Keep legacy readers'],
     request: { status: 'supplied', phase: 'advice' },
   });
-  f.layer.set('DOMAIN_AFTER');
   const participants = wardenParticipants(detail.injection, detail.phases)!;
   expect(participants.participants[0]).toMatchObject({
     id: 'architecture',
     outcome: { status: 'answered', result: 'spoke' },
-    segments: { domainKnowledge: 'DOMAIN_BEFORE: existing readers keep working.' },
+    snippets: ['Keep legacy readers'],
     request: { state: 'recorded', phase: 'advice' },
   });
-  expect(JSON.stringify(detail)).not.toContain('DOMAIN_AFTER');
 });
 
 test('an observation whose dispatch is no longer live stays explicitly uncorrelated; journal appends are idempotent; a fresh journal reads empty phases', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'phase-durability-'));
-  const path = join(dir, 'sessions.sqlite');
-  const f = fixture(path);
+  const f = fixture(join(dir, 'sessions.sqlite'));
   closes.push(() => f.store.close());
   expect((await f.turn('turn-1', 'Add preferred names')).ok).toBe(true);
-  await until(
-    () =>
-      f.store
-        .phaseHistory(f.thread.id, { turnId: 'turn-1' })
-        .some((r) => r.phase === 'guard-outcome'),
-    'outcome 1',
-  );
+  await until(() => callRows(f, 'turn-1').some((r) => r.phase === 'guard-outcome'), 'outcome 1');
   await f.observe('dispatch-gone'); // emitted after the dispatch left the runtime
   await until(
     () =>
@@ -443,84 +336,29 @@ test('an observation whose dispatch is no longer live stays explicitly uncorrela
         r.record.correlation === 'dispatch-not-live',
     ),
   ).toBe(true);
-  expect(
-    f.store
-      .phaseHistory(f.thread.id, { turnId: 'turn-1' })
-      .filter((r) => r.phase !== 'middleware-reduced' && !isHandBack(r))
-      .map((r) => r.phase),
-  ).toEqual(['advice', 'guard-request', 'guard-outcome']);
+  expect(callRows(f, 'turn-1').map((r) => r.phase)).toEqual([
+    'advice',
+    'guard-request',
+    'guard-outcome',
+  ]);
   expect(f.store.phaseHistory(f.thread.id, { dispatchId: 'dispatch-gone' })).toHaveLength(2);
   const row = loose[0]!;
-  f.store.appendPhase(f.thread, {
+  const again = {
     id: row.id,
     turnId: row.turnId,
     dispatchId: row.dispatchId,
-    phase: row.phase as any,
-    record: row.record,
-  }); // same bytes: no-op
-  expect(() =>
-    f.store.appendPhase(f.thread, {
-      id: row.id,
-      turnId: row.turnId,
-      dispatchId: row.dispatchId,
-      phase: row.phase as any,
-      record: { changed: true },
-    }),
-  ).toThrow('identity conflict');
+    phase: row.phase as 'guard-request',
+  };
+  f.store.appendPhase(f.thread, { ...again, record: row.record }); // same bytes: no-op
+  expect(() => f.store.appendPhase(f.thread, { ...again, record: { changed: true } })).toThrow(
+    'identity conflict',
+  );
   const fresh = new LocalSessionStore(join(dir, 'fresh.sqlite'));
   closes.push(() => fresh.close());
-  fresh.beginTurn({ id: 'legacy', meta: { projectId: 'P' } } as any, 'old-turn', 'old');
-  fresh.failTurn({ id: 'legacy', meta: { projectId: 'P' } } as any, 'old-turn', 'older record');
-  const legacy = fresh.turnDetail('legacy', 'old-turn')!;
-  expect(legacy.phases).toEqual([]);
-  expect(guardOutcomes({ detail: legacy })).toBeNull();
-});
-
-/** The hand-back advice a working turn gets, not awaited: these tests are about the guard's rows. */
-function isHandBack(row: StoredPhase): boolean {
-  return row.phase === 'advice' && row.record.trigger === 'hand-back';
-}
-
-export { fixture as durabilityFixture, isHandBack, until as untilSettled };
-
-test('review records say whether their requested record reached the journal; without a journal the status is explicit, not a silent success', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'phase-durability-'));
-  const path = join(dir, 'sessions.sqlite');
-  const f = fixture(path);
-  closes.push(() => f.store.close());
-  expect((await f.turn('turn-1', 'Add preferred names')).ok).toBe(true);
-  await f.runtime.learningSettled();
-  const rows = f.store
-    .learningHistory(f.thread.id, 100)
-    .map((r) => r.signal.content as any)
-    .filter((r) => r.evidence?.messageId === 'turn-1');
-  expect(rows.map((r) => r.decision)).toEqual(['requested', 'no-comment']);
-  expect(rows[0]).toMatchObject({
-    request: { status: 'supplied', phase: 'review' },
-    eligibility: 'open',
-  });
-  expect(rows[0].capacity).toBeUndefined();
-  expect(rows[0].native).toBeUndefined();
-  expect(rows[1]).toMatchObject({ requestJournal: 'durable', request: { status: 'supplied' } });
-  const g = fixture(join(dir, 'no-journal.sqlite'), { journal: false });
-  closes.push(() => g.store.close());
-  expect((await g.turn('turn-1', 'Add preferred names')).ok).toBe(true);
-  await g.runtime.learningSettled();
-  // The requested record is journal-only: the Warden's in-memory history holds outcomes only, and each outcome says the journal was unavailable.
-  const memory = g.runtime.wardens
-    .get('architecture')!
-    .threadKnowledge.history.filter((r: any) => r.evidence?.messageId === 'turn-1');
-  expect(memory.map((r: any) => r.decision)).toEqual(['no-comment']);
-  expect((memory[0] as any).requestJournal).toBe('absent');
-  expect((memory[0] as any).request.status).toBe('supplied');
-  const inMemoryWithJournal = f.runtime.wardens
-    .get('architecture')!
-    .threadKnowledge.history.filter((r: any) => r.evidence?.messageId === 'turn-1');
-  expect(inMemoryWithJournal.map((r: any) => r.decision)).toEqual(['no-comment']); // never "requested" in memory
-  expect(
-    (
-      g.store.turnDetail(g.thread.id, 'turn-1')!.messages.find((m) => m.actor === 'agent')!
-        .meta as any
-    ).phases.journal,
-  ).toEqual({ advice: 'absent' });
+  const legacy = { id: 'legacy', meta: { projectId: 'P' } } as never;
+  fresh.beginTurn(legacy, 'old-turn', 'old');
+  fresh.failTurn(legacy, 'old-turn', 'older record');
+  const read = fresh.turnDetail('legacy', 'old-turn')!;
+  expect(read.phases).toEqual([]);
+  expect(guardOutcomes({ detail: read })).toBeNull();
 });

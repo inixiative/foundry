@@ -7,8 +7,8 @@
 /**
  * bun run test:live:daemon — the launchd tier. Submits a throwaway LaunchAgent built by the
  * daemon's own buildPlist, with the installed daemon's PATH and ProcessType and no terminal
- * environment, and runs a small live smoke inside it: the status probes and one decision per
- * runtime. Recordings go to a scratch directory and are compared with the committed cassettes,
+ * environment, and runs a small live smoke inside it: the status probes and one Claude text
+ * call. Recordings go to a scratch directory and are compared with the committed cassettes,
  * so launchd-only failures (PATH, throttling, slow auth) show up as failures or drift findings.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -35,16 +35,8 @@ function setup() {
   const runtime = new ThreadRuntimeManager({
     config,
     eventStream: events,
-    codeWardens: [],
     log: () => {},
     warn: () => {},
-    llm: {
-      id: 'mock',
-      complete: async () => ({
-        model: 'mock',
-        content: '{"domains":[],"layers":[],"confidence":1}',
-      }),
-    },
   });
   const factory = new ThreadFactory({ stack, agents, runtime });
   return { factory, runtime, events };

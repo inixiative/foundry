@@ -4,22 +4,13 @@
  * @partOf feature:flow, feature:viewer
  */
 /**
- * Graph panel — the center panel's graph mode. Three views of structures Foundry records:
+ * Graph panel — the center panel's graph mode. Two views of structures Foundry records:
  *   Threads        thread + subagent hierarchy (the live `threads` stream the store already holds)
  *   Turn flow      one turn's recorded loop (the `flow:<threadId>` stream, held only while shown)
- *   Learning loop  per-domain assessment → writeback → later assessment, across the window's turns
  * Plain SVG, pan/zoom on interaction only; click inspects in the detail drawer, hover shows the record.
  */
 
-import {
-  applyFlowFrame,
-  edgePath,
-  emptyFlow,
-  LOOP_LANE_H,
-  learningLoop,
-  threadGraph,
-  turnFlowGraph,
-} from './flow-graph.js';
+import { applyFlowFrame, edgePath, emptyFlow, threadGraph, turnFlowGraph } from './flow-graph.js';
 import {
   html,
   signal,
@@ -46,11 +37,10 @@ import {
 
 import { effectiveTabSide } from './ui-registry.js';
 
-export const graphTab = signal('threads'); // "threads" | "turn" | "loop"
+export const graphTab = signal('threads'); // "threads" | "turn"
 const TABS = [
   ['threads', 'Threads'],
   ['turn', 'Turn flow'],
-  ['loop', 'Learning loop'],
 ];
 const MIN_ZOOM = 0.2,
   MAX_ZOOM = 3,
@@ -169,16 +159,7 @@ const DRAG_SLOP = 3;
 const clampK = (k) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
 
 /** `onMove` is told the first time the reader pans or zooms, so a view can stop following live data. */
-function GraphCanvas({
-  graph,
-  direction = 'lr',
-  fitKey,
-  selectedId,
-  onActivate,
-  onMove,
-  underlay,
-  label,
-}) {
+function GraphCanvas({ graph, direction = 'lr', fitKey, selectedId, onActivate, onMove, label }) {
   const box = useRef(null);
   const [view, setView] = useState({ x: PAD, y: PAD, k: 1 });
   const [hoverId, setHoverId] = useState(null);
@@ -345,12 +326,11 @@ function GraphCanvas({
         </marker>
       </defs>
       <g transform=${`translate(${view.x},${view.y}) scale(${view.k})`}>
-        ${underlay ? underlay(graph) : null}
         ${graph.edges.map((edge) => {
           const from = byId.get(edge.from),
             to = byId.get(edge.to);
           if (!from || !to) return null;
-          const { d, mid } = edgePath(from, to, direction, edge.arc);
+          const { d, mid } = edgePath(from, to, direction);
           return html`<g key=${edge.id} class="graph-edge graph-edge--${edge.kind ?? 'flow'} ${edge.status ? `graph-status--${edge.status}` : ''}" data-edge-id=${edge.id}>
             <path d=${d} marker-end="url(#graph-arrow)" />
             ${edge.label ? html`<text class="graph-edge-label" x=${mid.x} y=${mid.y - 4} text-anchor="middle">${edge.label}</text>` : null}
@@ -445,7 +425,7 @@ function flowNotice(flow) {
   if (flow.journal === 'loading') return 'Loading recorded turns…';
   if (flow.journal === 'rejected') return 'This thread is no longer available to the viewer.';
   if (flow.journal === 'unavailable')
-    return 'This viewer runs without a session journal; turn flows and learning history are recorded only by the local journal.';
+    return 'This viewer runs without a session journal; turn flows are recorded only by the local journal.';
   if (flow.journal === 'error') return `The session journal could not be read: ${flow.error}`;
   return null;
 }
@@ -463,10 +443,7 @@ function TurnFlowView({ flow, onInspect }) {
     if (!picked && selectedId) setPicked(selectedId);
   };
   const turn = turns.find((t) => t.turnId === selectedId) ?? null;
-  const graph = useMemo(
-    () => turnFlowGraph(turn, { learning: flow.learning }),
-    [turn, flow.learning],
-  );
+  const graph = useMemo(() => turnFlowGraph(turn), [turn]);
   const notice = flowNotice(flow);
   if (notice) return html`<div class="graph-empty">${notice}</div>`;
   if (!turns.length)
@@ -479,37 +456,6 @@ function TurnFlowView({ flow, onInspect }) {
       onInspect(node);
     }} onMove=${pin} label="Turn flow graph" />
     <${TaskLists} turn=${turn} />`;
-}
-
-function LoopUnderlay(graph) {
-  const laneH = LOOP_LANE_H;
-  return html`<g class="graph-lanes">
-    ${graph.lanes.map(
-      (lane, i) => html`<g key=${lane}>
-      <rect class="graph-lane" x="0" y=${i * laneH - 12} width=${graph.width + 12} height=${laneH - 6} rx="4" />
-      <text class="graph-lane-label" x="8" y=${i * laneH + 26}>${lane.length > 14 ? `${lane.slice(0, 13)}…` : lane}</text>
-    </g>`,
-    )}
-    ${graph.turns.map((turn, i) => html`<text key=${turn.turnId} class="graph-turn-label" x=${turn.x} y="-20">${`${i + 1}. ${turn.preview.slice(0, 18)}`}</text>`)}
-  </g>`;
-}
-
-function LearningLoopGraph({ flow, onInspect }) {
-  const graph = useMemo(
-    () => learningLoop(flow),
-    [flow.turns, flow.learning, flow.knowledge, flow.review],
-  );
-  const notice = flowNotice(flow);
-  if (notice) return html`<div class="graph-empty">${notice}</div>`;
-  const withheld = flow.learningError
-    ? html`<div class="graph-caption graph-caption--warn">Learning history withheld: ${flow.learningError}</div>`
-    : null;
-  if (!graph.lanes.length)
-    return html`${withheld}<div class="graph-empty">No Warden assessed a turn in this window and no knowledge is committed on this thread.</div>`;
-  return html`
-    ${withheld}
-    <div class="graph-caption">${graph.lanes.length} domains × ${graph.turns.length} turns · assessed revision → writeback → the later turn that worked from it${graph.earlier ? ` · ${graph.earlier} earlier outcomes outside the window` : ''}</div>
-    <${GraphCanvas} graph=${graph} fitKey=${`loop:${flow.threadId}`} onActivate=${onInspect} underlay=${LoopUnderlay} label="Learning loop graph" />`;
 }
 
 // ---------------------------------------------------------------------------
@@ -557,9 +503,7 @@ export function GraphPanel({ onLayerClick }) {
           ? html`<${ThreadsView} />`
           : !threadId
             ? html`<div class="graph-empty">Select a thread to see its turns.</div>`
-            : tab === 'turn'
-              ? html`<${TurnFlowView} key=${threadId} flow=${flow} onInspect=${inspect} />`
-              : html`<${LearningLoopGraph} key=${threadId} flow=${flow} onInspect=${inspect} />`
+            : html`<${TurnFlowView} key=${threadId} flow=${flow} onInspect=${inspect} />`
       }
     </div>
   </div>`;

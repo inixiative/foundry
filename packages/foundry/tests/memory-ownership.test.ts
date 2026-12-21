@@ -124,10 +124,8 @@ async function setup(opts?: {
 
   const runtime = new ThreadRuntimeManager({
     config,
-    codeWardens: [],
     log: () => {},
     warn: () => {},
-    llm: { id: 'mock', complete: async () => ({ model: 'mock', content: '{}' }) },
     signalSinks: [memory.signalWriter()],
   });
   const factory = new ThreadFactory({ stack: template, agents, runtime });

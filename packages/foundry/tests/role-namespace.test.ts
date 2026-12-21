@@ -1,15 +1,13 @@
 /**
  * @atlas
  * @kind test
- * @partOf feature:composition, feature:wardens
+ * @partOf feature:composition
  */
 import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { roleDirectory } from '@inixiative/foundry-core';
-import { configuredWardens } from '../src/agents/configured-wardens';
-import { regionOfSubject, regionRoleId, regionSourceId } from '../src/agents/region-roster';
 import { roleFilePath } from '../src/feedback/apply';
 import {
   ASSISTANT_ROLE,
@@ -20,33 +18,26 @@ import {
   threadRoles,
 } from '../src/prompts/instruction-settings';
 import {
-  agentIdOfRole,
   isIdName,
   isRoleId,
   namespaceOfRoleId,
   roleIdIn,
-  roleIdOfAgent,
   roleIdProblem,
   roleNameIn,
   roleNamespace,
 } from '../src/prompts/role-namespace';
 import { type FoundryConfig, starterConfig, validateConfig } from '../src/viewer/config';
 import { repositorySettingsProblem, resolveProjectView } from '../src/viewer/config-resolve';
-import { writeRegions } from './helpers/regions';
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function projectWithRegions(ids: readonly string[]): string {
-  const project = mkdtempSync(join(tmpdir(), 'role-namespace-'));
-  dirs.push(project);
-  writeRegions(
-    project,
-    ids.map((id) => ({ id })),
-  );
-  return project;
+function project(): string {
+  const path = mkdtempSync(join(tmpdir(), 'role-namespace-'));
+  dirs.push(path);
+  return path;
 }
 
 function config(project: string): FoundryConfig {
@@ -58,13 +49,15 @@ function config(project: string): FoundryConfig {
 }
 
 test('a role id is built from a namespace and read back by it', () => {
-  const id = roleIdIn(roleNamespace.region, 'lens-model');
-  expect(id).toBe('region:lens-model');
-  expect(regionRoleId('lens-model')).toBe(id);
-  expect(roleNameIn(roleNamespace.region, id)).toBe('lens-model');
-  expect(roleNameIn(roleNamespace.region, 'lens-model')).toBeUndefined();
+  const id = roleIdIn(roleNamespace.thread, 'reviewer');
+  expect(id).toBe('thread:reviewer');
+  expect(roleNameIn(roleNamespace.thread, id)).toBe('reviewer');
+  expect(roleNameIn(roleNamespace.thread, 'reviewer')).toBeUndefined();
+  expect(roleNameIn(roleNamespace.scope, id)).toBeUndefined();
   expect(isRoleId(id)).toBe(true);
-  expect(namespaceOfRoleId(id)).toBe(roleNamespace.region);
+  expect(namespaceOfRoleId(id)).toBe(roleNamespace.thread);
+  // A region is no role namespace: Foundry composes no Warden (R-2026-12-21-03).
+  expect(isRoleId('region:lens-model')).toBe(false);
   // Every role id carries a namespace: a bare name, or an unknown prefix, is none.
   expect(isRoleId('main')).toBe(false);
   expect(isRoleId('nope:main')).toBe(false);
@@ -85,21 +78,18 @@ test('a role id is built from a namespace and read back by it', () => {
   ]);
   for (const role of [MAIN_ROLE, CODER_ROLE, ASSISTANT_ROLE, FORGE_MASTER_ROLE, FEEDBACK_ROLE])
     expect(isRoleId(role)).toBe(true);
-  expect(isIdName('lens-model')).toBe(true);
+  expect(isIdName('reviewer')).toBe(true);
   expect(isIdName(id)).toBe(false);
-  // The region's source id is in the same namespace, in its own id space (sources, never agents).
-  expect(regionSourceId('lens-model')).toBe(id);
-  expect(regionOfSubject(`source-content:${id}@project:P`)).toBe('lens-model');
-  for (const bad of ['region:', ':lens', 'region:../escape', 'region:a/b', '../escape', ''])
+  for (const bad of ['thread:', ':lens', 'thread:../escape', 'thread:a/b', '../escape', ''])
     expect(isRoleId(bad)).toBe(false);
 });
 
 test("a namespaced role's files nest by namespace on every rung", () => {
-  expect(roleDirectory('region:lens-model')).toBe('region/lens-model');
+  expect(roleDirectory('thread:reviewer')).toBe('thread/reviewer');
   expect(roleDirectory('main')).toBe('main');
   expect(roleDirectory(MAIN_ROLE)).toBe('thread/main');
   expect(roleDirectory(FEEDBACK_ROLE)).toBe('scope/feedback');
-  expect(roleDirectory(roleIdOfAgent('worker'))).toBe('agent/worker');
+  expect(roleDirectory(roleIdIn(roleNamespace.agent, 'worker'))).toBe('agent/worker');
   const roots = { home: '/home/u', project: '/work/org/repo' };
   expect(roleFilePath('project', CODER_ROLE, 'instructions', roots)).toBe(
     '/work/org/repo/.foundry/roles/thread/coder/instructions.md',
@@ -107,48 +97,14 @@ test("a namespaced role's files nest by namespace on every rung", () => {
   expect(() => roleFilePath('project', 'main', 'instructions', roots)).toThrow(
     'Invalid role id: main',
   );
-  expect(roleFilePath('project', 'region:lens-model', 'instructions', roots)).toBe(
-    '/work/org/repo/.foundry/roles/region/lens-model/instructions.md',
+  expect(roleFilePath('project', 'thread:reviewer', 'instructions', roots)).toBe(
+    '/work/org/repo/.foundry/roles/thread/reviewer/instructions.md',
   );
-  expect(roleFilePath('computer', 'region:lens-model', 'domainKnowledge', roots)).toBe(
-    '/home/u/.foundry/roles/region/lens-model/domainKnowledge.md',
+  expect(roleFilePath('computer', 'thread:reviewer', 'domainKnowledge', roots)).toBe(
+    '/home/u/.foundry/roles/thread/reviewer/domainKnowledge.md',
   );
-  expect(() => roleFilePath('project', 'region:../escape', 'instructions', roots)).toThrow(
+  expect(() => roleFilePath('project', 'thread:../escape', 'instructions', roots)).toThrow(
     'Invalid role id',
-  );
-});
-
-test('a region may carry the name of any built-in role: its Warden is its own role', () => {
-  // Foundry's own region `feedback` took the Feedback scope role's id while both were bare names,
-  // and no Foundry with that project could boot (2026-11-16).
-  const builtIns = [
-    MAIN_ROLE,
-    CODER_ROLE,
-    ASSISTANT_ROLE,
-    FORGE_MASTER_ROLE,
-    FEEDBACK_ROLE,
-    roleIdOfAgent('worker'),
-  ];
-  // Each built-in role's bare name: main, coder, assistant, forge, feedback, worker.
-  const names = builtIns.map((role) => role.slice(role.indexOf(':') + 1));
-  const c = config(projectWithRegions(names));
-  validateConfig(c);
-  const view = resolveProjectView(c, 'P')!;
-  expect(view.chorus.on).toBe(true);
-  const wardens = configuredWardens(view.config).wardens;
-  expect(wardens.map((e) => e.domain).sort()).toEqual([...names].sort());
-  for (const warden of wardens) {
-    expect(warden.agentId).toBe(regionRoleId(warden.domain));
-    expect(names).not.toContain(warden.agentId);
-    expect(builtIns).not.toContain(warden.agentId);
-  }
-});
-
-test("a region Warden's role is never a thread role", () => {
-  const c = config(projectWithRegions(['lens-model']));
-  c.composition = { roles: { [regionRoleId('lens-model')]: { thread: { label: 'Lens' } } } };
-  expect(() => validateConfig(c)).toThrow(
-    `composition.roles.${regionRoleId('lens-model')}.thread: only a thread role takes "thread"`,
   );
 });
 
@@ -157,17 +113,11 @@ test('only a thread role takes a thread field, and a role key must carry its nam
   expect(() => validateConfig(agentRole)).toThrow(
     'composition.roles.agent:x.thread: only a thread role takes "thread"',
   );
-  const bare = { ...starterConfig(), composition: { roles: { coder: { budget: 9 } } } };
+  const bare = {
+    ...starterConfig(),
+    composition: { roles: { coder: { audience: 'team' as const } } },
+  };
   expect(() => validateConfig(bare)).toThrow('write "thread:coder"');
-});
-
-test("a written agent's role is agent:<key>; a generated agent's id is its role", () => {
-  expect(roleIdOfAgent('worker')).toBe('agent:worker');
-  expect(roleIdOfAgent('region:x')).toBe('region:x');
-  expect(agentIdOfRole('agent:worker')).toBe('worker');
-  expect(agentIdOfRole('region:x')).toBe('region:x');
-  expect(agentIdOfRole(CODER_ROLE)).toBeUndefined();
-  expect(agentIdOfRole(FEEDBACK_ROLE)).toBeUndefined();
 });
 
 test("a user's thread role is offered beside the built-ins, and feedback routed to it nests under thread/", () => {
@@ -187,27 +137,25 @@ test("a user's thread role is offered beside the built-ins, and feedback routed 
   );
 });
 
-test("a repository's project.json cannot write an agent over a region Warden", () => {
-  const project = projectWithRegions(['conventions']);
-  mkdirSync(join(project, '.foundry'), { recursive: true });
+test("a repository's project.json cannot write a namespaced agent id", () => {
+  const path = project();
+  mkdirSync(join(path, '.foundry'), { recursive: true });
   writeFileSync(
-    join(project, '.foundry', 'project.json'),
-    JSON.stringify({
-      agents: { [regionRoleId('conventions')]: { extends: 'executor' } },
-    }),
+    join(path, '.foundry', 'project.json'),
+    JSON.stringify({ agents: { 'thread:coder': { extends: 'executor' } } }),
   );
-  const c = config(project);
+  const c = config(path);
   validateConfig(c);
   const view = resolveProjectView(c, 'P')!;
   // The file is refused whole and said so; nothing of it is applied.
-  expect(repositorySettingsProblem(project)?.message).toContain(
-    `agents.${regionRoleId('conventions')}: an agent's id is a bare name`,
+  expect(repositorySettingsProblem(path)?.message).toContain(
+    "agents.thread:coder: an agent's id is a bare name",
   );
-  expect(view.config.agents[regionRoleId('conventions')]?.kind).not.toBe('executor');
+  expect(view.config.agents['thread:coder']).toBeUndefined();
 });
 
 test("a bare name that is a built-in role's name is pointed at that role", () => {
-  const c = config(projectWithRegions(['lens-model']));
+  const c = config(project());
   c.composition = { roles: { feedback: { instructions: { exclude: ['global'] } } } };
   expect(() => validateConfig(c)).toThrow('write "scope:feedback"');
   c.composition = { roles: { main: { audience: 'personal_private' } } };
@@ -215,7 +163,7 @@ test("a bare name that is a built-in role's name is pointed at that role", () =>
 });
 
 test("a schedule's role is a thread role id: a bare one is refused when written", () => {
-  const c = config(projectWithRegions(['lens-model']));
+  const c = config(project());
   const schedule = {
     id: 'digest',
     name: 'Digest',

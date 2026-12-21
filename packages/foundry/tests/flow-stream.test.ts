@@ -17,15 +17,10 @@ import { createViewerStreams } from '../src/viewer/data-streams';
 import { createViewer } from '../src/viewer/server';
 import { ViewerThreadDirectory } from '../src/viewer/thread-directory';
 import { slim, slimTurn, TASK_SOURCES, taskLists, turnFiles } from '../src/viewer/turn-flow';
-import {
-  applyFlowFrame,
-  emptyFlow,
-  learningLoop,
-  turnFlowGraph,
-} from '../src/viewer/ui/flow-graph.js';
+import { applyFlowFrame, emptyFlow } from '../src/viewer/ui/flow-graph.js';
 import { createWebSocketServer } from '../src/ws/handler';
 import { connectStreams } from './helpers/data-stream';
-import { instructions, interpretation, m0Scenario } from './helpers/m0-warden-loop';
+import { m0Scenario } from './helpers/m0-warden-loop';
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -41,13 +36,10 @@ async function scenario() {
 const appends = (frames: any[], kind: string) =>
   frames.filter((f) => f.action === 'append' && f.payload.kind === kind).map((f) => f.payload);
 
-test('flow snapshot: recent turns as recorded flows, learning history and committed revisions, without provider payloads', async () => {
+test('flow snapshot: recent turns as recorded flows, without provider payloads', async () => {
   const s = await scenario();
   await s.send('a', 't1', 'Perform the migration');
-  await s.committed('a', 'architecture');
-  await s.settled('a');
   await s.send('a', 't2', 'Continue');
-  await s.settled('a');
   const client = connectStreams(s.current);
   await client.open('flow:a');
   const [snapshot] = client.data('flow:a');
@@ -56,7 +48,7 @@ test('flow snapshot: recent turns as recorded flows, learning history and commit
   expect(flow).toMatchObject({
     threadId: 'a',
     journal: 'available',
-    limits: { turns: 16, learning: 200 },
+    limits: { turns: 16 },
   });
   expect(flow.turns.map((t: any) => t.turnId)).toEqual(['t1', 't2']);
   const [t1, t2] = flow.turns;
@@ -65,81 +57,42 @@ test('flow snapshot: recent turns as recorded flows, learning history and commit
     input: { preview: 'Perform the migration' },
     outcome: { executionOutcome: 'completed', persistence: 'committed' },
   });
-  // One guard over the turn: a request per Warden asked, one outcome wrapping the turn; then the
-  // hand-back advice over the message the working turn handed back.
-  expect(t1.phases.map((p: any) => p.phase)).toEqual([
-    'advice',
-    'guard-request',
-    'guard-request',
-    'guard-outcome',
-    'advice',
-  ]);
+  // The chorus's advice on the message; the migration tool is no call the guard is asked about.
+  expect(t1.phases.map((p: any) => p.phase)).toEqual(['advice']);
   expect(
     t1.plan.contributions.map((c: any) => [
       c.domain,
       callOutcomeLabel(c.outcome),
-      c.provenance.threadKnowledgeRevision,
+      c.provenance.rosterRevision,
     ]),
   ).toEqual([
-    ['architecture', 'answered:spoke', 0],
-    ['testing', 'answered:spoke', 0],
+    ['architecture', 'answered:spoke', 'r1'],
+    ['testing', 'answered:spoke', 'r1'],
   ]);
-  expect(t2.plan.contributions.map((c: any) => c.provenance.threadKnowledgeRevision)).toEqual([
-    1, 1,
-  ]);
+  expect(t2.plan.contributions).toHaveLength(2);
   expect(Number.isFinite(t1.plan.elapsed)).toBe(true);
   expect(t1.spans.find((span: any) => span.kind === 'execute')).toMatchObject({
     agentId: 'worker',
     status: 'ok',
   });
   expect(t1.delivery.committed).toEqual(expect.arrayContaining(['architecture', 'testing']));
-  expect(flow.knowledge.domains).toMatchObject({
-    architecture: { revision: 1 },
-    testing: { revision: 1 },
-  });
-  expect(Object.keys(flow.review).sort()).toEqual(['architecture', 'testing']);
-  const decisions = flow.learning.map(
-    (e: any) =>
-      `${e.signal.content.evidence.messageId}:${e.signal.content.domain}:${e.signal.content.decision}`,
-  );
-  expect(decisions).toEqual(
-    expect.arrayContaining([
-      't1:architecture:learned',
-      't1:testing:learned',
-      't2:architecture:no-comment',
-      't2:testing:no-comment',
-    ]),
-  );
-  // Requests are reduced to their status and message count; Warden segments to their lengths; knowledge text stays in the journal.
-  const text = JSON.stringify(flow);
-  for (const secret of [instructions('architecture'), interpretation('a', 'architecture')])
-    expect(text).not.toContain(secret);
+  // Requests are reduced to their status and message count.
   expect(t1.plan.contributions[0].request).toEqual({
     status: 'supplied',
     phase: 'advice',
-    providerId: 'controlled-domain',
+    providerId: 'chorus-remote',
     capturedAt: expect.any(Number),
     messageCount: expect.any(Number),
   });
-  expect(typeof t1.plan.contributions[0].segments.instructions).toBe('number');
   client.disconnect();
 }, 30_000);
 
-test('flow stream appends each journalled change of a live turn and its learning, then stops with its last holder', async () => {
+test('flow stream appends each journalled change of a live turn, then stops with its last holder', async () => {
   const s = await scenario();
   const client = connectStreams(s.current);
   await client.open('flow:a');
   expect(client.data('flow:a')[0].payload.turns).toEqual([]);
   await s.send('a', 't1', 'Perform the migration');
-  await s.settled('a');
-  await client.next(
-    (f) =>
-      f.category === 'data' &&
-      f.stream === 'flow:a' &&
-      f.payload.kind === 'knowledge' &&
-      f.payload.knowledge?.domains?.architecture?.revision === 1,
-    'committed revision',
-  );
   await client.next(
     (f) =>
       f.category === 'data' &&
@@ -153,10 +106,6 @@ test('flow stream appends each journalled change of a live turn and its learning
   expect(turns.every((p) => p.turn.turnId === 't1')).toBe(true);
   // The advice phase is journalled before the executor is called; the turn is sent as each change lands.
   expect(turns[0].turn.phases.map((p: any) => p.phase)).toEqual(expect.arrayContaining(['advice']));
-  const learned = appends(client.data('flow:a'), 'learning')
-    .flatMap((p) => p.entries)
-    .map((e: any) => `${e.signal.content.domain}:${e.signal.content.decision}`);
-  expect(learned).toEqual(expect.arrayContaining(['architecture:learned', 'testing:learned']));
   // An unchanged turn is never re-sent: the last two turn appends differ.
   const texts = turns.map((p) => JSON.stringify(p.turn));
   expect(new Set(texts).size).toBe(texts.length);
@@ -171,46 +120,6 @@ test('flow stream appends each journalled change of a live turn and its learning
   expect(s.current.socket.streams.isOpen('flow:a')).toBe(true);
   late.disconnect();
   expect(s.current.socket.streams.isOpen('flow:a')).toBe(false);
-}, 30_000);
-
-test('the recorded flow drives the graph builders end to end: turn loop, feedback from a learned revision to the next turn', async () => {
-  const s = await scenario();
-  await s.send('a', 't1', 'Perform the migration');
-  await s.committed('a', 'architecture');
-  await s.settled('a');
-  await s.send('a', 't2', 'Continue');
-  await s.settled('a');
-  const client = connectStreams(s.current);
-  await client.open('flow:a');
-  const flow = applyFlowFrame(emptyFlow('a'), client.data('flow:a')[0]);
-  const t1 = turnFlowGraph(flow.turns[0], { learning: flow.learning });
-  const ids = t1.nodes.map((n: any) => n.id);
-  expect(ids).toEqual(
-    expect.arrayContaining([
-      'input',
-      'domain:architecture',
-      'domain:testing',
-      'plan',
-      'executor',
-      'guard:0',
-      'delivery',
-      'learn:architecture',
-      'learn:testing',
-    ]),
-  );
-  expect(t1.nodes.find((n: any) => n.id === 'learn:architecture').sub).toBe('learned · rev 0→1');
-  expect(t1.edges.find((e: any) => e.from === 'executor' && e.to === 'guard:0').label).toBe(
-    'migration_evaluate',
-  );
-  const loop = learningLoop(flow);
-  expect(loop.lanes).toEqual(['architecture', 'testing']);
-  expect(
-    loop.edges
-      .filter((e: any) => e.kind === 'feedback' && e.to.startsWith('assess:t2'))
-      .map((e: any) => e.from)
-      .sort(),
-  ).toEqual(['write:t1:architecture', 'write:t1:testing']);
-  client.disconnect();
 }, 30_000);
 
 test('flow opens are authorized by thread; a viewer without a journal says so instead of an empty history', async () => {
@@ -236,7 +145,6 @@ test('flow opens are authorized by thread; a viewer without a journal says so in
     threadId: 'main',
     journal: 'unavailable',
     turns: [],
-    learning: [],
   });
   client.disconnect();
 });
@@ -399,14 +307,12 @@ test('slimTurn tolerates a turn with no trace, plan or agent message (accepted, 
   });
 });
 
-/** The flow family over a controllable journal: a fake store whose reads can fail, and a live review state. */
+/** The flow family over a controllable journal: a fake store whose reads can fail. */
 function fakeJournal() {
   const main = new Thread('main', new ContextStack());
   const events = new EventStream();
   const turns = new Map<string, { startedAt: number; status: string }>();
   const failing = new Set<string>();
-  let review: any = { domains: { d: { status: 'idle', queued: 0, queuedEvidence: [] } } };
-  let blocked: string | undefined;
   const reads: string[] = [];
   const store: any = {
     recentTurnIds: (_t: string, limit: number) =>
@@ -431,8 +337,6 @@ function fakeJournal() {
         }
       );
     },
-    learningHistory: () => [],
-    knowledge: () => undefined,
   };
   const directory = new ViewerThreadDirectory(main);
   let socket: ReturnType<typeof createWebSocketServer>;
@@ -440,7 +344,7 @@ function fakeJournal() {
     directory,
     eventStream: events,
     deliverTo: () => {},
-    journal: { store, learningState: () => review, blocked: () => blocked },
+    journal: { store },
   });
   socket = createWebSocketServer({ families: streams.families });
   const viewer = { websocket: socket.websocket };
@@ -453,12 +357,6 @@ function fakeJournal() {
     failing,
     reads,
     notice,
-    setReview: (r: any) => {
-      review = r;
-    },
-    block: (reason?: string) => {
-      blocked = reason;
-    },
     socket,
   };
 }
@@ -509,55 +407,16 @@ test('a turn read that fails is retried, then sent as unreadable; other turns in
   client.disconnect();
 }, 20_000);
 
-test('a later opener first delivers review changes that had no notice to the current holders', async () => {
-  const f = fakeJournal();
-  const a = connectStreams(f.viewer);
-  await a.open('flow:main');
-  expect(a.data('flow:main')[0].payload.review).toEqual({
-    d: { status: 'idle', queued: 0, closed: false },
-  });
-  f.setReview({ domains: { d: { status: 'delayed', queued: 2, queuedEvidence: [] } } }); // no event
-  const b = connectStreams(f.viewer);
-  await b.open('flow:main');
-  expect(b.data('flow:main')[0].payload.review.d).toMatchObject({ status: 'delayed', queued: 2 });
-  expect(appends(a.data('flow:main'), 'knowledge').map((p) => p.review.d.status)).toEqual([
-    'delayed',
-  ]);
-  // A thread signal (queue growth rides on tool observations) re-reads the review status.
-  f.setReview({ domains: { d: { status: 'pending', queued: 0, queuedEvidence: [] } } });
-  f.events.push({
-    kind: 'signal',
-    threadId: 'main',
-    signal: { id: 's', kind: 'tool_observation', source: 't', content: {}, timestamp: 1 } as never,
-  });
-  await a.next(
-    (fr) =>
-      fr.category === 'data' &&
-      fr.payload.kind === 'knowledge' &&
-      fr.payload.review.d.status === 'pending',
-    'pending review',
-  );
-  a.disconnect();
-  b.disconnect();
-});
-
-test('a turn outside a full window is not sent; quarantined learning is withheld with its reason', async () => {
+test('a turn outside a full window is not sent', async () => {
   const f = fakeJournal();
   for (let i = 1; i <= 16; i++) f.turns.set(`t${i}`, { startedAt: 100 + i, status: 'completed' });
   f.turns.set('old', { startedAt: 1, status: 'completed' });
-  f.block('Knowledge durability failure for main: bad row');
   const client = connectStreams(f.viewer);
   await client.open('flow:main');
   const snapshot = client.data('flow:main')[0].payload;
   expect(snapshot.turns.map((t: any) => t.turnId)).toEqual(
     Array.from({ length: 16 }, (_, i) => `t${i + 1}`),
   );
-  expect(snapshot).toMatchObject({
-    learning: [],
-    knowledge: null,
-    review: null,
-    learningError: 'Knowledge durability failure for main: bad row',
-  });
   f.notice('old');
   f.turns.set('t17', { startedAt: 200, status: 'active' });
   f.notice('t17');

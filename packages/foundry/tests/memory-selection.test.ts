@@ -114,10 +114,8 @@ async function setup(opts: { dir?: string; sourceExtras?: Record<string, unknown
   const agents = buildAgents(config, template, { provider, tools });
   const runtime = new ThreadRuntimeManager({
     config,
-    codeWardens: [],
     log: () => {},
     warn: () => {},
-    llm: { id: 'mock', complete: async () => ({ model: 'mock', content: '{}' }) },
     signalSinks: [memory.signalWriter()],
   });
   const factory = new ThreadFactory({ stack: template, agents, runtime });

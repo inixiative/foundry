@@ -21,10 +21,8 @@ import { conversationActLevel } from '@inixiative/integrations/contracts';
 import type { Server } from 'bun';
 import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';
-import { invalidateComposition } from '../agents/role-layers';
 import { registerArchiveRoutes } from '../archives/routes';
 import { ThreadContextTracker } from '../archives/thread-context';
-import { CompositionAuditor } from '../audit/compositions';
 import { ConversationService } from '../conversations/service';
 import { memberKey } from '../conversations/types';
 import { releaseHeldPort } from '../daemon/port-handoff';
@@ -36,16 +34,17 @@ import { classifyCorrection, matchExisting } from '../feedback/sharpen';
 import { releaseWorktree } from '../git';
 import { ModelSuccession } from '../models/model-succession';
 import { ImageAttachmentStore } from '../persistence/image-attachments';
-import { KnowledgePersistence } from '../persistence/knowledge-persistence';
 import { LocalSessionStore } from '../persistence/local-session-store';
+import { PhasePersistence } from '../persistence/phase-persistence';
 import { isThreadRole, MAIN_ROLE, SCOPE_ROLES } from '../prompts/instruction-settings';
+import { forgetSharedRoleViews } from '../prompts/instruction-stack';
+import type { ChorusHostState, ProjectChorusStatus } from '../providers/chorus-remotes';
 import { installationNameOf } from '../providers/kingdom-cli';
 import { KingdomHolders } from '../providers/kingdom-holder';
 import {
   KingdomInstallationConnections,
   type KingdomIntegration,
 } from '../providers/kingdom-installation-connection';
-import type { ProjectHostState } from '../providers/project-warden-hosts';
 import { FileExternalSessionStore } from '../providers/session-adapter';
 import type { TaskSink } from '../providers/session-backed';
 import { ThreadLaunchSettings } from '../providers/thread-launch';
@@ -93,7 +92,6 @@ import { directLoopback, sameOrigin } from './request-auth';
 import { registerControlRoutes } from './routes/control';
 import { registerConversationRoutes } from './routes/conversations';
 import { registerDaemonUpdateRoutes } from './routes/daemon-update';
-import { registerDevRoutes } from './routes/dev';
 import { registerDeviceRoutes } from './routes/devices';
 import { registerGlossRoutes } from './routes/gloss';
 import { registerKeychainRoutes } from './routes/keychain';
@@ -132,9 +130,11 @@ export interface ViewerConfig {
   assistProvider?: LLMProvider;
   /** Model for AI assist (optional). */
   assistModel?: string;
-  /** The project Warden hosts' snapshot, for the Status view's process list (`/api/machine/processes`). */
-  decisionHosts?: () => { projects: Record<string, ProjectHostState> } | undefined;
-  /** Ask a project's remote Chorus how it stands now (`chorusRemotes.check`), for `/api/warden-hosts/health?fresh=1`. */
+  /** Each project's hosted Chorus host as last reported (`chorusRemotes.snapshot`). */
+  chorusHosts?: () => Record<string, ChorusHostState>;
+  /** Whether a project's threads have Wardens, and why not (`projectChorusStatus`), read live. */
+  chorusStatus?: (projectId: string) => ProjectChorusStatus;
+  /** Ask a project's hosted Chorus how it stands now (`chorusRemotes.check`), for `/api/warden-hosts/health?fresh=1`. */
   chorusCheck?: (projectId: string) => Promise<void>;
   /** Every native session binding (`FileExternalSessionStore.all`), for Status → Processes. */
   sessionBindings?: () => Promise<ReadonlyArray<{ threadId: string; externalSessionId: string }>>;
@@ -314,8 +314,6 @@ export function createViewer(config: ViewerConfig) {
     schedules: () => scheduler?.list() ?? [],
     journal: {
       store: localStore,
-      learningState: (threadId) => config.threadFactory?.runtime?.get(threadId)?.learningState,
-      blocked: (threadId) => knowledgePersistence?.blocked(threadId),
     },
     deliverTo: (clientId, stream, payload) => {
       if (kingdomLost()) {
@@ -426,9 +424,8 @@ export function createViewer(config: ViewerConfig) {
             ),
           );
       },
-      // Every runtime: a subagent's turn gets the root thread's guard Wardens once, over its tool
-      // calls, when the turn ends, as a main thread's turn does (Aron, 2026-11-02: subagents call the
-      // Wardens; this replaces "subagents' own Wardens are parked", docs/THREAD-TREE.md §C.10).
+      // A subagent's turn is guarded once by the project's chorus, over its tool calls, when the turn
+      // ends, as a main thread's turn is (Aron, 2026-11-02: subagents call the Wardens).
       onTurnEnd: (rootThreadId, turn) => {
         const root = directory.get(rootThreadId);
         if (!root) return;
@@ -645,39 +642,8 @@ export function createViewer(config: ViewerConfig) {
     timer.unref();
     localStore.onClose(() => clearInterval(timer));
   }
-  // Every Warden call journals the versions its instructions and domain knowledge were composed from.
-  const compositionAuditor = localStore
-    ? new CompositionAuditor(configStore.audit, localStore, {
-        settingsRevision: () => configStore.revision,
-      })
-    : undefined;
-  const knowledgePersistence =
-    localStore && config.threadFactory?.runtime
-      ? new KnowledgePersistence(
-          config.threadFactory.runtime,
-          localStore,
-          eventStream,
-          directory.all(),
-          compositionAuditor,
-        )
-      : null;
-  app.get('/api/threads/:threadId/knowledge', (c) => {
-    const id = c.req.param('threadId');
-    if (!directory.get(id)) return c.json({ error: 'Thread not found' }, 404);
-    if (!knowledgePersistence)
-      return c.json(
-        { status: 'unavailable', error: 'Durable knowledge runtime is not configured' },
-        503,
-      );
-    const limit = Number(c.req.query('limit') ?? 100);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
-      return c.json({ error: 'Invalid history limit' }, 400);
-    try {
-      return c.json(knowledgePersistence.inspect(id, limit));
-    } catch (error) {
-      return c.json({ status: 'blocked', error: (error as Error).message }, 503);
-    }
-  });
+  if (localStore && config.threadFactory?.runtime)
+    new PhasePersistence(config.threadFactory.runtime, localStore, eventStream, directory.all());
   const actions = new ActionHandler({
     harness,
     eventStream,
@@ -718,7 +684,7 @@ export function createViewer(config: ViewerConfig) {
         // Role files compose on their next prepare; a thread role's (and main's) instructions are a
         // stack layer of the thread.
         invalidate: (role, threadId) => {
-          invalidateComposition();
+          forgetSharedRoleViews();
           if (role === MAIN_ROLE || isThreadRole(configStore.config.composition, role))
             directory.get(threadId)?.stack.getLayer('instructions')?.invalidate();
         },
@@ -766,7 +732,6 @@ export function createViewer(config: ViewerConfig) {
   );
   registerDeviceRoutes(app, configStore, config.deviceIdentityPath);
   registerKeychainRoutes(app, keychain);
-  registerDevRoutes(app, configStore, keychain);
   registerModelRoutes(app, configStore);
   registerProfileRoutes(app, configStore);
   registerGlossRoutes(app, configStore);
@@ -1036,12 +1001,11 @@ export function createViewer(config: ViewerConfig) {
   }
   registerWardenHostHealthRoutes(app, {
     configStore,
-    ...(config.decisionHosts ? { hosts: config.decisionHosts } : {}),
+    ...(config.chorusStatus ? { status: config.chorusStatus } : {}),
+    ...(config.chorusHosts ? { hosts: config.chorusHosts } : {}),
     ...(config.chorusCheck ? { check: config.chorusCheck } : {}),
   });
   registerMachineProcessRoutes(app, {
-    ...(config.decisionHosts ? { hosts: config.decisionHosts } : {}),
-    projectLabel: (projectId) => configStore.config.projects?.[projectId]?.label,
     ...(config.sessionBindings ? { sessionBindings: config.sessionBindings } : {}),
     threadName: (threadId) => directory.get(threadId)?.meta.name?.text,
   });
@@ -1054,7 +1018,8 @@ export function createViewer(config: ViewerConfig) {
     tokenTracker: config.tokenTracker,
     projectRegistry: config.projectRegistry,
     actionQueue: config.actionQueue ?? null,
-    kingdom,
+    ...(config.chorusStatus ? { chorusStatus: config.chorusStatus } : {}),
+    ...(config.chorusHosts ? { chorusHosts: config.chorusHosts } : {}),
     threadsChanged: () => streams.threadsChanged(),
   });
   if (config.logins)
@@ -1072,18 +1037,6 @@ export function createViewer(config: ViewerConfig) {
       new Bun.Transpiler({ loader: 'ts' }).transformSync(
         await Bun.file(
           new URL(import.meta.resolve('@inixiative/foundry-core/call-outcome')),
-        ).text(),
-      ),
-      200,
-      { 'Content-Type': 'application/javascript' },
-    ),
-  );
-  // The browser and offline verifier execute the same import-free proof module.
-  app.get('/ui/delivery-evidence.js', async (c) =>
-    c.body(
-      new Bun.Transpiler({ loader: 'ts' }).transformSync(
-        await Bun.file(
-          new URL(import.meta.resolve('@inixiative/foundry-core/delivery-evidence')),
         ).text(),
       ),
       200,

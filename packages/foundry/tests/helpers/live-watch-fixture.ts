@@ -232,9 +232,7 @@ export async function liveWatchFixture(
     stack = new ContextStack();
   const manager = new ThreadRuntimeManager({
     config,
-    llm: provider,
     eventStream: events,
-    codeWardens: [],
     log() {},
     warn() {},
   });

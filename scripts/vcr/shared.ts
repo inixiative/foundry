@@ -24,7 +24,6 @@ export const fixturesDir = join(repoRoot, 'packages/foundry/tests/fixtures/vcr')
 export const LIVE_FILES = [
   'vcr-scenarios.test.ts',
   'native-text-provider.test.ts',
-  'subscription-decisions.test.ts',
   'subscription-default.test.ts',
   'subscription-policy.test.ts',
 ].map((file) => `./packages/foundry/tests/${file}`);

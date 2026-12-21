@@ -61,13 +61,8 @@ function Chorus({ projectId }) {
   const chorus = body?.chorus;
   if (body === undefined) return html`<div class="ph-meta">Reading the Wardens…</div>`;
   if (!chorus) return html`<div class="ph-meta">No Wardens for this project.</div>`;
-  const ready = chorus.on && chorus.enabled;
-  const regions = chorus.regions?.length ?? 0;
-  const stages = chorus.roles?.warden?.stages ?? [];
-  return html`
-    <div class="ph-line ${ready ? '' : 'is-warn'}"><i></i>${ready ? `Ready · ${regions} Wardens` : `Off${chorus.reason ? ` · ${chorus.reason}` : ''}`}</div>
-    ${stages.length ? html`<div class="ph-meta">${stages.map((s) => `${s.task}: ${s.model === 'decision' ? 'the decision model' : s.model}`).join(' · ')}</div>` : null}
-    ${chorus.missingDocs?.length ? html`<div class="ph-line is-warn"><i></i>${chorus.missingDocs.length} docs missing</div>` : null}`;
+  const held = body.host?.held ?? 0;
+  return html`<div class="ph-line ${chorus.on ? '' : 'is-warn'}"><i></i>${chorus.on ? `On · ${held} Wardens ready` : `Off${chorus.reason ? ` · ${chorus.reason}` : ''}`}</div>`;
 }
 
 const WORKTREES = {
@@ -165,7 +160,7 @@ export function ProjectHome() {
       id: 'wardens',
       render:
         () => html`<section class="ph-box"><h4>Wardens</h4><${Chorus} projectId=${projectId} />
-        <button type="button" class="proj-btn ph-link" onClick=${() => openProjectKnowledge(projectId)}>Setup, topics and Wardens →</button>
+        <button type="button" class="proj-btn ph-link" onClick=${() => openProjectKnowledge(projectId)}>Wardens and their host →</button>
         <button type="button" class="proj-btn ph-link" onClick=${() => navigate(`/projects/${encodeURIComponent(projectId)}/settings/chorus`)}>Settings › Wardens →</button></section>`,
     });
   }

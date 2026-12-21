@@ -27,7 +27,6 @@ export {
 export { PostgresMemory } from './adapters/postgres-memory';
 // Foundry agents (re-exports core + adds foundry-specific agents)
 export {
-  type AdviseResult,
   type BuildAgentsDeps,
   type BuildLayersDeps,
   buildAgents,
@@ -38,10 +37,8 @@ export {
   fromSettingsConfig,
   type GuardFinding,
   type GuardReport,
-  type GuardResult,
   type InjectionPlan,
   type InvalidationEvent,
-  invalidateComposition,
   // Librarian (signal reconciliation)
   Librarian,
   type LibrarianConfig,
@@ -58,9 +55,6 @@ export {
   type ThreadFactoryDeps,
   type ThreadState,
   type ToolObservation,
-  // Warden (advise + guard pattern)
-  Warden,
-  type WardenConfig,
 } from './agents';
 // Git — worktree detection for thread→branch assignment
 export {
