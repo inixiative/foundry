@@ -469,7 +469,7 @@ test('enabled without regions, the project has no chorus and the view says why; 
   expect(q.agents.map((a) => a.scope)).not.toContain('project-generated');
   expect(describeChorus('Q', q.chorus)).toContain('enabled its chorus but no topics at');
 
-  // The machine's settings may turn a repository's chorus off; a layer list may stay written.
+  // The machine's settings may turn a project's chorus off; a layer list may stay written.
   c.projects.P!.chorus = { enabled: false, layers: [{ regions: '.foundry/regions' }] };
   validateConfig(c);
   const off = resolveProjectView(c, 'P')!;
@@ -539,7 +539,7 @@ test("the chorus is opt-in: regions present but not enabled are off; the working
   const { project, regions } = projectWithRegions({ enabled: false });
   const c = config(project);
   validateConfig(c);
-  const repositoryFile = join(prepareChorusWorkingCopy(project), '.foundry', 'project.json');
+  const projectFile = join(prepareChorusWorkingCopy(project), '.foundry', 'project.json');
 
   // Regions present, nobody asked: off. No Warden runs, and the view says how to turn it on.
   const off = resolveProjectView(c, 'P')!;
@@ -553,7 +553,7 @@ test("the chorus is opt-in: regions present but not enabled are off; the working
   });
   expect(off.chorus.repository).toBeUndefined();
   expect(off.chorus.reason).toContain(`Wardens are off: 2 topics at ${regions}`);
-  expect(off.chorus.reason).toContain(`"chorus": { "enabled": true } in ${repositoryFile}`);
+  expect(off.chorus.reason).toContain(`"chorus": { "enabled": true } in ${projectFile}`);
   expect(off.config.projects.P!.chorus).toEqual({ enabled: false });
   expect(configuredWardens(off.config).wardens).toEqual([]);
   expect(off.agents.map((a) => a.scope)).not.toContain('project-generated');
@@ -589,9 +589,9 @@ test("the chorus is opt-in: regions present but not enabled are off; the working
   expect(resolveProjectView(subscription, 'E')!.chorus.roles.warden.stages).toEqual(DEFAULT_STAGES);
   delete c.projects.E;
 
-  // The repository says off, with a comment: still off, and now it is the repository's choice.
+  // The working copy says off, with a comment: still off, and now it is the working copy's choice.
   write(
-    repositoryFile,
+    projectFile,
     JSON.stringify({ $comment: 'set enabled to true to turn it on', chorus: { enabled: false } }),
   );
   const theirsOff = resolveProjectView(c, 'P')!.chorus;
@@ -600,26 +600,26 @@ test("the chorus is opt-in: regions present but not enabled are off; the working
     enabled: false,
     enabledBy: 'repository',
     directoriesFrom: 'default',
-    repository: { file: repositoryFile, chorus: { enabled: false } },
+    repository: { file: projectFile, chorus: { enabled: false } },
     available: 2,
     layers: [],
     regions: [],
   });
-  // The machine's settings win: regions run although the repository says off.
+  // The machine's settings win: regions run although the working copy says off.
   c.projects.P!.chorus = { enabled: true };
   validateConfig(c);
   const on = resolveProjectView(c, 'P')!;
   expect(on.chorus).toMatchObject({ on: true, enabledBy: 'settings' });
   expect(on.chorus.regions.map((r) => r.id)).toEqual(['concurrency-locks', 'lens-model']);
 
-  // The repository enables it and names its directory; the settings' directory wins, key by key.
+  // The working copy enables it and names its directory; the settings' directory wins, key by key.
   const elsewhere = tempDir('regions-elsewhere');
   write(
     join(elsewhere, 'only', 'region.json'),
     JSON.stringify({ id: 'only', title: 'Only', routing: 'Is this about the only thing?' }),
   );
   write(join(elsewhere, 'only', 'knowledge.md'), '# Only\n\nONLY_KNOWLEDGE.');
-  write(repositoryFile, JSON.stringify({ chorus: { enabled: true, regions: elsewhere } }));
+  write(projectFile, JSON.stringify({ chorus: { enabled: true, regions: elsewhere } }));
   delete c.projects.P!.chorus;
   const theirs = resolveProjectView(c, 'P')!.chorus;
   expect(theirs).toMatchObject({
@@ -638,23 +638,23 @@ test("the chorus is opt-in: regions present but not enabled are off; the working
   expect(mine.regions.map((r) => r.id)).toEqual(['concurrency-locks', 'lens-model']);
   delete c.projects.P!.chorus;
 
-  // A malformed repository file is reported, never thrown, and never turns the chorus on.
+  // A malformed working copy file is reported, never thrown, and never turns the chorus on.
   for (const [text, message] of [
     ['{ not json', 'JSON'],
     [JSON.stringify({ wardens: 'regions' }), 'wardens is not a repository setting'],
     [JSON.stringify({ chorus: { source: 'roster' } }), 'chorus.source is not a chorus setting'],
     [JSON.stringify(['chorus']), 'must be an object'],
   ] as const) {
-    write(repositoryFile, text);
+    write(projectFile, text);
     const bad = resolveProjectView(c, 'P')!.chorus;
     expect(bad).toMatchObject({ on: false, enabledBy: 'default', available: 2 });
-    expect(bad.repository!.file).toBe(repositoryFile);
+    expect(bad.repository!.file).toBe(projectFile);
     expect(bad.repository!.error).toContain(message);
-    expect(bad.reason).toContain(`${repositoryFile} was not read`);
+    expect(bad.reason).toContain(`${projectFile} was not read`);
   }
-  // Set by the settings, a malformed repository file is still named.
+  // Set by the settings, a malformed working copy file is still named.
   c.projects.P!.chorus = { enabled: false };
-  expect(resolveProjectView(c, 'P')!.chorus.reason).toContain(`${repositoryFile} was not read`);
+  expect(resolveProjectView(c, 'P')!.chorus.reason).toContain(`${projectFile} was not read`);
 });
 
 test('a chorus composes from layers in order: a later region replaces an earlier one whole, unique ids union', async () => {
@@ -1405,7 +1405,7 @@ test("settings may not take a region's source id, and the brief's nodes are refu
     ...c.composition!.nodes,
     [WARDEN_BRIEF_NODE]: { scope: 'project', personal: false, sources: [] },
   };
-  // A repository turning its chorus on later must not be what fails a boot.
+  // A working copy turning its chorus on later must not be what fails a boot.
   write(
     join(prepareChorusWorkingCopy(project), '.foundry', 'project.json'),
     JSON.stringify({ chorus: { enabled: false } }),

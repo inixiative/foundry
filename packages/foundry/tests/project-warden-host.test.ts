@@ -852,7 +852,7 @@ test('the decision host serves a Warden call on its project host; any other call
 // -- Composition: what a thread of the project sends is what the project host holds -------------
 
 /**
- * A git project whose repository enables a two-region chorus. A region's role file (at
+ * A git project whose working copy enables a two-region chorus. A region's role file (at
  * `.foundry/roles/region/<region id>/`) overlays its
  * instructions at the root, and a worktree carries its own (an unmerged edit).
  */

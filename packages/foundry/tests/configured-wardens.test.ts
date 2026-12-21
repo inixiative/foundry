@@ -34,7 +34,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-/** A project directory whose repository enables a chorus of `regions`. */
+/** A project directory whose working copy enables a chorus of `regions`. */
 async function regionProject(regions: TestRegion[], options: { enabled?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'e1-region-project-'));
   dirs.push(dir);

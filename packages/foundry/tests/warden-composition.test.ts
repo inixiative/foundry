@@ -47,7 +47,7 @@ const REGION_RULES = regionInstructions(REGION);
 /** The region Warden's agent and role id. */
 const WARDEN_ID = regionRoleId(REGION.id);
 
-/** A project whose repository enables a one-region chorus. */
+/** A project whose working copy enables a one-region chorus. */
 function regionProject(): string {
   const project = tempDir('composition-project');
   writeRegions(project, [REGION]);

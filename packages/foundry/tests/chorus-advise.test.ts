@@ -41,7 +41,7 @@ const write = (path: string, text: string) => {
 
 const POINTER = 'Look over here: createLock (docs/claude/CONCURRENCY.md, Distributed Lock)';
 
-/** A project whose repository enables a two-region chorus. */
+/** A project whose working copy enables a two-region chorus. */
 function project(): string {
   const dir = tempDir('advise-project');
   const copy = prepareChorusWorkingCopy(dir);
