@@ -2,7 +2,7 @@
 
 Schedules get work running on a timer: each run starts a new thread with the schedule's prompt as its first message, and that thread runs to completion on its own. Aron, 2026-11-14: "Things that are running on a schedule can definitely, whatever that's doing, run completely. I should be able to go see past runs of the schedule. It should show up in attention if it needs to… It's just a way of getting things running on a schedule."
 
-Code: `packages/foundry/src/scheduler/` (`types.ts`, `due.ts`, `scheduler.ts`, `agent-tools.ts`, `draft-asks.ts`), the API in `viewer/routes/schedules.ts`, the viewer's Scheduled view in `viewer/ui/schedules.js`.
+Code: `packages/foundry/src/scheduler/` (`types.ts`, `due.ts`, `scheduler.ts`, `agent-tools.ts`, `draft-asks.ts`), the API in `packages/foundry/src/viewer/routes/schedules.ts`, the viewer's Scheduled view in `packages/foundry/src/viewer/ui/schedules.js`.
 
 ## Schedules are local
 
@@ -49,7 +49,7 @@ From there it works like any thread: it works to completion, asks with `set_stat
 
 - **Never in Open.** Open, its count, a scope's page and a machine's thread counts leave runs out (`isScheduledRun`, `meta.scheduledBy`).
 - **Under Scheduled.** Runs are reached from their schedule's card in the Scheduled view: its health strip and its past runs, finished ones included.
-- **Promoted while it needs you.** An open run joins Attention and the Board while it waits on the owner (needs-you, blocked, failed or interrupted, a prompt), read live from the thread, or while its schedule is stuck behind it (`unhealthy: 'stuck-overlap'`) (`promotedRunIds`, `viewer/ui/attention.js`). A finished run's answer is not an unread hand-back, so it reads done and stays out. A run that could not start has no thread, so it shows only under Needs you in the Scheduled view.
+- **Promoted while it needs you.** An open run joins Attention and the Board while it waits on the owner (needs-you, blocked, failed or interrupted, a prompt), read live from the thread, or while its schedule is stuck behind it (`unhealthy: 'stuck-overlap'`) (`promotedRunIds`, `packages/foundry/src/viewer/ui/attention.js`). A finished run's answer is not an unread hand-back, so it reads done and stays out. A run that could not start has no thread, so it shows only under Needs you in the Scheduled view.
 - **Archived once it finishes** (Aron, 2026-11-29: "archive on settle seems pretty good. You can read them if you need to"). On every tick the scheduler archives each run thread that is not busy (a turn or a background job running) (`archiveFinishedRuns`, through `thread:archive`). A run that still asks stays open while it is the schedule's newest or the owner has replied in it, unless its schedule was removed; any other run is archived once it finishes. A run open in a viewer, or whose last turn was the owner's and ended under 30 minutes ago, is left for a later tick. A run that starts or stops asking is pushed to the viewer on the next tick. An archived run stays readable from the strip and past runs, and a message to it reopens it.
 - **Its result is its status text.** A card shows what the newest run came to: the text of its `set_status`, else its last reply (cut to 500 characters). The schedules skill tells every run to set a status before it hands back.
 

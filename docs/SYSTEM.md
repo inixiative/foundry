@@ -210,7 +210,7 @@ const { system, turns } = splitSystemMessage(messages);
 
 ### Native sessions
 
-Agent runtimes (Claude Code, Codex) run as persistent native sessions from `@inixiative/agent-session`, created per thread by a `SessionAdapter` (`providers/session-adapter.ts`) and driven by `SessionBackedProvider`. Context reaches them as the executor's prompt, never through files or vendor hooks; tool calls are decided by the thread's tool gate (`turns/tool-gate.ts`).
+Agent runtimes (Claude Code, Codex) run as persistent native sessions from `@inixiative/agent-session`, created per thread by a `SessionAdapter` (`packages/foundry/src/providers/session-adapter.ts`) and driven by `SessionBackedProvider`. Context reaches them as the executor's prompt, never through files or vendor hooks; tool calls are decided by the thread's tool gate (`packages/foundry/src/turns/tool-gate.ts`).
 
 ---
 
@@ -235,7 +235,7 @@ Each adapter provides:
 
 ## 4. Eval (`src/eval/`)
 
-> **Moved to Oracle (April 2026).** Nothing in this section is in Foundry any more: `FixtureRunner`, `DiffScorer`, `LLMScorer`, `EvalStore` and `PRFixture` live in Oracle (`src/runner.ts`, `src/scorer.ts`, `src/store.ts`, `src/types.ts`). Foundry's own Warden eval left with the primed pool (2026-11-21) and is parked in Oracle `migration/foundry-pool-evals/`; foundry-core `feedback/warden-probes.ts` keeps the probe contract and scoring. The text below is kept as it stood.
+> **Moved to Oracle (April 2026).** Nothing in this section is in Foundry any more: `FixtureRunner`, `DiffScorer`, `LLMScorer`, `EvalStore` and `PRFixture` live in Oracle (`src/runner.ts`, `src/scorer.ts`, `src/store.ts`, `packages/core/src/types.ts`). Foundry's own Warden eval left with the primed pool (2026-11-21) and is parked in Oracle `migration/foundry-pool-evals/`; foundry-core `packages/core/src/feedback/warden-probes.ts` keeps the probe contract and scoring. The text below is kept as it stood.
 
 PR-based evaluation system for self-improvement.
 
@@ -416,8 +416,8 @@ open re-checks the paired Kingdoms, and losing authorization from every paired K
 The viewer's graph panel (right rail → Graph, or `⌥G`) holds `flow:<threadId>` only while a flow
 view is on screen: the thread graph (subagent threads under their parent), one turn's loop
 (input → domain assessment → sealed plan → delivered layers → executor → guards → delivery
-→ writeback), and the learning loop per domain across turns. Builders live in `ui/flow-graph.js`;
-task-list sources (the executor's `TodoWrite` / `update_plan` input) in `viewer/turn-flow.ts`.
+→ writeback), and the learning loop per domain across turns. Builders live in `packages/foundry/src/viewer/ui/flow-graph.js`;
+task-list sources (the executor's `TodoWrite` / `update_plan` input) in `packages/foundry/src/viewer/turn-flow.ts`.
 
 ### ActionHandler
 

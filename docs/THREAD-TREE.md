@@ -4,7 +4,7 @@
 
 **Cited designs.** `SUBAGENTS.md` and the FEEDBACK-LOOP L-sections cited below are design docs in Oracle (`docs/foundry/reference/SUBAGENTS.md`, `docs/foundry/FEEDBACK-LOOP.md`).
 
-**Basis.** Foundry `origin/main` `0025354`; agent-session `feat/claude-subagent-prestart` (`fbb2cda`, PR #13); Archive `origin/main` `83bced1` (0.17.0); template `main`; Claude Code 2.1.296; codex-cli 0.155.1. Path prefixes are the same as [reference/SUBAGENTS.md](reference/SUBAGENTS.md): `pf/` = `packages/foundry/src`, `pc/` = `packages/core/src`, `as/` = agent-session `src`, `ar/` = Archive `src`, `tp/` = template. Anything not checked in code or run live is marked **[unverified]**.
+**Basis.** Foundry `origin/main` `0025354`; agent-session `feat/claude-subagent-prestart` (`fbb2cda`, PR #13); Archive `origin/main` `83bced1` (0.17.0); template `main`; Claude Code 2.1.296; codex-cli 0.155.1. Path prefixes are the same as [reference/SUBAGENTS.md](reference/SUBAGENTS.md): Foundry paths are written in full; `as/` = agent-session `src`, `ar/` = Archive `src`, `tp/` = template. Anything not checked in code or run live is marked **[unverified]**.
 
 **How the three fit together.**
 
@@ -36,7 +36,7 @@ A Foundry thread is the root of a tree. Each **node** is one conversation: the m
 
 **Foundry writes the links.** The native stream carries the whole tree, so Archive never has to guess: a subagent's `task_started` frame carries `task_id`, `tool_use_id`, `spawn_depth` and `subagent_type`, and the assistant frame that issued the spawn carries the spawner's `parent_tool_use_id` (verified live, §C.2). Today agent-session's main-session path drops those frames, so carrying them through is a prerequisite (A.2). During a turn, the journal keeps the full phase rows the viewer and the replay need. When the turn ends, Foundry **compacts**: it appends one new, immutable `middleware-reduced` row per middleware call of that turn. Raw rows are never rewritten. On start, it compacts any earlier turn left without reduced rows. Archive capture sends the reduced rows, never the raw ones, and the raw rows age out under a local retention setting.
 
-**Why it matters.** Locally the content store already keeps each distinct composed text once (`pf/persistence/journal-content.ts`), so the saving is in **Archive**. Capture decodes phase rows whole today, so every Warden call's full input is re-sent and stored in every revision.
+**Why it matters.** Locally the content store already keeps each distinct composed text once (`packages/foundry/src/persistence/journal-content.ts`), so the saving is in **Archive**. Capture decodes phase rows whole today, so every Warden call's full input is re-sent and stored in every revision.
 
 "Stitched into one artifact" means Archive **reads** the tree as one artifact (`tree <rootSessionId>`, with retention keeping the tree as one unit). It does not mean one giant snapshot (see A.6, question 1).
 
@@ -48,11 +48,11 @@ A Foundry thread is the root of a tree. Each **node** is one conversation: the m
 | The collector sets `parentSessionId` to the **root** session even for a sub-subagent; `meta.json` only gives `spawnDepth`. | `ar/import.ts:158-168` | Foundry-written nodes carry the real parent. |
 | Lineage and runtime are computed but not emitted: 81a317c holds them until receivers run ≥0.14.0. | `ar` 81a317c | Prerequisite: lift the hold (COORDINATION item 2), and do it once, together with this spec's own schema additions. |
 | A Codex sub-agent rollout replays the parent's history, which is then archived and searchable under the child too. | `ar/import.ts:130-132` | Foundry-written Codex children hold only their own items. |
-| Foundry captures one snapshot per journal thread. Phase rows go in whole, "request context included". | `pf/archives/capture.ts:165-173` | Phase rows become reduced entries. |
-| Advice and guard rows carry `segments.{instructions, domainKnowledge, threadKnowledge}` as full text, plus `request.messages`, the exact provider input. | `pf/agents/flow-orchestrator.ts:636-698` | After compaction the journal keeps version ids (spec B) and hashes. The full text stays in the content store only while something references it. |
+| Foundry captures one snapshot per journal thread. Phase rows go in whole, "request context included". | `packages/foundry/src/archives/capture.ts:165-173` | Phase rows become reduced entries. |
+| Advice and guard rows carry `segments.{instructions, domainKnowledge, threadKnowledge}` as full text, plus `request.messages`, the exact provider input. | `packages/foundry/src/agents/flow-orchestrator.ts:636-698` | After compaction the journal keeps version ids (spec B) and hashes. The full text stays in the content store only while something references it. |
 | SUBAGENTS.md proposes `handoff` / `handoff-return` phase rows and `ThreadMeta.{parentTurnId, spawn, depth}`. | Oracle `docs/foundry/reference/SUBAGENTS.md` §4 | Reused unchanged. This spec only says how they reach Archive. |
 | **Prerequisite.** agent-session's main-session path ignores `task_started` and `parent_tool_use_id`: only `as/claude-subagents.ts:1049` reads task frames. Codex collab items become `unsupported` (`as/codex-session.ts:1803`). | agent-session | SUBAGENTS.md §8 step 1, plus Codex `collabAgentToolCall` support, land first. |
-| **Prerequisite.** FEEDBACK-LOOP L5 exposure searches the segment text in advice and guard rows (`pf/feedback/service.ts:280, 605`, `phasesContaining`). | Foundry | Spec A can't ship without spec B. One cut moves `FeedbackService` to version-based exposure (B test 3) and rewrites FEEDBACK-LOOP L5, L6 and L-data. |
+| **Prerequisite.** FEEDBACK-LOOP L5 exposure searches the segment text in advice and guard rows (`packages/foundry/src/feedback/service.ts:280, 605`, `phasesContaining`). | Foundry | Spec A can't ship without spec B. One cut moves `FeedbackService` to version-based exposure (B test 3) and rewrites FEEDBACK-LOOP L5, L6 and L-data. |
 | Archive RETENTION.md §3.3 proposes `lineage {kind: subagent \| handoff \| fork, parentKey, …}`. The shipped schema uses `parentSessionId`. | `archive/docs/RETENTION.md` | Amend RETENTION to the shape below. Keep the shipped `parentSessionId` (receivers ≥0.14 already parse it); `handoff` is A.7 question 6. |
 
 ## A.3 Record shapes
@@ -85,7 +85,7 @@ lineage: {
   model, effort,                             // what served it
   text: JSON.stringify({
     role: 'warden:conventions',
-    trigger: 'user-message' | 'agent-action' | 'subagent-spawn' | …,  // TriggerPoint (pf/agents/warden-triggers.ts); new charter triggers join it
+    trigger: 'user-message' | 'agent-action' | 'subagent-spawn' | …,  // TriggerPoint (packages/foundry/src/agents/warden-triggers.ts); new charter triggers join it
     wraps: 'turn:<id> for a message or a turn\'s actions, a tool call id (guard: per-call), handoff:<child> for a brief',
     outcome: AdviceOutcome,                  // foundry-core call-outcome.ts: { status: 'not-sent', cause } | { status: 'failed', cause } | { status: 'answered', result }
     result: 'the text it chimed in with' | null,
@@ -113,12 +113,12 @@ The entry is about 0.5–1 KB whatever the size of the Warden's context. The mes
 
 | When | Who | What |
 |---|---|---|
-| During a turn | Foundry, as today | Full phase rows in `session_phase` (`pf/persistence/local-session-store.ts`). They feed the live viewer (`flow:<thread>`) and the per-turn detail. No change. |
+| During a turn | Foundry, as today | Full phase rows in `session_phase` (`packages/foundry/src/persistence/local-session-store.ts`). They feed the live viewer (`flow:<thread>`) and the per-turn detail. No change. |
 | A native spawn is seen (`task_started`) | Foundry | Starts an observed child node in the journal: SUBAGENTS.md §4.1 `ThreadMeta` with `parentThreadId`, `parentTurnId`, `spawn.{via, toolCallId, nativeTaskId}`, `depth`, plus the `handoff` row (§4.2). Parent attribution: the spawn's `tool_use` sits in an assistant frame whose `parent_tool_use_id` is the spawner's own spawn (null = the main thread). |
-| The turn ends (`completed`, `failed`) | Foundry, in the same journal transaction that seals the turn | **Compaction.** It appends one `middleware-reduced` phase row per middleware call of the turn, holding the A.3 shape. Existing rows are immutable and their checksums still verify (`pf/persistence/local-session-store.ts:1054`). The thread-knowledge text a reduced row names stays in the content store. |
+| The turn ends (`completed`, `failed`) | Foundry, in the same journal transaction that seals the turn | **Compaction.** It appends one `middleware-reduced` phase row per middleware call of the turn, holding the A.3 shape. Existing rows are immutable and their checksums still verify (`packages/foundry/src/persistence/local-session-store.ts:1054`). The thread-knowledge text a reduced row names stays in the content store. |
 | Foundry starts | Foundry | Writes reduced rows for any turn that has none, `interrupted` turns included. The raw rows stay, because an interrupted outcome still has to be checked. This is the "or at the start of each request" half. |
 | Raw rows older than `journal.rawMiddlewareDays` (default 30) | Foundry retention | Deletes raw `advice` / `guard-*` rows that already have a reduced row, and releases the content they alone referenced. Deleting is retention; it is not a rewrite. |
-| After compaction | `ArchiveCapture` (`pf/archives/capture.ts`) | One snapshot per node: its messages, tools and native evidence as today, plus reduced entries in place of raw middleware rows, plus `lineage`. The root's snapshot carries `rootSessionId = sessionId`. A child changing never re-captures its parent. |
+| After compaction | `ArchiveCapture` (`packages/foundry/src/archives/capture.ts`) | One snapshot per node: its messages, tools and native evidence as today, plus reduced entries in place of raw middleware rows, plus `lineage`. The root's snapshot carries `rootSessionId = sessionId`. A child changing never re-captures its parent. |
 | Claim | Foundry → Archive | Foundry claims each session in its tree as a **lease**, not a permanent lock: `{sessionIds (native ids), claimant: foundry sourceId, expiresAt}`. Foundry renews the lease while the thread is live (lease 10 min, renewed every 2 min). When Foundry has written the stitched snapshot covering a native session, it marks that session's claim `fulfilled` (it names the Foundry archive key). |
 | Collector | Archive | Skips a claimed native transcript only while its lease is live, or once the claim is `fulfilled`. If a lease lapses without being fulfilled (Foundry crashed mid-thread), the collector captures the raw session as a fallback: "Archive keeps every session" is a standing rule. If Foundry later fulfils that claim, the fallback archive is tagged `superseded-by:<foundry key>` and kept; retention may prune it. Without a claim, every in-session Warden (spec C) would also be archived as a full `subagents/agent-*.jsonl` session, input included. |
 | Read | Archive | `tree(rootSessionId)` returns the root and every descendant, ordered by `parentEntryId`. Retention treats the tree as one unit, as RETENTION.md §4 already proposes. |
@@ -165,7 +165,7 @@ Also: *"I think the Foundry needs to tie those things together somehow. If it's 
 
 **Observed subagents** (agent-session 0.6.5 passes subagent frames through):
 - Every subagent event carries `parentToolUseId`, plus a `subagent` lifecycle, and sits outside every admission. The executor's provider hands these events to its subagent observers (`SessionBackedProvider.observeSubagents`) instead of dropping them.
-- `SubagentRecorder` (`pf/turns/subagents.ts`) makes each run a child thread. Its `ThreadMeta` carries `parentThreadId`, `parentTurnId`, `depth` and `spawn {via, toolCallId, nativeTaskId, agentType, handoffId, observed}`.
+- `SubagentRecorder` (`packages/foundry/src/turns/subagents.ts`) makes each run a child thread. Its `ThreadMeta` carries `parentThreadId`, `parentTurnId`, `depth` and `spawn {via, toolCallId, nativeTaskId, agentType, handoffId, observed}`.
 - The parent is the real one: the subagent that issued the spawn (found by `parentTaskId`, or by the spawning call seen in that subagent's stream), else the main thread.
 - The parent journals a `handoff` row (the task's hash and excerpt, `composition: null`, `observed: true`) and a `handoff-return` row (outcome, the answer's excerpt, usage).
 - The child holds its own activity as an observed turn: the task as the user message, its native events, and its answer.
@@ -198,7 +198,7 @@ Also: *"I think the Foundry needs to tie those things together somehow. If it's 
 
 ## B.1 Spec
 
-Every Warden call composes three slices: **instructions**, **domain knowledge** and **thread knowledge** (Aron, 2026-10-11). The first two move slowly, and so they get an **audit trail**, per source. A source is each ladder file (computer → org → org personal → project → project personal, role-specific files included), the settings prompt (`agents[role].prompt`), each `domainKnowledge` source, every line feedback wrote, and the Warden charter. Each change to a source writes one **source version** (before and after, actor, cause such as a feedback id). A slot's composed text is a **composition version**: an ordered list of the source versions it was built from, with the omitted sources and their reasons, deduplicated by hash, so it is written only when something in it changed. A Warden call then records only `{charter, instructions: cv, domainKnowledge: cv}` plus its thread knowledge. Thread knowledge changes every call and is stored **raw**, in the existing content-addressed store (`pf/persistence/journal-content.ts`). This is the template's email pattern carried over. A source version is an `AuditLog` row. A composition version is `AuditLog.componentVersions`. A Warden call's version pointers are `CommunicationLog.emailTemplateAuditLogId` plus `CommunicationComponentVersion`.
+Every Warden call composes three slices: **instructions**, **domain knowledge** and **thread knowledge** (Aron, 2026-10-11). The first two move slowly, and so they get an **audit trail**, per source. A source is each ladder file (computer → org → org personal → project → project personal, role-specific files included), the settings prompt (`agents[role].prompt`), each `domainKnowledge` source, every line feedback wrote, and the Warden charter. Each change to a source writes one **source version** (before and after, actor, cause such as a feedback id). A slot's composed text is a **composition version**: an ordered list of the source versions it was built from, with the omitted sources and their reasons, deduplicated by hash, so it is written only when something in it changed. A Warden call then records only `{charter, instructions: cv, domainKnowledge: cv}` plus its thread knowledge. Thread knowledge changes every call and is stored **raw**, in the existing content-addressed store (`packages/foundry/src/persistence/journal-content.ts`). This is the template's email pattern carried over. A source version is an `AuditLog` row. A composition version is `AuditLog.componentVersions`. A Warden call's version pointers are `CommunicationLog.emailTemplateAuditLogId` plus `CommunicationComponentVersion`.
 
 ## B.2 The template pattern, and how it maps
 
@@ -215,7 +215,7 @@ The template keeps one version graph in its audit log:
 | `EmailComponent` / `EmailTemplate` row | A **source** (a file, a settings prompt, a domain-knowledge source, the charter) / a **slot** (role × slot × location) |
 | `AuditLog` row for the subject (before, after, actor, `sourceInquiryId`) | **`source_version`** row (before and after hashes, content in the content store, actor, cause) |
 | `AuditLog.componentVersions {slug → audit id}` | **`composition_version`** `{ordered source version ids, omissions, composedHash}` |
-| Walk-up re-snapshot of ancestors | A source change marks the slots that include it stale (`invalidateComposition()`, `pf/agents/role-layers.ts:109`). The next compose writes a new composition version if the hash moved. |
+| Walk-up re-snapshot of ancestors | A source change marks the slots that include it stale (`invalidateComposition()`, `packages/foundry/src/agents/role-layers.ts:109`). The next compose writes a new composition version if the hash moved. |
 | `CommunicationLog.emailTemplateAuditLogId` + `CommunicationComponentVersion` rows, written as the send is claimed | The Warden call's `state.{charter, instructions, domainKnowledge, threadKnowledge}`, written on the call's phase row as the call is made |
 | `settledMjml` (the exact sent bytes) | Not kept after compaction. Recompose plus the recorded `composedHash` proves it instead (B.6, question 2) |
 
@@ -227,12 +227,12 @@ Two lessons from the template:
 
 These are the audit pieces Foundry already has. Each one is extended, not replaced.
 
-- **`settings-history.jsonl`** (`pf/viewer/config.ts:1068-1080, 1393-1418`). This is already an audit log for settings definitions. Every edit appends `{subject: 'agent:<id>' | 'source:<id>' | …, revision, entry: {hash, timestamp, trigger, author, snapshot: {before, after}}}`, using foundry-core's `VersionEntry` (`pc/context-layer.ts:234-260`). **Proposal: this becomes the one Foundry audit log.** Its subjects widen to files and the charter, its entries gain `actor` and `cause`, and it moves into the journal's SQLite so calls can point at it. It is a hard cut: pre-users, no dual file.
+- **`settings-history.jsonl`** (`packages/foundry/src/viewer/config.ts:1068-1080, 1393-1418`). This is already an audit log for settings definitions. Every edit appends `{subject: 'agent:<id>' | 'source:<id>' | …, revision, entry: {hash, timestamp, trigger, author, snapshot: {before, after}}}`, using foundry-core's `VersionEntry` (`packages/core/src/context-layer.ts:234-260`). **Proposal: this becomes the one Foundry audit log.** Its subjects widen to files and the charter, its entries gain `actor` and `cause`, and it moves into the journal's SQLite so calls can point at it. It is a hard cut: pre-users, no dual file.
 - **`feedback-apply` / `feedback-revert`** phase rows `{itemId, changeId, path, line, beforeHash, afterHash}` (FEEDBACK-LOOP L-data). They stay as lifecycle facts. Each one gains the `sourceVersionId` it produced, and the source version's cause names the `itemId` and `changeId`. That is one link in each direction, and the line is not stored twice.
-- **`WARDEN_CHARTER_VERSION`**: `charter-<sha12>` of the charter text (`pf/classify/charters/point.warden.ts`). It is already journaled with every decision. Its source version is written the first time a new hash is seen, with actor `release` and cause `{foundryVersion, gitCommit}`.
-- **`ContributionProvenance`**: `cacheHash` and `threadKnowledge{Revision, Hash}` (`pf/agents/flow-orchestrator.ts:100-114`). This is already the call's per-slice provenance. It gains `instructions` and `domainKnowledge` composition version ids.
-- **The content store**: `session_content` and `session_content_ref`, sha256-addressed, with heading-chunked text (`pf/persistence/journal-content.ts`). It holds every source version's text, every thread-knowledge revision, and nothing twice.
-- **The composer's own report**: `HierarchyStack.{files, duplicates, refused}` (`pc/adapters/markdown-hierarchy.ts:165`), plus `ContextLayer.selection` (selected and omitted, with reasons). This is the input to a composition version.
+- **`WARDEN_CHARTER_VERSION`**: `charter-<sha12>` of the charter text (`packages/foundry/src/classify/charters/point.warden.ts`). It is already journaled with every decision. Its source version is written the first time a new hash is seen, with actor `release` and cause `{foundryVersion, gitCommit}`.
+- **`ContributionProvenance`**: `cacheHash` and `threadKnowledge{Revision, Hash}` (`packages/foundry/src/agents/flow-orchestrator.ts:100-114`). This is already the call's per-slice provenance. It gains `instructions` and `domainKnowledge` composition version ids.
+- **The content store**: `session_content` and `session_content_ref`, sha256-addressed, with heading-chunked text (`packages/foundry/src/persistence/journal-content.ts`). It holds every source version's text, every thread-knowledge revision, and nothing twice.
+- **The composer's own report**: `HierarchyStack.{files, duplicates, refused}` (`packages/core/src/adapters/markdown-hierarchy.ts:165`), plus `ContextLayer.selection` (selected and omitted, with reasons). This is the input to a composition version.
 
 ## B.4 Record shapes
 
@@ -267,8 +267,8 @@ interface CompositionVersion {
   // heading (`## <label>`, role-layers.ts:187-188; `extends` chunk headings), the separator, and
   // the character range kept after budget truncation. @path imports are their own parts.
   parts: Array<{ sourceVersionId: string; order: number; heading?: string; separator: string; range?: [number, number] }>;
-  // A focus-dependent source (archive context, file memory: pf/archives/context-source.ts,
-  // pc/adapters/file-memory.ts) is not a part: its slot keeps a placeholder here, and each call
+  // A focus-dependent source (archive context, file memory: packages/foundry/src/archives/context-source.ts,
+  // packages/core/src/adapters/file-memory.ts) is not a part: its slot keeps a placeholder here, and each call
   // stores the retrieved text raw (like thread knowledge). The static parts stay audited.
   retrieved: Array<{ subject: string; order: number }>;
   omitted: Array<{ subject: string; reason: 'excluded-by-role' | 'hidden-from-audience' | 'duplicate' | 'refused' | 'budget'; duplicateOf?: string }>;
@@ -294,14 +294,14 @@ Indexes: `source_version(subject, id)`; `composition_version(composedHash)` uniq
 
 | Change | Writer | When | Actor / cause |
 |---|---|---|---|
-| A Warden's prompt or a source definition edited in Settings | `ConfigStore._record` (`pf/viewer/config.ts:1394`), which today writes settings-history | In the same write as the config, before listeners run | `user` (or the token's agent) / `settingsRevision` |
+| A Warden's prompt or a source definition edited in Settings | `ConfigStore._record` (`packages/foundry/src/viewer/config.ts:1394`), which today writes settings-history | In the same write as the config, before listeners run | `user` (or the token's agent) / `settingsRevision` |
 | Feedback `apply` / `revert` writes a line | The feedback writer (FEEDBACK-LOOP L4) | In the same journal transaction as the `feedback-apply` row | `feedback`, `id: fb_…` / `{feedbackItemId, changeId}` |
 | A role file edited in the viewer | The viewer's file writer | On save | `user` |
 | A file changed outside Foundry (editor, `git pull`) | The composer, on its next read (it already re-checks files before each turn, `hierarchyFingerprint`) | Before the composition that first sees it | `external` / `detected: 'on-read'`, plus `gitCommit`/`gitBlob` when the file is tracked and clean |
 | A new charter text (a Foundry release) | Foundry at start, on seeing a new `WARDEN_CHARTER_VERSION` | Once per new hash | `release` / `{foundryVersion, gitCommit}` |
 | A domain-knowledge source whose content is fetched (URL, Archive search) | **Not audited:** see B.7 question 3 | — | — |
 | A slot composed for a call | The composer (`buildRoleLayers` → `ContextLayer`) | When it composes. A row is written only if the `composedHash` is new | — |
-| A Warden call | The flow orchestrator (`pf/agents/flow-orchestrator.ts:636`) | At the call boundary, where `segments` are recorded today | — |
+| A Warden call | The flow orchestrator (`packages/foundry/src/agents/flow-orchestrator.ts:636`) | At the call boundary, where `segments` are recorded today | — |
 | Thread knowledge | Already the review's job (`warden.ts` review) | Each revision's text goes into the content store when it is used. No audit row: it is per call | — |
 
 The journal stays the source of truth. Archive gets the call's version ids in reduced entries (spec A). For the ids to resolve off this machine, the audit rows must reach Archive too (B.7, question 1).
@@ -329,7 +329,7 @@ And on provenance, 2026-10-12, 00:44: *"Okay your feedback, and then what warden
 
 ## B.9 As built (2026-10-15)
 
-- **Where the rows live.** Source versions are lines in `<configDir>/audit.jsonl` (`pf/audit/audit-log.ts`), not a journal table. The journal database is held exclusively by the running Foundry, but settings are also edited by CLIs while it runs, and every writer must reach the one audit log.
+- **Where the rows live.** Source versions are lines in `<configDir>/audit.jsonl` (`packages/foundry/src/audit/audit-log.ts`), not a journal table. The journal database is held exclusively by the running Foundry, but settings are also edited by CLIs while it runs, and every writer must reach the one audit log.
   - The in-memory index keeps rows without their text. `AuditLog.text(id)` reads the text from the file.
   - Composition versions are derived per machine, so they live in the journal (`composition_version`, store version 5) with their parts' text in `session_content`. A version holds its parts and its omissions (what the composer left out, and why).
 - **`settings-history.jsonl` is a hard cut.** It is no longer written or read, and nothing migrates it. `ConfigStore.history()` and `GET /api/settings/history` read the audit log, in the same shape.
@@ -380,7 +380,7 @@ And on provenance, 2026-10-12, 00:44: *"Okay your feedback, and then what warden
 
 ## C.1 Spec
 
-When a thread opens, Foundry launches every Warden up front. A slower start is fine. The user can type meanwhile: each message waits as a `queued` turn (`pf/persistence/local-session-store.ts` `TurnStatus`) until setup is done. The viewer and the ACP host show *"Setting up your thread; feel free to start typing; we'll tell you when it's ready."*
+When a thread opens, Foundry launches every Warden up front. A slower start is fine. The user can type meanwhile: each message waits as a `queued` turn (`packages/foundry/src/persistence/local-session-store.ts` `TurnStatus`) until setup is done. The viewer and the ACP host show *"Setting up your thread; feel free to start typing; we'll tell you when it's ready."*
 
 **Claude.** Foundry sends its own **setup turn** on the main thread's session. It starts one background **Foundry dispatcher** subagent. The dispatcher pre-starts every Warden as its own (nested) subagent, held on Foundry's `moment` tool, the same standby mechanism as agent-session's prestart (`as/claude-subagents.ts`). It works over the control channel, not through vendor hook files. A Warden answers through Foundry's `answer` tool. When every Warden it started has returned, the dispatcher calls `next`, and Foundry answers with the Wardens to start again. So after the setup turn, **no Warden activity ever needs a main-model turn**.
 
@@ -471,7 +471,7 @@ All runs were Haiku 5.5 at low effort, about 60 Haiku calls in total, plus a few
 | SUBAGENTS.md §3(c) `subagents.native = redirect` denies `tool:Agent` / `tool:Task`, and `observe` records every native child with `handoff` rows. | Oracle `docs/foundry/reference/SUBAGENTS.md` | The dispatcher subtree is exempt from both: the gate allows exactly one `foundry-dispatch` spawn in a Foundry setup turn plus spawns issued under it, and observe mode records it as the dispatcher node (C.4), not as observed children. `--disallowedTools Task` can't be used for redirect while in-session Wardens run. |
 | agent-session merges child frames into the in-flight parent turn, and child text can overwrite the parent's (SUBAGENTS §2, `as/turn-state.ts:66`). | agent-session | **Prerequisite** (SUBAGENTS §8 step 1): child frames are tagged and kept out of the main turn, or Warden text lands in the user's reply. |
 | `CodexPrimedSessions`: one app-server **per account** with a primed thread per role, recycled on any violation. | `as/codex-primed.ts` | The primed threads move into the main thread's app-server, with per-thread violation handling (C.2 Q6). |
-| `queued` turn status. | `pf/persistence/local-session-store.ts` | Turns typed during setup wait as `queued`. Restart recovery fails them, as today. |
+| `queued` turn status. | `packages/foundry/src/persistence/local-session-store.ts` | Turns typed during setup wait as `queued`. Restart recovery fails them, as today. |
 | Interrupts. | agent-session `initialize` | Declares `perTaskStopAffordance: true`, so the user's Stop never kills Wardens. |
 
 ## C.4 Record shapes

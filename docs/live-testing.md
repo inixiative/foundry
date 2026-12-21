@@ -71,7 +71,7 @@ The freshness check also fails any cassette that contains a home path, an email,
 
 `bun run test`, and therefore CI, fails when any of these is true:
 
-1. A cassette is older than `maxAgeDays` (14) in `fixtures/vcr/policy.json`.
+1. A cassette is older than `maxAgeDays` (14) in `packages/foundry/tests/fixtures/vcr/policy.json`.
 2. A cassette was recorded on a CLI older than the **blessed** version in `policy.json`. A successful full `test:live` raises the blessed versions to what it recorded on.
 3. A cassette was recorded on a CLI older than the **installed** one on this machine (the one first on PATH). CI has none installed, so there only the blessed versions apply. This means that after `claude` or `codex` auto-updates, local `bun run test` fails until `bun run test:live` re-records.
 4. A cassette was recorded through an `@inixiative/agent-session` older than the installed or blessed one.

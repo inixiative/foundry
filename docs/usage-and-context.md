@@ -95,9 +95,9 @@ project's Kingdom owner) on each warm. What it reads is a **registered
 hierarchy**: a ladder or tree of nodes, each a level (`computer`, `org`,
 `project`, or any other name), shared or personal, with its files and corpus
 tier. Core's `discoverHierarchy` / `dedupeHierarchy`
-(`adapters/markdown-hierarchy.ts`) are the generic composer; Foundry's presets,
-settings and prompt format are `prompts/instruction-settings.ts` and
-`prompts/instruction-stack.ts`. `@path` imports are resolved by core's
+(`packages/core/src/adapters/markdown-hierarchy.ts`) are the generic composer; Foundry's presets,
+settings and prompt format are `packages/foundry/src/prompts/instruction-settings.ts` and
+`packages/foundry/src/prompts/instruction-stack.ts`. `@path` imports are resolved by core's
 `readInstructionFile`, which `claudemdSource` also uses.
 
 ### The default ladder
@@ -285,7 +285,7 @@ with no subscription policy is the user's own Claude, which loads everything.
   (`env.ANTHROPIC_BASE_URL`); each did on Claude 2.1.316. The launch adds
   `--settings` that blank `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`,
   the core credential variables and every credential or endpoint variable a loaded
-  file sets (`providers/harness-settings.ts`). Every provider switch and
+  file sets (`packages/foundry/src/providers/harness-settings.ts`). Every provider switch and
   credential or endpoint variable Claude reads (Bedrock, Vertex, Foundry, AWS,
   Google Cloud, gateway, Mantle, federation, custom headers, unix socket) is blanked whatever
   the files say, because Claude re-reads settings during a session. Proxy and CA
@@ -365,7 +365,7 @@ every role.
   prefixes… such that we can't have this on pure names", after a region named
   `feedback` took the Feedback scope role's bare id and no Foundry with that
   project could boot). Every role id is `<namespace>:<name>`, the namespaces
-  written once (`prompts/role-namespace.ts`): `thread:` for main-thread roles,
+  written once (`packages/foundry/src/prompts/role-namespace.ts`): `thread:` for main-thread roles,
   `scope:` for the roles that hold a scope, `region:` for region Wardens and
   `agent:` for agents written in settings. None is bare: a bare
   `composition.roles` key or `when.roles` entry is refused with the fix. A
@@ -434,7 +434,7 @@ it needs no machinery beyond the ladder:
   **Where**, never by the role picker. A scope thread has no project, runs in the
   daemon's directory, reads general files from the computer-level nodes only (as
   `thread:assistant`), and holds its scope's brief as a standing layer (`scope-brief`,
-  `agents/scope-roles.ts`): the Forge Master's carries this install's
+  `packages/foundry/src/agents/scope-roles.ts`): the Forge Master's carries this install's
   configuration and is re-read each turn; the Feedback brief explains the inbox
   tools (`feedback_inbox`, `feedback_item`, `feedback_status`) that only a
   Feedback thread's MCP bridge registers. Neither is a worker's default, a
@@ -650,7 +650,7 @@ brief and the `chorus` settings left the public repositories (2026-11-27), so th
 repositories can be published and the chorus productized. Each checkout's chorus
 is the Chorus working copy of its repository,
 `<CHORUS_HOME or ~/.chorus>/projects/<owner>/<repo>/` (`chorusWorkingCopyDir`,
-`agents/chorus-working-copy.ts`; the repository is the checkout's `origin`, so a
+`packages/foundry/src/agents/chorus-working-copy.ts`; the repository is the checkout's `origin`, so a
 checkout with none has no Wardens and the view says so). The copy holds `regions/`, `warden-brief.md`, and `project.json` (its `chorus`) at its
 root, with no `.foundry/` level since 2026-12-20 (R-2026-12-20-11: nothing in it is Foundry's).
 Foundry only reads it. The Chorus host
@@ -761,7 +761,7 @@ regions never run (Heralds are not built) and the view says so.
   region (rather than replacing it) is not built yet; the layer shape is where
   it will go.
 - **Generated Wardens.** `resolveProjectView` composes the layers
-  (`agents/region-roster.ts`: `chorusLayers`, `composeChorus`) and generates one
+  (`packages/foundry/src/agents/region-roster.ts`: `chorusLayers`, `composeChorus`) and generates one
   standalone project agent per region: kind `warden`, domain
   `<region id>`, `invocation: always`, `guardTriggers` the write and exec tools
   (`REGION_GUARD_TRIGGERS`), its prompt the generic region instructions
@@ -773,7 +773,7 @@ regions never run (Heralds are not built) and the view says so.
   it: no role file, no personal brief (R-2026-12-21-01). Never the CLAUDE.md / AGENTS.md ladder: that is
   written for the agent doing the work. `resolveProjectView` gives every region
   role `general: []` and an `exclude` of every ladder node but the brief's in
-  both slots (`agents/warden-brief.ts`, `wardenComposition`); a
+  both slots (`packages/foundry/src/agents/warden-brief.ts`, `wardenComposition`); a
   `composition.roles.region:<region id>` entry keeps its `budget` and `audience`; one naming nodes in `general` is not
   applied and is reported (`view.chorus.ignoredComposition`, the Knowledge
   page), never thrown, so a region in the working copy never stops settings
@@ -851,7 +851,7 @@ regions never run (Heralds are not built) and the view says so.
 - **Eval.** The charter eval that scored a chorus from a regions directory
   (`warden-charter.ts`) ran on the primed pool and was deleted from Oracle on 2026-12-21 (git
   history keeps it at Oracle `6aaee5a`, `migration/foundry-pool-evals/`). A
-  run config (`<run.json>`, read by `feedback/classify-run.ts`) gives a stage
+  run config (`<run.json>`, read by `packages/foundry/src/feedback/classify-run.ts`) gives a stage
   configuration (the same stages, `members` for a grouped recogniser, and two
   eval-only parameters below).
 - **Sections (eval only).** The prompt language a stage sends is named sections,
@@ -861,7 +861,7 @@ regions never run (Heralds are not built) and the view says so.
   `data-not-instructions`), the recognise charter (`recognise/`: `opening`,
   `build-is-reason`, `job`, `near-is-not-in`, `no-comment-default`, `moment`,
   `data-not-instructions`) and the region Warden's instruction line
-  (`region/region-instructions.md`). A run's stage sets any of them:
+  (`packages/foundry/src/classify/charters/region/region-instructions.md`). A run's stage sets any of them:
   `"sections": { "<name>": false | true | { "text": … } | { "file": … } }`,
   with `"place": "before" | "after"` to inject beside the default instead of
   replacing it; files resolve against run.json, and an unknown name is refused.
@@ -943,7 +943,7 @@ domain knowledge, which a Warden no longer can.)
 | project | `<repo>/CLAUDE.md`, `AGENTS.md`, `.claude/rules` | `<working copy>/warden-brief.md` | |
 | project personal | `<repo>/CLAUDE.local.md`, auto memory | | |
 
-**Test cases** (`tests/composition-view.test.ts`, core
+**Test cases** (`packages/foundry/tests/composition-view.test.ts`, core
 `markdown-hierarchy.test.ts`):
 
 - per-role selection, with defaults on and opt-outs;
