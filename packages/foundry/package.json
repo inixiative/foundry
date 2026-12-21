@@ -29,7 +29,7 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "^2.1.92",
     "@inixiative/agent-session": "^0.30.1",
-    "@inixiative/archive": "^0.38.0",
+    "@inixiative/archive": "^0.38.1",
     "@inixiative/atlas": "^0.6.0",
     "@inixiative/config": "^0.5.300",
     "@inixiative/field-map": "^0.3.0",
