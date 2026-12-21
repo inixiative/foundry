@@ -379,7 +379,7 @@ function wardenStages(
   stageHosts: boolean,
 ): readonly StageConfig[] {
   const project = projectId ? config.projects?.[projectId] : undefined;
-  // The machine's chorus over the repository's, as the view reports it.
+  // The machine's chorus over the working copy's, as the view reports it.
   const written = project ? projectChorus(project).chorus.wardens?.stages : undefined;
   return written ? validateStages('chorus.wardens.stages', written) : defaultStages(stageHosts);
 }

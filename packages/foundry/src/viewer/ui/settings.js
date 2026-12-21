@@ -496,7 +496,7 @@ function ProjectChorus({ projectId }) {
       ${dev?.host ? html`<${ProjectDevMode} projectId=${projectId} dev=${dev} onSaved=${() => setDevRead((n) => n + 1)} />` : null}
       ${
         chorus.consumed && chorus.reception
-          ? html`<p class="settings-desc">Work items (<code>chorus.consumed</code>): ${chorus.consumed.enabled ? 'on' : 'off'}${chorus.consumed.from === 'default' ? ', the default' : `, set in ${chorus.consumed.from === 'settings' ? 'your settings' : 'the repository'}`}. Reception charter (<code>chorus.reception</code>): ${chorus.reception.on ? 'on' : 'off'}${chorus.reception.from === 'default' ? (chorus.on ? ', with the Wardens' : ', only while Wardens run') : `, set in ${chorus.reception.from === 'settings' ? 'your settings' : 'the repository'}`}.</p>`
+          ? html`<p class="settings-desc">Work items (<code>chorus.consumed</code>): ${chorus.consumed.enabled ? 'on' : 'off'}${chorus.consumed.from === 'default' ? ', the default' : `, set in ${chorus.consumed.from === 'settings' ? 'your settings' : 'the working copy'}`}. Reception charter (<code>chorus.reception</code>): ${chorus.reception.on ? 'on' : 'off'}${chorus.reception.from === 'default' ? (chorus.on ? ', with the Wardens' : ', only while Wardens run') : `, set in ${chorus.reception.from === 'settings' ? 'your settings' : 'the working copy'}`}.</p>`
           : null
       }
       <details class="settings-guidance">
@@ -568,7 +568,7 @@ function ProjectChorus({ projectId }) {
 }
 
 const layerName = (from) =>
-  from === 'default' ? 'the default' : from === 'settings' ? 'your settings' : 'the repository';
+  from === 'default' ? 'the default' : from === 'settings' ? 'your settings' : 'the working copy';
 
 /** How each role classifies (classify): its stages in order, where they came from, and their versions. */
 /** A model's display name from the registry: "Claude Haiku 5.5 · Claude Code". */

@@ -132,7 +132,7 @@ test('a stage whose doc a region lacks fails the chorus build, naming the region
   expect(on.config.projects.P!.chorus!.wardens).toEqual({ stages: TWO_STAGES });
 });
 
-test('settings resolve per role: the machine’s stages replace the repository’s whole; Herald regions do not run', () => {
+test('settings resolve per role: the machine’s stages replace the working copy’s whole; Herald regions do not run', () => {
   const { regions, config } = project({
     enabled: true,
     wardens: { stages: TWO_STAGES },
@@ -278,7 +278,7 @@ test('a doc source id names its region and doc; knowledge.md keeps the bare id',
   });
 });
 
-test('a stage list in settings is validated where it is written: refused in settings.json, reported from the repository', () => {
+test('a stage list in settings is validated where it is written: refused in settings.json, reported from the working copy', () => {
   const { path, config } = project();
   // validateConfig checks the whole install: an API-token one, so the test's provider may run.
   config.apiTokens = true;
@@ -294,7 +294,7 @@ test('a stage list in settings is validated where it is written: refused in sett
     JSON.stringify({ chorus: { enabled: true, wardens: { stages: [{ charter: 'mine' }] } } }),
   );
   const view = resolveProjectView(config, 'P')!;
-  // A repository's checkout never stops the daemon: its malformed setting is reported, and ignored.
+  // A working copy never stops the daemon: its malformed setting is reported, and ignored.
   expect(view.chorus.repository?.error).toContain(
     'chorus.wardens.stages[0].charter is not a setting',
   );

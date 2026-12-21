@@ -417,7 +417,7 @@ test('the work-item matcher: tool globs, project-relative path globs, defaults, 
   ).toBeUndefined();
 });
 
-test('chorus.consumed is validated, and the machine settings win over the repository key by key', () => {
+test('chorus.consumed is validated, and the machine settings win over the working copy key by key', () => {
   const config = starterConfig('controlled', 'controlled');
   const root = mkdtempSync(join(tmpdir(), 'consumed-settings-'));
   closes.push(() => rmSync(root, { recursive: true, force: true }));

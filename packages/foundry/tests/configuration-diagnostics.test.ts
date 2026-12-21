@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 /**
- * Settings with project P, whose repository holds the region `docs`: enabled (its Warden runs in P's
+ * Settings with project P, whose working copy holds the region `docs`: enabled (its Warden runs in P's
  * threads), present but not enabled, or no project at all.
  */
 function configuration(chorus: 'enabled' | 'off' | 'absent' = 'enabled') {

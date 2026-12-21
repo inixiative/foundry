@@ -135,7 +135,7 @@ test('chorus.heralds takes no debugReason: Heralds are not built', () => {
   );
 });
 
-test('chorus.wardens.debugReason is a boolean role setting; the machine’s wins over the repository’s', () => {
+test('chorus.wardens.debugReason is a boolean role setting; the machine’s wins over the working copy’s', () => {
   expect(() => validateChorusSettings('chorus', { wardens: { debugReason: false } })).not.toThrow();
   expect(() => validateChorusSettings('chorus', { wardens: { debugReason: 'off' } })).toThrow(
     /debugReason must be true or false/,

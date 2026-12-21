@@ -60,7 +60,7 @@ function config(project: string, feedback?: FoundryConfig['feedback']): FoundryC
   c.feedback = { capture: true, ...feedback };
   return c;
 }
-/** A git repository whose chorus is the one region `convention`. */
+/** A git project whose chorus is the one region `convention`. */
 function regionProject(root: string): string {
   const project = join(root, 'repo');
   mkdirSync(project, { recursive: true });

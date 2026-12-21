@@ -101,7 +101,7 @@ export interface ReadinessChorus {
 
 /** One role's classification as the view shows it. */
 export interface ReadinessRole {
-  /** Which layer gave the stage list: the machine's settings, the repository's, or the default (`defaultStages`). */
+  /** Which layer gave the stage list: the machine's settings, the working copy's, or the default (`defaultStages`). */
   from: ResolvedChorus['roles']['warden']['from'];
   regions: number;
   stages: Array<{

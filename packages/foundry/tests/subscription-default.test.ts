@@ -89,7 +89,7 @@ test("a project's region Wardens run on the subscription decision model: an enab
   const config = defaultConfig();
   config.projects.P = { id: 'P', path: project };
   // Before 2026-10-18 a generated Warden carried no provider or model, so the policy refused the
-  // whole settings file once a repository enabled its chorus.
+  // whole settings file once a project enabled its chorus.
   const resolved = resolveSubscriptionPolicy(config, { cwd: project })!;
   expect(
     resolveProjectView(resolved.config, 'P')!.config.agents[regionRoleId('locks')],

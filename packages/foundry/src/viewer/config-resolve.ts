@@ -967,7 +967,7 @@ export function projectChorus(project: Pick<ProjectSettingsConfig, 'path' | 'cho
   const vocabulary = mine.vocabulary ?? theirs.vocabulary;
   const reception = mine.reception ?? theirs.reception;
   const from = settingLayer;
-  // A role's stages are one unit: the machine's list replaces the repository's whole.
+  // A role's stages are one unit: the machine's list replaces the working copy's whole.
   const wardens = mine.wardens?.stages ?? theirs.wardens?.stages;
   const heralds = mine.heralds?.stages ?? theirs.heralds?.stages;
   const debugReason = mine.wardens?.debugReason ?? theirs.wardens?.debugReason;
