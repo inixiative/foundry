@@ -51,7 +51,7 @@ function failedStage(stages: readonly ClassifyStageTrace[] | undefined) {
  * that catches up. A budget omission is not degraded: the Warden spoke and the composition policy
  * chose (it is in `omissions`), and asking again hits the same budget.
  */
-export function degradedAnswer(answer: ChorusAnswer): DegradedWarden | undefined {
+function degradedAnswer(answer: ChorusAnswer): DegradedWarden | undefined {
   const { domain, outcome, classified } = answer;
   const failed = failedStage(classified?.stages);
   const layer = failed ? failed.stage + 1 : null;
@@ -285,8 +285,9 @@ export function journalActivity(
  * The retries Retry starts for a turn: for each open row, each unanswered call asked again as it was
  * sent, and one call naming its degraded Wardens on its own moment. A Warden one of the moment's
  * retries names is read from that retry, as at the moment itself (`FlowOrchestrator._answers`); the
- * moment's retries are those of every open row that goes back to the same first row, since a Retry
- * whose calls go unanswered again leaves one row per call. A row whose moment the journal does not
+ * moment's retries are those of every row that goes back to the same first row, closed ones included:
+ * a Retry whose calls go unanswered again leaves one row per call, and a Warden asked again by name
+ * that answered has closed its row without the whole chorus's call having been heard. A row whose moment the journal does not
  * hold is reported, not guessed.
  */
 export function chorusRetries(source: RetrySource): {
@@ -303,13 +304,12 @@ export function chorusRetries(source: RetrySource): {
     return earlier ? firstRowOf(earlier) : rowId;
   };
   const namedAtMoment = new Map<string, Set<string>>();
-  for (const rowId of health?.open ?? []) {
-    const row = rows.find((r) => r.id === rowId)!;
-    const named = namedAtMoment.get(firstRowOf(rowId)) ?? new Set<string>();
+  for (const row of rows) {
+    const named = namedAtMoment.get(firstRowOf(row.id)) ?? new Set<string>();
     for (const call of row.unanswered ?? [])
       for (const domain of call.domains ?? []) named.add(domain);
     for (const warden of row.degraded ?? []) named.add(warden.domain);
-    namedAtMoment.set(firstRowOf(rowId), named);
+    namedAtMoment.set(firstRowOf(row.id), named);
   }
   for (const rowId of health?.open ?? []) {
     const notice = health!.notices.find((n) => n.rowId === rowId)!;

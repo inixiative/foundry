@@ -53,11 +53,11 @@ On `revise`: change the design, then review again. Editing the design after a `g
 
 2–3 moments, few regions, every arm. Record window % before and after. Check parse errors, warm cost per moment against the estimate, and that the output maps to the report. **Stop** an arm that is infeasible (warm cost > 2× estimate, parse errors > 5%, or its tiny test misses what the baseline hits); don't run a wide test on it. Stop the experiment if every arm is infeasible. Up to three moments run without `--experiment`.
 
-## 4. RUN (gate: the eval scripts enforce it)
+## 4. RUN (gate: the runner enforces it)
 
-Arms run **serially**, within the cost ceiling, with `--pause-at <n>` on the five-hour window, `--session <key>` per arm, and the window % recorded per arm. Halt at ≥ 90% of the seven-day window.
+Arms run **serially**, within the cost ceiling, with the window % recorded per arm. Halt at ≥ 90% of the seven-day window.
 
-The eval scripts refuse a wide run (more than three moments, or a `--classify` run of more than one stage; the size test's `warden-size.ts run` always did, and was deleted from Oracle on 2026-12-21 (it was parked in `migration/foundry-pool-evals/`; git history keeps it at Oracle `6aaee5a`)) unless `--experiment <design.md>` names a design whose sections are filled and whose review says `verdict: go` with a matching `design-sha256` (foundry-core `feedback/experiment-gate.ts`, which Oracle's replay runner calls too). When `<design>.decisions.md` exists, the gate also refuses while it still holds a `TBD` value outside its `## Log`. The design's path and hash, and the companion's when there is one (`decisions`, `decisionsSha256`), land in `<out>/experiment.json`. Do not work around the gate: a refusal means step 1 or 2 isn't done.
+Foundry ships no eval script (the last, `scripts/evals/chorus-advise.ts`, went with its own Wardens on 2026-12-21); the runs are Oracle's (`oracle replay`, `oracle slices run`). They refuse a wide run (more than three moments; a slice run on a hosted Chorus is always wide) unless `--experiment <design.md>` names a design whose sections are filled and whose review says `verdict: go` with a matching `design-sha256` (the gate is foundry-core's `feedback/experiment-gate.ts`). When `<design>.decisions.md` exists, the gate also refuses while it still holds a `TBD` value outside its `## Log`. The design's path and hash, and the companion's when there is one (`decisions`, `decisionsSha256`), land in `<out>/experiment.json`. Do not work around the gate: a refusal means step 1 or 2 isn't done.
 
 ## 5. REPORT — the reporting standard
 

@@ -18,10 +18,10 @@ export const ALL_OF_CAVEAT = 'Each applies; read every one.';
  * A ranked pointer (one most likely, fallbacks after it), a set whose members all apply, or a sibling
  * set the main thread chooses from.
  */
-export type PointerShape = 'ranked' | 'all' | 'choose-one';
+type PointerShape = 'ranked' | 'all' | 'choose-one';
 
 /** One named thing in a pointer: a less likely candidate, or a member of a sibling set. */
-export interface PointerCandidate {
+interface PointerCandidate {
   readonly name: string;
   readonly where?: string;
   /** What tells it apart: from the first (ranked), from its siblings (choose-one), or the part of the moment it touches (all). */

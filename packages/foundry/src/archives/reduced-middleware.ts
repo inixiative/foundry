@@ -18,7 +18,7 @@ import {
 export const RAW_MIDDLEWARE_PHASES = ['advice', 'guard-request', 'guard-outcome'] as const;
 
 /** One Warden's answer on a chorus row: the id its reduced entry carries. */
-export const wardenCallId = (rowId: string, domain: string): string => `${rowId}:${domain}`;
+const wardenCallId = (rowId: string, domain: string): string => `${rowId}:${domain}`;
 
 export const REDUCED_PHASE = 'middleware-reduced';
 

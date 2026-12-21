@@ -104,7 +104,7 @@ export interface RoleComposition {
 }
 
 /** One rung of the instruction hierarchy. */
-export interface InstructionNodeConfig {
+interface InstructionNodeConfig {
   /** computer, org, project, or another level name. */
   scope: string;
   /** Personal to the user (never reaches a team or org audience) rather than shared. */

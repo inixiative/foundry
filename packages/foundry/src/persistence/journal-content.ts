@@ -61,7 +61,7 @@ export interface ContentStore {
 const REFERENCE = /"\$(?:content|chunks|json)":"([0-9a-f]{64})"/g;
 
 /** The hashes a stored JSON text references directly. */
-export const referencedHashes = (json: string): string[] => [
+const referencedHashes = (json: string): string[] => [
   ...new Set([...json.matchAll(REFERENCE)].map((match) => match[1]!)),
 ];
 

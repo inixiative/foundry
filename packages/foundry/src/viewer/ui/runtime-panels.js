@@ -127,7 +127,7 @@ export function ActivitySection() {
         </button>
       `,
       )}
-      ${events.length === 0 ? html`<div class="settings-empty">No activity yet. An unwrapped thread runs no layers or decision roles, so most of its activity is the turn itself.</div>` : null}
+      ${events.length === 0 ? html`<div class="settings-empty">No activity yet. An unwrapped thread runs no layers and asks no Wardens, so most of its activity is the turn itself.</div>` : null}
     </div>
     ${
       selected

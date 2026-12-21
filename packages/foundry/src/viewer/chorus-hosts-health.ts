@@ -8,14 +8,11 @@ import type { ChorusHostState, ProjectChorusStatus } from '../providers/chorus-r
 import { chorusHostActivity } from './system-activity';
 
 /** A project's hosted Chorus host: its state as the strip says it (`chorusHostActivity`), and its own report. */
-export interface ChorusHostHealth {
+export interface ChorusHostHealth
+  extends Pick<ChorusHostState, 'held' | 'expected' | 'reason' | 'rosterRevision'> {
   readonly state: SystemActivity['state'];
   readonly summary: string;
   readonly status: ChorusHostState['status'] | 'not-open';
-  readonly held: number;
-  readonly expected: number;
-  readonly reason?: string;
-  readonly rosterRevision?: string;
 }
 
 export interface ProjectChorusHealth {
@@ -41,15 +38,6 @@ export interface ChorusHostsHealth {
 
 const isHealthy = (state: SystemActivity['state']) => state !== 'failed' && state !== 'degraded';
 
-/** A host not touched yet rests until someone works in the project, as a closed one does. */
-const notOpen = (label: string): ChorusHostHealth => ({
-  state: 'idle',
-  summary: `${label}'s Wardens are resting until someone works in the project.`,
-  status: 'not-open',
-  held: 0,
-  expected: 0,
-});
-
 /** Every project's chorus health: whether it has Wardens, and its hosted Chorus host as last reported. */
 export function chorusHostsHealth(
   projects: ReadonlyArray<{ projectId: string; label: string; status: ProjectChorusStatus }>,
@@ -66,19 +54,21 @@ export function chorusHostsHealth(
     };
     if (!status.on) return { ...base, state: 'idle', ok: true };
     const own = hosts?.[projectId];
-    const activity = own ? chorusHostActivity(projectId, label, own) : undefined;
-    const host: ChorusHostHealth =
-      own && activity
-        ? {
-            state: activity.state,
-            summary: activity.summary,
-            status: own.status,
-            held: own.held,
-            expected: own.expected,
-            ...(own.reason ? { reason: own.reason } : {}),
-            ...(own.rosterRevision ? { rosterRevision: own.rosterRevision } : {}),
-          }
-        : notOpen(label);
+    // A host not touched yet rests until someone works in the project, as a closed one does.
+    const activity = chorusHostActivity(
+      projectId,
+      label,
+      own ?? { status: 'closed', held: 0, expected: 0, remote: status.remote ?? '' },
+    );
+    const host: ChorusHostHealth = {
+      state: activity.state,
+      summary: activity.summary,
+      status: own?.status ?? 'not-open',
+      held: own?.held ?? 0,
+      expected: own?.expected ?? 0,
+      ...(own?.reason ? { reason: own.reason } : {}),
+      ...(own?.rosterRevision ? { rosterRevision: own.rosterRevision } : {}),
+    };
     return { ...base, host, state: host.state, ok: isHealthy(host.state) };
   });
   return {

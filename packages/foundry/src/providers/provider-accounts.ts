@@ -25,7 +25,7 @@ export interface ProviderAccount {
   /** Local evidence only (profile usable, CLI on PATH, variable set); the provider can still refuse. */
   ready: boolean;
   issue?: string;
-  /** What this Foundry runs on the provider: the main thread and/or decision roles. */
+  /** What this Foundry runs on the provider: the main thread. */
   uses: Array<'main thread'>;
 }
 

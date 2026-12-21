@@ -37,7 +37,7 @@ const num = (value: unknown) => (typeof value === 'number' ? value : null);
 const strings = (value: unknown) =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
 
-export interface ChorusLayer {
+interface ChorusLayer {
   /** 1-based: layer 1 recognises (Haiku), layer 2 confirms and points (Sonnet), as configured. */
   readonly layer: number;
   readonly task: ClassifyStageTrace['task'];
@@ -48,7 +48,7 @@ export interface ChorusLayer {
   readonly timedOut?: true;
 }
 
-export interface ChorusRegion {
+interface ChorusRegion {
   readonly region: string;
   /** How its call ended, as journalled; null for a row that carries no outcome. */
   readonly outcome: AdviceOutcome | null;

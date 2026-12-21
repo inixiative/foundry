@@ -7579,7 +7579,7 @@ a.thread-ref:hover {
   height: 7px;
 }
 .band-chorus-count,
-.band-chorus-layer-count {
+.band-chorus-host-count {
   font-variant-numeric: tabular-nums;
 }
 .band-meter-bar {

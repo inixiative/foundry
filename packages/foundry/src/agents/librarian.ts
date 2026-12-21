@@ -167,7 +167,7 @@ export class Librarian {
 
   /**
    * Whether the executor's assembly reads thread-state: on the stack while something wraps the
-   * thread (layers, decision roles, Wardens), off it for an unwrapped thread. The state is kept
+   * thread (layers, Wardens), off it for an unwrapped thread. The state is kept
    * either way; the Wardens read it from the layer, not the stack.
    */
   setDelivered(on: boolean): void {

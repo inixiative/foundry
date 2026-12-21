@@ -11,7 +11,7 @@ import { RUN_ENV, RUN_KINDS, type RunKind, stampRunDirectory } from '@inixiative
 export { RUN_ENV };
 
 /** The run kind this process stamps its own folders with: the harness's, else `foundry`. */
-export function foundryRunKind(env: Record<string, string | undefined> = process.env): RunKind {
+function foundryRunKind(env: Record<string, string | undefined> = process.env): RunKind {
   const kind = env[RUN_ENV]?.trim();
   return RUN_KINDS.includes(kind as RunKind) ? (kind as RunKind) : 'foundry';
 }

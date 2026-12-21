@@ -477,6 +477,82 @@ test('a second Retry, after one whose two calls went unanswered again, reads the
   ]);
 });
 
+test('a second Retry, after the Warden asked again by name answered, does not read it again with the whole chorus', async () => {
+  const o = await laggingLocks();
+  o.chorus.refuseNext(1);
+  const plan = await o.flow.preMessage('three', o.turn('m3'));
+  const phases: Array<{ id: string; phase: string; record: Record<string, unknown> }> = [
+    {
+      id: 'row3',
+      phase: 'advice',
+      record: {
+        trigger: 'user-message',
+        moment: 'three',
+        unanswered: plan.unanswered,
+        degraded: [{ domain: 'locks', kind: 'error', layer: null, reason: 'stage error' }],
+      },
+    },
+  ];
+  const retries = () => chorusRetries({ turnId: 'm3', nativeHistory: [], phases }).retries;
+
+  // The first Retry: the whole chorus's call is refused again; locks, asked by name, speaks.
+  o.chorus.speak.locks = ['Look over here: lock primitive (docs/locks.md) — use it'];
+  const [resend, again] = retries();
+  if (resend?.kind !== 'resend' || again?.kind !== 'advice') throw Error('unexpected retries');
+  o.chorus.refuseNext(1);
+  const refused = await o.flow.resendAdvice(
+    'user-message',
+    resend.call,
+    'm3',
+    resend.namedByOtherRetries,
+  );
+  const spoke = await o.flow.retry('user-message', again.moment, again.domains, 'm3');
+  expect(spoke.contributions.map((c) => [c.domain, c.outcome.status])).toEqual([
+    ['locks', 'answered'],
+  ]);
+  phases.push(
+    {
+      id: 'retry1-0',
+      phase: 'advice',
+      record: {
+        trigger: 'user-message',
+        moment: 'three',
+        retryOf: 'row3',
+        unanswered: refused.unanswered,
+      },
+    },
+    {
+      id: 'retry1-1',
+      phase: 'advice',
+      record: {
+        trigger: 'user-message',
+        moment: 'three',
+        retryOf: 'row3',
+        participants: spoke.contributions.map(({ domain, outcome, snippets }) => ({
+          domain,
+          outcome,
+          snippets,
+        })),
+      },
+    },
+  );
+
+  // The second Retry: only the whole chorus's row is open, and locks has already been read.
+  const second = retries();
+  expect(
+    second.map((retry) => [retry.of, retry.kind === 'resend' && retry.namedByOtherRetries]),
+  ).toEqual([['retry1-0', ['locks']]]);
+  const [whole] = second;
+  if (whole?.kind !== 'resend') throw Error('expected a resend');
+  const report = await o.flow.resendAdvice(
+    'user-message',
+    whole.call,
+    'm3',
+    whole.namedByOtherRetries,
+  );
+  expect(report.contributions.map((c) => c.domain)).toEqual(['schema', 'queues']);
+});
+
 test('a Retry of a turn many messages back reads no Warden that later messages caught up', async () => {
   const o = orchestrator(['schema', 'locks']);
   const turn = (messageId: string) => ({ messageId, threadId: 't' });

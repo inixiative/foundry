@@ -36,7 +36,7 @@ const hostCount = ({ progress, state }) => {
 
 const hostRow = (host) => {
   const count = hostCount(host);
-  return html`<span class="band-pop-row"><b>Wardens</b><span>${count ? html`<span class="band-chorus-layer-count">${count}</span> ` : null}${host.summary}</span><i>${LABEL[host.state] ?? host.state}</i></span>`;
+  return html`<span class="band-pop-row"><b>Wardens</b><span>${count ? html`<span class="band-chorus-host-count">${count}</span> ` : null}${host.summary}</span><i>${LABEL[host.state] ?? host.state}</i></span>`;
 };
 
 const statusOf = ({ viewerConnected, state }) => {

@@ -570,7 +570,7 @@ export class FlowOrchestrator {
   /**
    * Ask a call that brought back no result again, exactly as it was sent (FEAT-008). A user
    * message's call that answers moves the cursors it would have moved. A Warden another retry of
-   * the same row names is read from that retry.
+   * the same moment names is read from that retry.
    */
   async resendAdvice(
     trigger: AdviceTrigger,
@@ -677,7 +677,7 @@ export class FlowOrchestrator {
 
   /**
    * Each answered call's Wardens as contributions, each call that brought nothing back once. A
-   * Warden another call of the moment names (here, or in another retry of its row) is read from that
+   * Warden another call of the moment names (here, or in another retry of the moment) is read from that
    * call, never from the whole chorus's.
    */
   private async _answers(
