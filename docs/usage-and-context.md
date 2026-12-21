@@ -480,9 +480,8 @@ it needs no machinery beyond the ladder:
 }
 ```
 
-`/feedback` and `/correction` on a main thread write to that thread's role when
-no Warden owns the rule; the feedback edit form lists the thread roles, `thread:main`
-and the project's Wardens.
+`/feedback` and `/correction` on a main thread write to that thread's role; the
+feedback edit form lists the thread roles and `thread:main`.
 
 **Selection.** Everything that applies is on. `composition.roles.<role>` opts
 out, per slot:
@@ -550,7 +549,8 @@ The message names the role, the sizes, the setting and the three largest
 files, and marks those a role opted in. For example: "naming Warden (role
 region:naming): instructions 4010 + domain knowledge 86182 = 90192 chars exceed its
 budget of 120000 (composition.roles.region:naming.budget); largest:
-.../regions/naming/knowledge.md (domainKnowledge, 50000 chars)".
+.../warden-brief.md (instructions, 3200 chars)". A region's knowledge is a
+generated source, so it counts in the sizes and is not listed as a file.
 
 ### Chorus (`projects[id].chorus`)
 
@@ -768,17 +768,17 @@ regions never run (Heralds are not built) and the view says so.
   (`REGION_WARDEN_INSTRUCTIONS`) plus the region's title and routing line.
 - **What a Warden composes from (Aron, 2026-11-02).** In order: Foundry's
   charter (what a Warden is; fixed, never settings), its instructions (the
-  generated prompt, then the project's **Warden brief**, then its role files),
-  its region's knowledge (plus its `domainKnowledge` role files), and the
-  thread context of the call. Never the CLAUDE.md / AGENTS.md ladder: that is
+  generated prompt, then the project's **Warden brief**), its region's
+  knowledge, and the thread context of the call. Nothing in a checkout reaches
+  it: no role file, no personal brief (R-2026-12-21-01). Never the CLAUDE.md / AGENTS.md ladder: that is
   written for the agent doing the work. `resolveProjectView` gives every region
-  role `general: []` in both slots (`agents/warden-brief.ts`,
-  `wardenComposition`); a `composition.roles.region:<region id>` entry keeps its other
-  picks (`exclude`, `budget`, `audience`); one naming nodes in `general` is not
+  role `general: []` and an `exclude` of every ladder node but the brief's in
+  both slots (`agents/warden-brief.ts`, `wardenComposition`); a
+  `composition.roles.region:<region id>` entry keeps its `budget` and `audience`; one naming nodes in `general` is not
   applied and is reported (`view.chorus.ignoredComposition`, the Knowledge
   page), never thrown, so a region in the working copy never stops settings
   loading. A role with no general file in either slot (a Warden) takes none by any other route either: an `@` import of
-  CLAUDE.md from its role files or the brief, or a slotted settings source
+  CLAUDE.md from the brief, or a slotted settings source
   naming one, is dropped (`isGeneralFile`). A region's Warden is `region:<id>`, so it
   can never take a thread role's or an agent's id. There is no switch that brings the
   ladder back. With no general files a
@@ -813,7 +813,7 @@ regions never run (Heralds are not built) and the view says so.
   audit log versions it as `source-content:region:<id>@project:<project>` and
   every call records the exact text; the post-work review reads it. A stage
   reading another doc (`region:<id>:<doc>`, a first-stage `recognise.md`
-  included) composes it the same way, overlays included (`buildStageKnowledge`,
+  included) composes it the same way (`buildStageKnowledge`,
   layer `role:<id>:domainKnowledge:<doc>`), and a later stage journals its own
   versions with its request (`stageRequests`). No role file overlays a region
   (R-2026-12-21-01).

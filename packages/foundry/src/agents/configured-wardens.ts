@@ -68,7 +68,7 @@ export function configuredWardens(config: FoundryConfig): {
     );
     if (composed.length)
       throw Error(
-        `Warden ${id} domainKnowledge names instructions sources (${composed.join(', ')}); a Warden reads its role files and region, never instruction files`,
+        `Warden ${id} domainKnowledge names instructions sources (${composed.join(', ')}); a Warden reads its brief and region, never instruction files`,
       );
     if (domains.has(agent.domain)) throw Error(`Duplicate Warden domain: ${agent.domain}`);
     domains.set(agent.domain, id);

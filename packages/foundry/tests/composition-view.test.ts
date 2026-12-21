@@ -335,13 +335,25 @@ function setup(
 test('a Warden and the main thread take their slots from the view; the Warden slots stay private', async () => {
   ladderFiles();
   write(BRIEF(repo), '# Repo\n\nWARDEN_BRIEF');
+  // The Warden's own role files at every rung of the default ladder, shared and personal: nothing
+  // in a checkout or a home configures a Warden (R-2026-12-21-01).
+  for (const dir of [home, org, repo])
+    for (const slot of ['instructions', 'domainKnowledge'])
+      write(roleFile(dir, WARDEN_ROLE, slot), `WARDEN_ROLE_FILE ${slot}`);
+  write(roleFile(repo, WARDEN_ROLE, 'instructions', true), 'WARDEN_ROLE_FILE personal');
   const f = setup(config());
   try {
     await f.thread.dispatch('worker', 'Add a script', undefined, { messageId: 'm1' });
     const advise = f.last('advise');
     expect(advise.messages[0]!.content).toStartWith(chartered(REGION_RULES));
     expect(advise.messages[0]!.content).toContain('WARDEN_BRIEF');
-    for (const general of ['PERSONAL_GLOBAL', 'ORG_RULES', 'PROJECT_RULES', 'PROJECT_PERSONAL'])
+    for (const general of [
+      'PERSONAL_GLOBAL',
+      'ORG_RULES',
+      'PROJECT_RULES',
+      'PROJECT_PERSONAL',
+      'WARDEN_ROLE_FILE',
+    ])
       expect(JSON.stringify(advise.messages)).not.toContain(general);
     expect(advise.messages[1]!.content).toContain('REGION_KNOWLEDGE');
     const central = JSON.stringify(f.last('central').messages);

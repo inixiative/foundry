@@ -952,7 +952,6 @@ class ThreadRuntimeImpl implements ThreadRuntime {
   private _onDisposed: () => void;
   private _knowledgeLayers: ContextLayer[] = [];
   private _scope!: OwnershipScope;
-  /** Where Warden slots compose: the thread's scope, or (project hosts) its project's root. */
   private _resolveSource: ResolveSource | undefined;
   /** Each configured Warden's composed slots, by domain, and the doc layer of each later classify stage. */
   private _roleLayers = new Map<

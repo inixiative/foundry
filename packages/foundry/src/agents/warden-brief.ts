@@ -15,7 +15,7 @@ import type { InstructionNodeConfig, RoleComposition } from '../prompts/instruct
  *
  * The brief is a short, high-level explanation of the project for Wardens, kept beside the regions
  * in the repository's Chorus working copy and composed through the ladder like Foundry's other md
- * files (imports, tiers, dedupe, the audit log's `file:<path>` versions). Nothing in a checkout
+ * files (tiers, dedupe, the audit log's `file:<path>` versions), read as written with no imports. Nothing in a checkout
  * reaches a Warden (R-2026-12-21-01).
  */
 export const WARDEN_BRIEF_FILE = 'warden-brief.md';
@@ -39,7 +39,8 @@ export function wardenBriefNode(
       when: { roles: [...roles], slots: ['instructions'] },
       // At the project's own directory, so it orders with the project's files, not before the org's.
       anchor: '{project}',
-      sources: [{ path: join(workingCopy, WARDEN_BRIEF_FILE) }],
+      // Read as written, as Chorus reads it: an `@` line in the store's brief loads nothing.
+      sources: [{ path: join(workingCopy, WARDEN_BRIEF_FILE), raw: true }],
     },
   };
 }

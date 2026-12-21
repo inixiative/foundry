@@ -293,8 +293,8 @@ export interface RoleView {
   readonly included: Readonly<Record<CompositionSlot, readonly string[]>>;
   /**
    * Whether a slot carries Claude Code's instruction preamble: only an instructions slot that composes
-   * general files (CLAUDE.md and the like). A role that takes none (a region Warden) reads its role
-   * files and brief without "these instructions OVERRIDE any default behavior" over its charter.
+   * general files (CLAUDE.md and the like). A role that takes none (a region Warden) reads its
+   * brief without "these instructions OVERRIDE any default behavior" over its charter.
    */
   readonly framed: Readonly<Record<CompositionSlot, boolean>>;
   /** False for a role that takes no general files in any slot: none reach it by import or slotted source either. */
@@ -394,7 +394,7 @@ export async function composeRoleView(
         : await discoverInstructionStack({ ...discover, slot, unslotted: general });
   }
   // A role that takes no general files in any slot (a region Warden) takes none by
-  // any other route either: not as an `@` import of its role files or brief, not as a slotted source.
+  // any other route either: not as an `@` import of its brief, not as a slotted source.
   const takesNoGeneral = COMPOSITION_SLOTS.every((slot) => {
     const general = generals[slot];
     return general !== 'all' && !general.length;

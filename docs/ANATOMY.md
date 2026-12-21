@@ -87,7 +87,7 @@ One sheet naming every part of Foundry, so people and agents use the same words.
 | composition view | Roles × slots × ladder nodes: every model-backed role composes each slot from the same ladder; a role opts out of nodes, never in. | `composition.roles` | live |
 | role | Who a composition is for, a namespaced id (`prompts/role-namespace.ts`): a thread role (`thread:coder`, the shared base `thread:main`), a scope role (`scope:forge`), each Warden (`region:<id>`). | | live |
 | slot | `instructions` (the system prompt) and `domainKnowledge` (what the role primes with). Thread knowledge is not a slot. | | live |
-| role file | `.foundry/roles/<namespace>/<name>/<slot>.md` (and `.local.md`) at any rung, e.g. the org's instructions for one Warden. | | live |
+| role file | `.foundry/roles/<namespace>/<name>/<slot>.md` (and `.local.md`) at any rung, e.g. the org's instructions for one thread role. A Warden reads none. | | live |
 | dedupe | Same file, identical content and identical sections are removed, keeping the most specific copy; every removal is reported in the layer's Selection panel. | `composition.dedupe` | live |
 | role budget | Characters a middleware role may compose (`DEFAULT_ROLE_BUDGET`, 120,000). Over budget the phase does not run and nothing is truncated. `DECISION_INPUT_CAP` (160,000) is the backstop. | `pf/providers/decision-budget.ts` | live |
 | context layer / stack | A managed context cache (`cold → warming → warm → stale`) and the stack that assembles layers under a token budget. | `pc/context-layer.ts`, `pc/context-stack.ts` | live |

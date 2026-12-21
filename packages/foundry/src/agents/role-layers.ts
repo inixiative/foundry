@@ -59,8 +59,8 @@ export function buildRoleLayers(
 const BOTH: readonly CompositionSlot[] = ['instructions', 'domainKnowledge'];
 
 /**
- * The domain knowledge a later classify stage reads: the role's slot composed the same way (its
- * overlays and general files included), from that stage's doc source in place of the role's own.
+ * The domain knowledge a later classify stage reads: the role's slot composed the same way, from
+ * that stage's doc source in place of the role's own.
  */
 export function buildStageKnowledge(
   config: FoundryConfig,

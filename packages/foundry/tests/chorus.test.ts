@@ -367,8 +367,8 @@ test("a region Warden composes the charter's instructions, the project's Warden 
   write(join(project, 'CLAUDE.md'), 'CLAUDE_MD_RULE');
   write(join(project, 'AGENTS.md'), 'AGENTS_MD_RULE');
   write(join(copy, 'CLAUDE.md'), 'CLAUDE_MD_RULE');
-  // The brief is the Chorus working copy's, its imports relative to it. An import of CLAUDE.md
-  // from the brief is not a way in: a Warden takes no general file by any route.
+  // The brief is the Chorus working copy's, read as written: an `@` line in it loads nothing, so
+  // neither CLAUDE.md nor any other file is a way in.
   write(join(copy, 'warden-brief.md'), '# BRIEF_PROJECT\nWhat this repo is. @CLAUDE.md @shape.md');
   write(join(copy, 'shape.md'), 'SHAPE_DOC');
   // Nothing in a checkout reaches a Warden (R-2026-12-21-01): no personal brief, no region role files.
@@ -406,7 +406,7 @@ test("a region Warden composes the charter's instructions, the project's Warden 
   await Promise.all([lens.instructions.warm(), lens.domainKnowledge.warm()]);
   const instructions = lens.instructions.content;
   expect(instructions).toContain('BRIEF_PROJECT');
-  expect(instructions).toContain('SHAPE_DOC');
+  expect(instructions).not.toContain('SHAPE_DOC');
   expect(lens.domainKnowledge.content).toContain('DEEP_FACT_LENS');
   for (const text of [instructions, lens.domainKnowledge.content]) {
     expect(text).not.toContain('BRIEF_PERSONAL');
