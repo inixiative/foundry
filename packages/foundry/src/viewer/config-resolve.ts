@@ -1084,7 +1084,7 @@ function buildProjectView(
 
   // The chorus: one generated Warden per composed region, the only Wardens there are (settings declare
   // none: the hand-named roster was retired on 2026-10-17). Opt-in (Aron, 2026-10-16): region Wardens
-  // run only when the settings or the repository's `.foundry/project.json` enable them; regions merely
+  // run only when the settings or the working copy's `.foundry/project.json` enable them; regions merely
   // present are reported as off, and a project without them has no chorus.
   const setting = projectChorus(project);
   const enabled = setting.chorus.enabled === true;

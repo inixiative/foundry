@@ -562,8 +562,8 @@ A project's **chorus** is the set of Wardens its threads run, and region
 Wardens are the only Wardens there are. When enabled it is built from the
 project's concept regions, the shards the template's region builder writes
 (plan: "Wardens built from docs"), one Warden per region. **It is opt-in**
-(Aron, 2026-10-16: regions on a repository's main stay off until the
-repository's own Foundry config turns them on); regions present but not
+(Aron, 2026-10-16: regions stay off until the project's settings or its
+Chorus working copy turn them on); regions present but not
 enabled are reported as off, and the project has no Wardens.
 
 During a running turn, ask `foundry_check_in` with a short question about a
@@ -642,8 +642,8 @@ names which layer won per key (`chorus.enabledBy` for `enabled`,
 Direction (Aron, 2026-10-16): a project's shared Foundry settings live in the
 repo's `.foundry/` and personal settings cascade over them; each setting in the
 settings view offers "set this for me" and "set this for everyone" and shows
-an override. Today the repository file carries `chorus` only; widening it to
-the other project keys (and the settings-view controls) is the next step.
+an override. The `chorus` key is the exception: it lives in the same file of
+the Chorus working copy, never in the repository (R-2026-12-20-07).
 
 **Where a chorus lives: the Chorus working copy.** Regions, the shared Warden
 brief and the `chorus` settings left the public repositories (2026-11-27), so the
@@ -776,7 +776,7 @@ regions never run (Heralds are not built) and the view says so.
   `wardenComposition`); a `composition.roles.region:<region id>` entry keeps its other
   picks (`exclude`, `budget`, `audience`); one naming nodes in `general` is not
   applied and is reported (`view.chorus.ignoredComposition`, the Knowledge
-  page), never thrown, so a teammate's committed region never stops settings
+  page), never thrown, so a region in the working copy never stops settings
   loading. A role with no general file in either slot (a Warden) takes none by any other route either: an `@` import of
   CLAUDE.md from its role files or the brief, or a slotted settings source
   naming one, is dropped (`isGeneralFile`). A region's Warden is `region:<id>`, so it

@@ -22,8 +22,8 @@ export const headlessHostOptionsSchema = z.strictObject({
   name: z.string().min(1).max(120).default('Headless Foundry'),
   /**
    * A repository to register as the host's project (absolute path), as `start.ts` registers its
-   * directory: its committed `.foundry/` (regions, `project.json` with the chorus and `conversations`
-   * settings) gives the project's region Wardens. Threads opened with `cwd` there belong to it.
+   * directory: its committed `.foundry/project.json` gives the project's shared settings, and its
+   * Chorus working copy gives its region Wardens. Threads opened with `cwd` there belong to it.
    */
   project: z.string().min(1).optional(),
 });

@@ -231,7 +231,7 @@ function config(project: string): FoundryConfig {
   return c;
 }
 
-test("a project's chorus is one generated Warden per region of .foundry/regions, once the repository enables it", () => {
+test("a project's chorus is one generated Warden per region of .foundry/regions, once the working copy enables it", () => {
   const { project, regions } = projectWithRegions();
   const c = config(project);
   validateConfig(c);
