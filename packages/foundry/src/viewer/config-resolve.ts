@@ -1200,9 +1200,10 @@ function buildProjectView(
       chorus = {
         ...chorus,
         ...(available ? { available } : {}),
-        reason: available
-          ? `Wardens are off: ${available} topics at ${dirs} are not turned on (set "chorus": { "enabled": true } in ${join(setting.workingCopyDir ?? project.path, REPOSITORY_SETTINGS_FILE)} or in this project's settings)${unread}`
-          : `this project has no Wardens${setting.workingCopyDir ? '' : ' (its checkout has no origin, so no Chorus working copy)'}${chorus.unreadable ? `; ${chorus.unreadable}` : ''}${unread}`,
+        reason:
+          available && setting.workingCopyDir
+            ? `Wardens are off: ${available} topics at ${dirs} are not turned on (set "chorus": { "enabled": true } in ${join(setting.workingCopyDir, REPOSITORY_SETTINGS_FILE)} or in this project's settings)${unread}`
+            : `this project has no Wardens${setting.workingCopyDir ? '' : ' (its checkout has no origin, so no Chorus working copy)'}${chorus.unreadable ? `; ${chorus.unreadable}` : ''}${unread}`,
       };
   }
   // The view's project entry carries the effective chorus, normalized. The setting is valid and, on a

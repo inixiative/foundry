@@ -657,6 +657,19 @@ test("the chorus is opt-in: regions present but not enabled are off; the working
   expect(resolveProjectView(c, 'P')!.chorus.reason).toContain(`${projectFile} was not read`);
 });
 
+test('a checkout with no origin has no Wardens, whatever regions directory its settings name', () => {
+  const { regions } = projectWithRegions({ enabled: false });
+  const withoutOrigin = tempDir('no-origin-project');
+  const c = config(withoutOrigin);
+  c.projects.P!.chorus = { regions };
+  const off = resolveProjectView(c, 'P')!.chorus;
+  expect(off.on).toBe(false);
+  expect(off.available).toBeUndefined();
+  expect(off.reason).toBe(
+    'this project has no Wardens (its checkout has no origin, so no Chorus working copy)',
+  );
+});
+
 test('a chorus composes from layers in order: a later region replaces an earlier one whole, unique ids union', async () => {
   const { project, regions: base } = projectWithRegions();
   const c = config(project);
