@@ -25,7 +25,7 @@ Aron:
 **Foundry lane (this ticket).** Prerequisites:
 - G1 (BOARD-005);
 - the first Herald (AGENT-001);
-- a per-source limit on investigating threads open at once. It is new: `subscription-decisions.ts` bounds decision calls, not turns. Items over the limit wait as pending Inquiries.
+- a per-source limit on investigating threads open at once. It is new: nothing bounds turns today. Items over the limit wait as pending Inquiries.
 
 On each item:
 1. **Match first.** Ask the Herald whether the item belongs to an open thread. If it does, it becomes a goal there.

@@ -139,7 +139,7 @@ TurnService.accept             (beginTurn: 409 duplicate, 503 not durable; 202 t
   → flow.prepare               (early start, packages/foundry/src/agents/thread-runtime.ts:905-915)
   → flow-pre-message           (preMessage → hydrateDelta; advice phase row sealed before the executor, :930-988)
   → Executor → SessionBackedProvider → HarnessSession.send (native preflight, admission, interruptible)
-  → commitDelivery, postAction guards, Warden review (unchanged)
+  → commitDelivery, postAction guard (unchanged)
   → thread:<id> appends and the sender's terminal → viewer tab   and   → foundry-acp → session/update
 ```
 
@@ -176,7 +176,7 @@ ACP-originated threads are ordinary threads, so the viewer shows them live: flow
 | Source | ACP update | Slice |
 |---|---|---|
 | Turn sent (the item opens at send, before the daemon accepts it; `packages/acp/src/turn.ts:68`) | `tool_call {toolCallId: "foundry-context:<turnId>", title: "Foundry: context", kind: "think", status: "in_progress"}`, so the host is never silent while the middleware runs. | 1 |
-| `flow:<id>` turn append whose phases include the sealed `advice` row (written before the executor, `thread-runtime.ts:946-988`) | `tool_call_update {status: "completed", content: <summary>, _meta: {foundry: {threadId, turnId, participants, degraded}}}`. The summary lists each Warden's outcome and reason, and any Wardens that went unheard (degraded). When the executor's first output arrives first, the proxy reads the same row from the turn-detail route (it is durable before the executor runs), so the item completes as the answer starts. A turn with no rows recorded completes saying so; a send Foundry refused completes with the refusal. | 1 |
+| `flow:<id>` turn append whose phases include the sealed `advice` row (written before the executor, `thread-runtime.ts:946-988`) | `tool_call_update {status: "completed", content: <summary>, _meta: {foundry: {threadId, turnId, participants, degraded, unanswered}}}`. The summary lists each Warden's outcome and reason, any Wardens that went unheard (degraded), and any chorus call that brought nothing back (unanswered). When the executor's first output arrives first, the proxy reads the same row from the turn-detail route (it is durable before the executor runs), so the item completes as the answer starts. A turn with no rows recorded completes saying so; a send Foundry refused completes with the refusal. | 1 |
 | `thread:<id>` `{kind: 'delta', text}` | `agent_message_chunk {content: {type: "text", text}}` | 1 |
 | `{kind: 'activity', row}` text rows | `agent_message_chunk` with the row's `appended` text; a snapshot row that extends the text already sent sends only the new suffix. | 1 |
 | `{kind: 'activity', row}` tool rows | First sight of a row: `tool_call {toolCallId: <admissionId>:<callId>, title, kind, status, rawInput, locations}`; later states: `tool_call_update {title, kind, status: completed \| failed, rawOutput, content}` (title and kind repeated, because T3 rebuilds a call's label from each update). Live ids are the stream row id (`<admissionId>:tool:<callId>`, `packages/foundry/src/viewer/stream-buffer.ts:176`); `session/load` replay uses `<turnId>:<callId>` (`packages/acp/src/session-state.ts:158`), so a replayed call does not match its live id. `kind` comes from the tool name (Paseo renders `read/edit/delete/search/execute/fetch/think/switch_mode`, `acp-agent.ts:3774-3792`); `locations` from core's `TOOL_PATH_KEYS` (`file_path`/`path`/`notebook_path` plus Antigravity/Gemini PascalCase path keys) in the input. | 1 |
@@ -258,27 +258,27 @@ Unchanged. `flow.prepare` starts early (`thread-runtime.ts:905-915`); `preMessag
 
 **Journal.** `gate-request` and `gate-outcome` join the phase union (`thread-runtime.ts:331`), written through the same `session_phase` table.
 
-### 5.3 Post-turn learning, the journal and Oracle evidence
+### 5.3 After the turn: the guard, the journal and Oracle evidence
 
-Unchanged: `tool_observation` → `postAction` guards (`thread-runtime.ts:1089-1270`), the `dispatch` signal → Warden review and learning, phase rows, the `InjectionArtifact`, delivery evidence, Archive capture.
+Unchanged: `tool_observation` → one `chorus.guard` over the turn (`postAction`), phase rows, the `InjectionArtifact`, delivery evidence, Archive capture.
 
 New for evidence: the `acp:<client>` thread tag travels with the thread into Archive capture, so Oracle can split recurrence by host, and sessions in Zed, Paseo and T3 stop being "outside Foundry" (FEEDBACK-LOOP H4).
 
 ### 5.4 Latency
 
-Warm decisions take 1.1–4.3 s, median ~1.7 s; a cold role 5–7 s; a 60 s safety deadline per decision (`docs/subscription-decisions.md`, `DECISION_DEADLINE_MS`). The ACP path adds no budget of its own: the "Foundry: context" item opens the moment the turn is accepted, the structural gate makes no model call (target < 100 ms), and guards and learning stay off the critical path.
+A turn waits for its one `chorus.advise` call, up to the operation's 60 s deadline (`chorusOperationTimeoutMs`); a project with no Chorus waits for nothing. The ACP path adds no budget of its own: the "Foundry: context" item opens the moment the turn is accepted, the structural gate makes no model call (target < 100 ms), and the guard stays off the critical path.
 
 ---
 
 ## 6. Downward: agent-session
 
-**Role (unchanged):** native sessions and transports, primed decision sessions, subscription logins, pools and limits. It is the only place that knows vendor wire formats.
+**Role (unchanged):** native sessions and transports, subscription logins, pools and limits. It is the only place that knows vendor wire formats.
 
 **Deferred under "All Claude for now".** The client-side `acp` transport (`as/transport.ts:162-183` is a stub; `as/transports.ts:47-54` throws) and a Foundry `AcpSessionAdapter`, which would put Gemini CLI or another ACP agent under a Foundry thread, wait until Aron branches off Claude. The design stays as written in this doc's history: an `AcpSession implements HarnessSession` on the official SDK, `agent_message_chunk` → `text_delta`, `tool_call` → `tool_use`, `request_permission` → `onToolRequest`, `interruptNative` via `session/cancel`, and a `FOUNDRY_ACP_DEPTH` guard so Foundry never wraps itself.
 
 **Conformance in the meantime** uses a small client built on the official SDK, scripted with the exact request sequences Paseo and T3 send (§8), plus a run of T3's own `effect-acp` client from a scratch copy.
 
-**Sessions and subscriptions (unchanged):** one native session per thread, the thread→native-id map in `.foundry/sessions.json`, API keys stripped, `apiTokens` the only paid path, Wardens in the per-project Warden host.
+**Sessions and subscriptions (unchanged):** one native session per thread, the thread→native-id map in `.foundry/sessions.json`, API keys stripped, `apiTokens` the only paid path, Wardens on the project's hosted Chorus.
 
 ---
 

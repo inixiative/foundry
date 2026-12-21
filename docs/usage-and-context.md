@@ -275,8 +275,7 @@ restart.
 user's settings, commands, skills, agents, plugins, hooks and permissions, as
 their own Claude does. Inside a registered project it loads `user,project,local`;
 elsewhere `user` only, because a project's committed hooks run in headless Claude
-whether or not anyone trusted the folder. Warden and decision sessions
-load none. It is
+whether or not anyone trusted the folder. It is
 read when each session starts, and applies to subscription launches; a thread
 with no subscription policy is the user's own Claude, which loads everything.
 
@@ -306,9 +305,8 @@ with no subscription policy is the user's own Claude, which loads everything.
   Claude on the login writes its own plugin state into `plugins/`, so a link
   would let pool sessions rewrite the user's. Nor are user-scope MCP servers
   (`~/.claude.json`).
-- **Codex** main threads run on their own Foundry-owned `CODEX_HOME` beside the
-  plain one decision sessions use (`codex-home-user`, or `<login>/codex-user` on a
-  Kingdom pool), so the user's setup never reaches a decision. Its `config.toml` is
+- **Codex** main threads run on their own Foundry-owned `CODEX_HOME`
+  (`codex-home-user`, or `<login>/codex-user` on a Kingdom pool). Its `config.toml` is
   Foundry's login line plus an allowlist of the user's `config.toml` (MCP servers,
   plugins, marketplaces, skills, tools, hooks, notify, shell policy and display
   settings), re-written from the parsed table; a value that can't be written back
@@ -366,20 +364,17 @@ every role.
   `feedback` took the Feedback scope role's bare id and no Foundry with that
   project could boot). Every role id is `<namespace>:<name>`, the namespaces
   written once (`packages/foundry/src/prompts/role-namespace.ts`): `thread:` for main-thread roles,
-  `scope:` for the roles that hold a scope, `region:` for region Wardens and
-  `agent:` for agents written in settings. None is bare: a bare
+  `scope:` for the roles that hold a scope and `agent:` for agents written in
+  settings. None is bare: a bare
   `composition.roles` key or `when.roles` entry is refused with the fix. A
   role's files nest by namespace: `.foundry/roles/<namespace>/<name>/`.
 - **Roles.** A main thread composes as its **thread role** (below):
   `thread:coder`, `thread:assistant`, or one of the user's own. `thread:main` is
   the shared base under every thread role: its role files compose for every main
-  thread, and it picks nothing itself. Every model-backed middleware role is its
-  agent's: each Warden's (`region:<region id>`, `regionRoleId`; a Warden reads no
-  role files, R-2026-12-21-01). The Librarian makes no model
-  call and has nothing to compose.
+  thread, and it picks nothing itself. The Librarian makes no model call and has
+  nothing to compose. Wardens compose nothing here: they are the hosted Chorus's.
 - **Slots.** `instructions` is the system prompt. `domainKnowledge` is the
-  context the role primes with. Thread knowledge is not a slot: each Warden
-  computes it per call, from its own review history.
+  context the role primes with.
 - **Nodes.** A node and each of its sources may name `when.roles` and
   `when.slots`, and paths take `{role}` and `{slot}`. A source that names no
   slot (on itself, its walk or its node), such as CLAUDE.md, composes the
@@ -400,17 +395,16 @@ every role.
   A registered node with `"when": {"roles": [...], "slots": [...]}` can
   read from anywhere else.
 
-**What a role reads.** Each slot is the role's settings part, then its ladder
-part:
+**What a role reads.** Each slot is the role's ladder part:
 
-| Slot | Settings part | Ladder part |
-|---|---|---|
-| instructions | the agent's `prompt` (a project `extends` entry appends its own under a heading, or `override`s it) | every file that applies, CLAUDE.md included |
-| domainKnowledge | each source in the agent's `domainKnowledge` (source ids, any type; a project extension appends, or `override`s), under the source's label | the role's slotted files, plus the general files of any node the role names in `general` |
+| Slot | Ladder part |
+|---|---|
+| instructions | every file that applies, CLAUDE.md included |
+| domainKnowledge | the role's slotted files, plus the general files of any node the role names in `general` |
 
 The main thread's `instructions` source (type `instructions`; `slot` picks the
 slot, default `instructions`) is its thread role's ladder part, and the only
-path a main thread's instructions take. An executor has no settings part: its
+path a main thread's instructions take. An executor adds none of its own: its
 instructions come from its thread role (`.foundry/roles/thread/<name>/instructions.md`). Why: every main thread used to get the
 coding executor's prompt ("Active agent: artificer…"), so a Muse thread meant as
 a day-to-day assistant acted as a coder (Aron, 2026-11-10).
@@ -464,8 +458,8 @@ it needs no machinery beyond the ladder:
   workers to it from the built-ins (a worker has one default; two settings roles
   naming the same worker are refused). A built-in's entry merges over its built-in
   picks slot by slot, and its `thread` field by field (a new label keeps its
-  default workers). No agent or region can take a thread role's id: each kind has
-  its own namespace.
+  default workers). No agent can take a thread role's id: each kind has its own
+  namespace.
 
 ```jsonc
 "composition": {
@@ -493,8 +487,7 @@ out, per slot:
       "instructions": { "exclude": ["<node id>"], "general": "all" },  // or false: no ladder part
       "domainKnowledge": { "general": ["<node id>"], "exclude": ["<node id>"] },
       "audience": "personal_private",                     // who the composition is for
-      "dedupe": { "content": true, "sections": true },    // overrides composition.dedupe
-      "budget": 80000                                     // characters, instructions + domain knowledge
+      "dedupe": { "content": true, "sections": true }     // overrides composition.dedupe
     }
   }
 }
@@ -506,19 +499,12 @@ rules, auto memory) compose into the slot. The default is `"all"` for
 instructions and none for domain knowledge, and role files compose either way.
 So a narrow role sets `"instructions": {"general": ["global"]}`: it keeps its
 role files at every rung and reads only the personal global CLAUDE.md, not the
-whole org and project stack. A region Warden takes no general files at all, in
-either slot, and a `general` pick for one is not applied (Aron, 2026-11-02; see
-Chorus, "Generated Wardens").
+whole org and project stack.
 
 **Tiers, per role.** A file reaches a role only if its tier is visible to the
 role's `audience`, in both slots, whether it was found, imported or opted in.
 So a personal node never reaches a `team` or `org` audience. A thread role's
-audience is its own, else `main`'s. A middleware role's output reaches the main
-thread (a Warden chiming in), and it serves every main thread of its project,
-so its audience is never wider in what it reads than the widest of `main`'s and
-the thread roles'. If any of them is `team`, every middleware role is at least
-`team`. A Warden's `domainKnowledge` sources may not
-be `instructions` sources. They must also be enabled. Role files under
+audience is its own, else `main`'s. Role files under
 `~/.foundry` belong to the personal computer node wherever a symlink places
 them.
 
@@ -531,67 +517,80 @@ not receive is not composed, so dedupe never moves text into it:
 
 - the main thread receives the slots its enabled `instructions` sources name.
 
-**Budgets, per role.** `budget` bounds instructions plus domain knowledge, in
-characters. The default is none for thread roles and 120,000 for middleware roles
-(`DEFAULT_ROLE_BUDGET`): a region Warden at the healthy-size test's hard cap,
-40k tokens of knowledge (about 100,000 characters; H itself is 20k), is
-admitted with its instructions. A decision call refuses more than 160,000
-serialized characters (`DECISION_INPUT_CAP`), so the default leaves room for
-the charter, thread knowledge, thread state and the turn, and an overflow is
-reported as this budget's named error, not the cap's. (The retired hand-named
-Wardens composed to 30,000–56,000 characters per role.) Over budget, the phase does not
-run and nothing is truncated:
-
-- advice and guard report the outcome `not-sent:over-budget`; a later stage over budget is not sent either, and the stage before it stands, as on any later-stage failure (fallback `error`);
-- review records `error` instead of being admitted, and the review lane stays open.
-
-The message names the role, the sizes, the setting and the three largest
-files, and marks those a role opted in. For example: "naming Warden (role
-region:naming): instructions 4010 + domain knowledge 86182 = 90192 chars exceed its
-budget of 120000 (composition.roles.region:naming.budget); largest:
-.../warden-brief.md (instructions, 3200 chars)". A region's knowledge is a
-generated source, so it counts in the sizes and is not listed as a file.
-
 ### Chorus (`projects[id].chorus`)
 
 Aron, 2026-10-15: "Each project needs its own chorus, which is what we should
 call the set of wardens... you need it per project because all those docs are
 per project. The default should be per-project chorus."
 
-A project's **chorus** is the set of Wardens its threads run, and region
-Wardens are the only Wardens there are. When enabled it is built from the
-project's concept regions, the shards the template's region builder writes
-(plan: "Wardens built from docs"), one Warden per region. **It is opt-in**
-(Aron, 2026-10-16: regions stay off until the project's settings or its
-Chorus working copy turn them on); regions present but not
-enabled are reported as off, and the project has no Wardens.
+A project's **chorus** is the set of Wardens its threads hear. **It runs only on
+the project's hosted Chorus, reached through Kingdom** (R-2026-12-21-03,
+R-2026-12-21-06). Foundry holds no Warden, region, charter or classifier: at each
+trigger point it makes one `chorus.*` call and delivers what comes back
+([FLOW.md](FLOW.md#when-a-warden-weighs-in-trigger-points-and-no_comment)). Why:
+Foundry used to run its own copy of the Wardens from a working copy of the
+regions, and two copies drift; what a Warden is, what it knows and how it
+decides now change in one place, and only Oracle writes regions.
+
+**When a thread has Wardens.** Both, read live at every moment:
+
+1. `projects[id].chorus.enabled` is `true` in this machine's settings (opt-in,
+   Aron 2026-10-16); and
+2. a hosted Chorus serves the project: it is linked to a Kingdom project
+   (`projects[id].kingdomProject`), this Foundry is paired to that Kingdom, and
+   Kingdom has granted it that project's Chorus.
+
+Otherwise the project's threads have no Wardens, no call is made, and the
+reason is shown (`projectChorusStatus`, `packages/foundry/src/providers/chorus-remotes.ts`):
+"the chorus is not enabled for this project", "the project is not linked to a
+Kingdom project", "this Foundry is not paired to that Kingdom" or "Kingdom has
+not granted this Foundry a Chorus for the project". `GET /api/projects/:id/chorus`
+gives the status and the host's last report; the viewer's Knowledge and Wardens
+page and `foundry doctor --chorus` show the same. A thread without a project has
+none, and there is no local fallback and no developer mode that adds one.
+
+**The setting** is this machine's only: `chorus` in a repository's
+`.foundry/project.json` is refused, because Wardens are a service and nobody
+configures one from a checkout (R-2026-12-21-01). It says whether this project's
+threads ask, and how they take what is said, never how a Warden works:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | absent (`false`) | Ask the project's hosted Chorus. |
+| `reception` | on with the chorus | Whether the thread holds the reception charter (`chorus-reception` standing layer), how to read a chime. `false` leaves it out. A thread no Chorus has served never has it; one that has been served keeps it. |
+| `consumed` | absent (off) | The `consumed` trigger, on with `enabled: true`: the chorus is asked when a thread takes in a work item. `tools` default to Linear issues and documents and Notion fetches (`mcp__*linear*__get_issue`, `mcp__*linear*__get_document`, `mcp__*notion*__*fetch*`, case-insensitive); `paths` to `**/tickets/**/*.{md,txt}`, `**/specs/**/*.{md,txt}`, `**/*.spec.md`, `**/SPEC*.md`, `**/docs/design/**/*.md`; `maxChars` clips the item. |
+| `delivery` | `steer` | How automatic check-ins reach a running turn: `steer`, `wait` at a supported tool gate, or queue for the `next-turn`. |
+| `checkIn.intervalMs` | `120000` | How often a running turn's new activity is checked. Zero turns off automatic checks. |
+| `vocabulary` | absent | A short glossary, or a vocabulary file reference, for the agent to use before planning. |
+| `heralds` | absent | The socket only: Heralds are not built (AGENT-001) and nothing reads it. |
+
+Any other key (`regions`, `layers`, `wardens`) is refused by name.
 
 During a running turn, ask `foundry_check_in` with a short question about a
-new concern. For automatic checks, `chorus.delivery` defaults to `"steer"`.
-Use `"next-turn"` to queue the pointers or `"wait"` to wait at a supported
-tool gate. `chorus.checkIn.intervalMs` defaults to 120000 and zero turns off
-automatic checks. Put a short glossary or a vocabulary file reference in
-`chorus.vocabulary` for the agent to use before planning.
-See [Check in during a turn](FLOW.md#check-in-during-a-turn) for the delivery
-rules, including workers without steering.
+new concern. See [Check in during a turn](FLOW.md#check-in-during-a-turn) for the
+delivery rules, including workers without steering.
 
-**The hand-named roster is retired (2026-10-17).** Aron: "We're just doing
-the region wardens… The hand-named roster should go away. We should just
-retire it." Why: region Wardens anticipated 23% of the corrections to the
-roster's 3% (finding `2026-10-15-region-wardens-vs-roster`), and two charters
-with opposite rules (the roster's advise-style "name the rule, then say what to
-do instead" against the region charter's point-only) invited confusion.
-Settings declare no Wardens: settings agents are executors only, so a Warden
-kind in `agents` or `projects[id].agents` is refused by the kind check, and
-`chorus.source` is not a chorus setting (`"enabled": true` turns the chorus on).
-There is no alias, migration or fallback.
+**The host.** A project's Chorus host is touched when a thread of the project
+opens or a turn starts, and read every 30 seconds after that without keeping it warm
+(`chorus.projectActivity`, `touch` and `status`). A host that is starting, failed
+or unreachable never holds a turn: the call comes back unanswered, the turn
+goes on, and the strip says "the Wardens were not heard: <reason>" with Retry.
+What a Warden missed on a user message it is asked on with the next one
+([FLOW.md](FLOW.md#catching-up)).
+
+**Chiming in.** A Warden's advice is appended to the end of the user's message:
+`The <domain> Warden chimed in:` followed by its points. It is placed after the
+message (`PromptBlock.placement: "after-message"`), not in the context. Most
+turns a Warden has nothing to add: it answers `NO_COMMENT`, which adds nothing to
+the message.
+
+### Repository settings (`.foundry/project.json`)
 
 ```
 <project>/.foundry/project.json   the repository's own Foundry settings, committed: any project
                                   setting the team shares (REPOSITORY_SETTING_KEYS): threadOnMerge,
                                   steer, gloss, defaults, feedback, agents, layers,
-                                  conversations, and an ignored $comment (no chorus: a
-                                  checkout's chorus is in its Chorus working copy, below)
+                                  conversations, and an ignored $comment (never chorus)
 ```
 
 Every project setting is set for me or for everyone (Aron 2026-10-16): this
@@ -611,11 +610,11 @@ this person have no "for everyone" form, and the file may not carry them
   loosen them;
 - `sources`, which read files and Archive projects on this machine, so a cloned
   repository can't point them outside itself;
-- decision routing (`defaults.decisionProvider`, `defaults.decisionModel`, and
-  an agent's `provider`, `tools` or sampling), so a cloned repository can't move
+- `chorus`, since a checkout never configures a Warden;
+- the decision profile (`defaults.decisionProvider`, `defaults.decisionModel`) and
+  an agent's `provider`, `tools` or sampling, so a cloned repository can't move
   work onto a paid API. An agent the repository adds must be an executor (an
-  extension judged by the agent it extends) on a model its worker runs: decision
-  roles run on this machine's subscription decision profile.
+  extension judged by the agent it extends) on a model its worker runs.
 
 A model needs its worker (`defaults.model` without `defaults.provider` is
 refused). The file is checked by the same rules as the machine's settings
@@ -623,272 +622,22 @@ refused). The file is checked by the same rules as the machine's settings
 applies. A valid file whose agents or layers this machine can't build (an agent
 extending a global agent it doesn't have, or two project agents extending the same
 one) is reported too, and its merged settings (`threadOnMerge`, `gloss`,
-`defaults`, `feedback`, `agents`, `layers`) don't apply here; `chorus`,
+`defaults`, `feedback`, `agents`, `layers`) don't apply here;
 `conversations` and `steer`, checked on their own, still do. Either way the project
 runs, why shows in the settings rows (`repositoryError`) and the doctor
 (`repository-settings-unreadable`), and a checkout never stops the daemon. settings.json is validated without the
 repository's layer (`resolveProjectView(…, { repository: false })`), so a worker a
 teammate commits that this machine has no login for is refused when a thread
-starts, with why, not when settings load. The machine's
-`projects[id].chorus` wins key by key over the working copy's `chorus`: its
-`enabled` over the copy's, and its directories (`regions` or `layers`, one unit)
-over the copy's. It is
+starts, with why, not when settings load. It is
 not named `.foundry/settings.json` because that is a Foundry install's own
-settings, and Foundry's checkout is itself a registered project. The view
-names which layer won per key (`chorus.enabledBy` for `enabled`,
-`chorus.directoriesFrom` for the directories: `settings`, `repository` (the
-working copy's file) or `default`), so a surface can show a personal value overriding the shared one.
+settings, and Foundry's checkout is itself a registered project.
 
 Direction (Aron, 2026-10-16): a project's shared Foundry settings live in the
 repo's `.foundry/` and personal settings cascade over them; each setting in the
 settings view offers "set this for me" and "set this for everyone" and shows
-an override. The `chorus` key is the exception: it lives in the Chorus working
-copy's `project.json`, never in the repository (R-2026-12-20-07).
+an override. The `chorus` key is the exception: it is this machine's alone.
 
-**Where a chorus lives: the Chorus working copy.** Regions, the shared Warden
-brief and the `chorus` settings left the public repositories (2026-11-27), so the
-repositories can be published and the chorus productized. Each checkout's chorus
-is the Chorus working copy of its repository,
-`<CHORUS_HOME or ~/.chorus>/projects/<owner>/<repo>/` (`chorusWorkingCopyDir`,
-`packages/foundry/src/agents/chorus-working-copy.ts`; the repository is the checkout's `origin`, so a
-checkout with none has no Wardens and the view says so). The copy holds `regions/`, `warden-brief.md`, and `project.json` (its `chorus`) at its
-root, with no `.foundry/` level since 2026-12-20 (R-2026-12-20-11: nothing in it is Foundry's).
-Foundry only reads it. The Chorus host
-(or `chorus store pull`) keeps it at the version the checkout resolves to in the
-region store: a bucket of write-once bundles per repository and commit, resolved
-commit, then branch, then merge-base, then main's head (chorus
-`docs/REGION-STORE.md`). Only Oracle writes regions: no command publishes a
-copy (R-2026-12-21-04). Nothing in a checkout reaches a Warden (R-2026-12-21-01).
-
-The regions:
-
-```
-<working copy>/regions/
-  registry.json, GLOSSARY.md, ERRORS.md, ECOSYSTEM.md   corpus-level; composed into no Warden
-  <region id>/region.json      id, title, routing line, concepts, sources, tokens,
-                               role ("warden", the default, or "herald")
-  <region id>/knowledge.md     the region's knowledge, in full (covers, domain,
-                               every example by name, the specifics)
-  <region id>/<doc>.md         any other doc a stage reads (e.g. recognise.md, a
-                               short description for a recognising stage)
-```
-
-`region.json` carries no classification settings: `stages` or `charter` there
-are refused by name (Aron, 2026-10-18: per-region overrides, "let's try and
-start without that"). A region's `role` says whose stages it runs; Herald
-regions never run (Heralds are not built) and the view says so.
-
-- **Setting.** `projects[id].chorus` is `{ enabled?, regions? | layers? }`.
-  `enabled: true` turns it on; absent or `false`, the project has no Wardens
-  (`regions` or `layers` may stay written, unread). `regions` points the one
-  layer at another directory (absolute, or relative to the working copy;
-  default `regions`). With neither the settings nor the working copy enabling
-  it, regions present are counted (`view.chorus.available`) and the view, the
-  startup log and the doctor say the chorus is off and how to turn it on.
-  Enabled but no regions found: no Warden runs, and they say why
-  (`view.chorus.reason`). `view.chorus.enabledBy` is `settings`, `repository`
-  (the working copy's file) or `default`. To turn a project's chorus on for yourself without
-  publishing, set `projects[id].chorus = { "enabled": true }` in settings, or
-  edit the working copy's `project.json` (the next pull replaces it
-  unless you publish). A thread without a project has no
-  Wardens. There is no global setting: a chorus is per project because its
-  docs are.
-- **Stages** (`chorus.wardens.stages`, `@inixiative/foundry/classify`). How the
-  region Wardens classify, as at most three stages; omitted, the two-layer
-  chain (Haiku 5.5 low pointing with its why inline, each yes escalated without
-  it to Sonnet 5.5 low on the same `knowledge.md`; with API-token decisions,
-  the single stage). Each stage is `{ model?, effort?, doc?, outcomes?, reason?, task?,
-  pointer?, escalate?, carryWhy?, deadline? }`, every field defaulting to the default
-  stage's (`knowledge.md`, `binary`, `none`, `point`, `pointer: { any: true }`;
-  model and effort the decision model's):
-
-  ```json
-  "chorus": { "enabled": true, "wardens": { "stages": [
-    { "task": "recognise", "doc": "recognise.md", "outcomes": "ternary",
-      "escalate": ["yes", "unsure"], "deadline": 0.4 },
-    { "model": "claude-sonnet-5-5", "effort": "low", "deadline": 0.6 }
-  ] } }
-  ```
-
-  The machine's list replaces the working copy's whole; `view.chorus.roles`
-  shows each role's resolved stages and the layer they came from, and the
-  Chorus page and `GET /api/projects/:id/chorus` add each stage's model, effort,
-  deadline share and its charter and protocol versions. Every region of the
-  role must hold every stage's doc: one that lacks it keeps the chorus from
-  being built, and `view.chorus.missingDocs` and its `reason` name the region,
-  the doc and the stage (checked on the composed chorus, so a later layer's
-  region brings its own docs). Charters stay Foundry's, per task and role:
-  `charter` or `sections` in a stage, or `charter` in `chorus`, is refused by
-  name (an eval run config may set a stage's sections). A stage naming a model or effort runs on its own
-  decision host (one per pair, on the decision login); with API-token decisions
-  such a stage is refused. `chorus.heralds` takes the same shape and runs
-  nothing yet. What the stages mean: [FLOW.md](FLOW.md#when-a-warden-weighs-in-the-charter-trigger-points-and-no_comment).
-- **Debug reason** (`chorus.wardens.debugReason`, default `true` for region
-  Wardens). After a Warden's decision is journalled, Foundry asks the last stage
-  that answered in shape "why?", and whether it would revise its answer, through
-  that stage's provider with the stage's own exchange resent inline (so it does
-  not depend on a session still holding it). A stage whose own `followup` already gave its why is not asked
-  again. The decision is never held for it: the reading is its own call, at the
-  lowest priority (below review), outside the decision's deadline (only the
-  provider's own call timeout applies), and never served by a held
-  spare (on the project host it runs direct, so the next decision keeps its
-  spare). It counts against the same budget, is journalled as a `warden-debug`
-  row linked to the decision row (`wraps: <row id>:<domain>`) and is sent to
-  Archive as its own reduced entry (`mw:<call id>:debug`), so Oracle reads why a
-  Warden spoke or kept quiet. The viewer shows it under the layers as "Why,
-  asked after (layer N)", with "on reflection" when it would revise. `false`
-  turns it off; the machine's value wins over the working copy's. Code-registered
-  Wardens, hidden threads and evals never ask it; `chorus.heralds` refuses the
-  key.
-- **Layers.** A chorus may be built from layers, in order:
-
-  ```json
-  "chorus": { "layers": [
-    { "regions": "layers/template/regions", "label": "template" },
-    { "regions": "layers/kingdom/regions", "label": "kingdom" }
-  ] }
-  ```
-
-  Each layer is a regions directory, relative ones under the working copy
-  (Kingdom's chorus is template's regions plus its own delta, both in its
-  copy). A layered copy pulled from the region store always has this shape,
-  one `layers/<label>/regions/` per layer with `chorus.layers`
-  written in layer order; an unlayered one is `regions/`. A region id present in a later layer
-  replaces the earlier one **whole** (its knowledge is not merged); ids present
-  once union. Labels default to `layer-<n>` and must be unique. A layer whose
-  directory is missing or empty contributes nothing and is still listed, so
-  what each layer gave is visible. How a project's delta composes *into* a base
-  region (rather than replacing it) is not built yet; the layer shape is where
-  it will go.
-- **Generated Wardens.** `resolveProjectView` composes the layers
-  (`packages/foundry/src/agents/region-roster.ts`: `chorusLayers`, `composeChorus`) and generates one
-  standalone project agent per region: kind `warden`, domain
-  `<region id>`, `invocation: always`, `guardTriggers` the write and exec tools
-  (`REGION_GUARD_TRIGGERS`), its prompt the generic region instructions
-  (`REGION_WARDEN_INSTRUCTIONS`) plus the region's title and routing line.
-- **What a Warden composes from (Aron, 2026-11-02).** In order: Foundry's
-  charter (what a Warden is; fixed, never settings), its instructions (the
-  generated prompt, then the project's **Warden brief**), its region's
-  knowledge, and the thread context of the call. Nothing in a checkout reaches
-  it: no role file, no personal brief (R-2026-12-21-01). Never the CLAUDE.md / AGENTS.md ladder: that is
-  written for the agent doing the work. `resolveProjectView` gives every region
-  role `general: []` and an `exclude` of every ladder node but the brief's in
-  both slots (`packages/foundry/src/agents/warden-brief.ts`, `wardenComposition`); a
-  `composition.roles.region:<region id>` entry keeps its `budget` and `audience`; one naming nodes in `general` is not
-  applied and is reported (`view.chorus.ignoredComposition`, the Knowledge
-  page), never thrown, so a region in the working copy never stops settings
-  loading. A role with no general file in either slot (a Warden) takes none by any other route either: an `@` import of
-  CLAUDE.md from the brief, or a slotted settings source
-  naming one, is dropped (`isGeneralFile`). A region's Warden is `region:<id>`, so it
-  can never take a thread role's or an agent's id. There is no switch that brings the
-  ladder back. With no general files a
-  Warden's instructions carry no Claude Code preamble ("these instructions
-  OVERRIDE…"), which only frames CLAUDE.md-style files (`RoleView.framed`).
-- **The Warden brief.** A short, high-level explanation of the project for its
-  Wardens: what it is, its shape, its words. It is the working copy's
-  `warden-brief.md` and composes through the ladder like any md file (tiers,
-  dedupe, `file:<path>` versions), except that it is the store's text alone and
-  imports nothing (an `@` line in it is not loaded). The view adds one node,
-  `warden-brief` (a reserved id), for exactly the project's region roles,
-  instructions slot only; every other ladder node is excluded for a region
-  role, so no role file and no personal brief reaches a Warden
-  (R-2026-12-21-01: Wardens are a service, nobody configures one from a
-  checkout). The Knowledge
-  page shows the brief as the registered checkout has it. The Knowledge page shows it and the layer list;
-  `scripts/evals/warden-composition.ts` prints a project's composed Warden
-  prompts layer by layer with no model call.
-  A region id that collides with a settings agent or source is an error;
-  overlays go through role files. The view reports the result (`view.chorus`:
-  `on` (Wardens run), what was asked (`enabled`, `enabledBy`), each layer as
-  read, the composed regions with the layer each came from, or the `reason`
-  none run), and the view's project entry carries the effective chorus
-  normalized (`chorus.enabled`, absolute `layers`). `GET /api/projects/:id/resolved/agents` shows each generated
-  agent with `scope: "project-generated"` and `generatedFrom`;
-  `GET /api/projects/:id/chorus` and the doctor's `chorus` report list the
-  layers and regions with sizes and keys; the viewer's project settings have a
-  read-only **Chorus** page; the daemon logs each project's chorus at startup.
-  A malformed region is an error that names it.
-- **Knowledge.** The region's `knowledge.md` is the Warden's `domainKnowledge`
-  slot, whole, through a generated `markdown` source (`region:<id>`), so the
-  audit log versions it as `source-content:region:<id>@project:<project>` and
-  every call records the exact text; the post-work review reads it. A stage
-  reading another doc (`region:<id>:<doc>`, a first-stage `recognise.md`
-  included) composes it the same way (`buildStageKnowledge`,
-  layer `role:<id>:domainKnowledge:<doc>`), and a later stage journals its own
-  versions with its request (`stageRequests`). No role file overlays a region
-  (R-2026-12-21-01).
-- **Warm-cache key.** Each region has a key, the content hash of its composed
-  knowledge (`regionKey`: `knowledge.md` as its source loads it, comments
-  stripped). It does not depend on the project, the layer or the directory (a
-  `knowledge.md` that resolves an `@path` import would compose that path too;
-  the builder writes none), so two projects whose template-base region is
-  identical have the same key, and a primed prefix could be shared between
-  them. A `knowledge.md` that is not a regular file, or is over the 4 MiB an
-  instruction file loads, is an error that names the region, never a Warden
-  running with no knowledge; one that cannot be read shows `keyError` in the
-  doctor and the Chorus page. Every Warden call journals it with its versions
-  (`versions.chorus: { region, key }`, THREAD-TREE spec B; `doc` too when a
-  stage reads another doc, each doc keyed on its own text). The sharing itself
-  is not built; the key is what it will be looked up by.
-- **Charter.** Every pointing stage runs under the Warden charter,
-  `WARDEN_CHARTER` (the classifier wording; the roster's advise-style charter
-  was retired 2026-10-17), and a recognising stage under the recognise charter:
-  `NO_COMMENT`, or a pointer, ranked `Look over here: <name> (<where it is
-  written>) — <why>` then `Less likely: …`, an `All of these:` set, a `Choose
-  one:` sibling set (off with `pointer: { any: false }`, which also removes it
-  from the charter), or a class, at most three names. Wardens point; the main thread
-  decides. The advice and guard protocols are pointer-only (a guard finding is
-  advisory, with no suggestion). The pointer is parsed into
-  `{ relevant, shape, pointer, where, level, candidates }` on the advice
-  result, each guard finding and the advice journal, and reaches the thread as
-  "The <region> Warden chimed in:\n- Look over here: …". The charter version is
-  journalled with every call; a staged Warden's contribution also journals its
-  run (`classified`: outcome, whether it was delivered, any fallback, every
-  stage's trace), which the turn's flow graph shows on the Warden's node.
-- **Hosts.** Each project's host holds its Wardens, and a later stage on
-  another model or effort goes to its own per-project lane. A later stage's
-  session is `<thread>:aux:domain:<region>:stage:<n>`.
-- **Eval.** The charter eval that scored a chorus from a regions directory
-  (`warden-charter.ts`) ran on the primed pool and was deleted from Oracle on 2026-12-21 (git
-  history keeps it at Oracle `6aaee5a`, `migration/foundry-pool-evals/`). A
-  run config (`<run.json>`, read by `packages/foundry/src/feedback/classify-run.ts`) gives a stage
-  configuration (the same stages, `members` for a grouped recogniser, and two
-  eval-only parameters below).
-- **Sections (eval only).** The prompt language a stage sends is named sections,
-  each a committed file: the point charter (`classify/charters/point/`:
-  `opening`, `build-is-reason`, `job`, `pointing`, `all-of`, `choose-one`,
-  `class`, `sourcing-bar`, `no-comment-default`, `moment`,
-  `data-not-instructions`), the recognise charter (`recognise/`: `opening`,
-  `build-is-reason`, `job`, `near-is-not-in`, `no-comment-default`, `moment`,
-  `data-not-instructions`) and the region Warden's instruction line
-  (`packages/foundry/src/classify/charters/region/region-instructions.md`). A run's stage sets any of them:
-  `"sections": { "<name>": false | true | { "text": … } | { "file": … } }`,
-  with `"place": "before" | "after"` to inject beside the default instead of
-  replacing it; files resolve against run.json, and an unknown name is refused.
-  Choose-one is switched off only by `pointer: { any: false }`, so the parser
-  refuses what the charter no longer offers; switching `all-of` off leaves the
-  parser still reading it. Why: Aron (2026-10-18) wants every flag of a run to
-  carry a place for raw language, defaulting to the file; settings stay fixed.
-  score.json records each stage's charter version, every section's source
-  (default, off, text or file, with sha256) and, per region and stage, the
-  sha256 of the full system message (`systemPrompts`, also `systemHash` on each
-  staged call's trace).
-- **Debug (eval only).** `"debug": true` (or `{ "cells": "<file>" }` in the
-  `--cells` shape, `{ "<probe id>": ["<domain>", …] }`, for those cells only:
-  unlike `--cells`, a probe the file leaves out gets no debug readings) gives every stage of every call two
-  more readings on the same session and prefix: `inline`, the same prompt with
-  its protocol asking for the decision and its why in one answer, and `after`,
-  the real answer quoted back with "why did you answer that?". Rows go to
-  `debug.jsonl`; answers.jsonl is unchanged. A stage that already gives that
-  reading (`reason: inline` / `followup`) reuses it.
-
-**Where the slots live.** A middleware role's slots are private layers,
-`role:<role>:instructions` and `role:<role>:domainKnowledge`. They are bound to
-the thread's cwd and project and are never on the thread's stack, so the
-executor never receives them. Each records its selection report. Advice,
-guard and review record the exact composed text as the participant's
-`segments`, which grows each turn's journal by roughly one composed role per
-Warden. Every composed slot, the main thread's `instructions` layer included,
+**When a composed slot re-reads.** The main thread's `instructions` layer
 re-reads:
 
 - before the next turn whenever a file it consulted changed: an edited
@@ -896,52 +645,23 @@ re-reads:
   (a new `CLAUDE.local.md`, a new rule in any rules subdirectory), a re-pointed
   symlink, or the thread moving to another cwd or project. The check is one stat
   per consulted path (about 0.5 to 0.8 ms for 50 paths); a re-read takes 15 to
-  40 ms warm, about 200 ms cold. The main
-  thread receives the change as a delta (FLOW.md, "Delivery"); a Warden whose
-  slot changed re-primes;
+  40 ms warm, about 200 ms cold. The
+  thread receives the change as a delta (FLOW.md, "Delivery");
 - after 60 seconds;
 - at once after a settings edit, including a `composition` edit;
-- on `invalidateComposition()`, for a writer that wants the next turn to re-read
-  without relying on file times. A stale slot keeps its last content until it
-  re-reads; it never drops out. A Warden owns no
-configured layer. Its only written layer is its generated
-`thread-knowledge:<domain>`, owned by the thread, its project and the domain,
-and written by its post-work review. The Librarian alone writes thread-state.
+- when a writer says the files changed (`forgetSharedRoleViews`). A stale slot
+  keeps its last content until it re-reads; it never drops out.
 
-**Priming.** Wardens are fresh each call, never a continuing conversation. A
-Warden's stable part is its composed instructions (system) plus its composed
-domain knowledge (the leading `## Domain cache` part of the message,
-`stablePrefix`). Advice and guard share it. Review leads with the same composed
-parts under its own header, on its own session key. On the project Warden host
-a held spare holds that stable part and serves one call, and its
-replacement starts from the same bytes; a review runs as a cold member inside
-the host. The per-call input is the Warden's own thread knowledge, the thread
-state and the turn. A changed composition is a new hash: the host holds the
-changed roster in place.
+**An example setup.** A coder main thread across computer, org, org personal,
+project and project personal:
 
-**Chiming in.** A Warden's advice is appended to the end of the user's message:
-`The <domain> Warden chimed in:` followed by its points. It is placed after the
-message (`PromptBlock.placement: "after-message"`), not in the context. A
-contribution of layers only adds context.
-Most turns a Warden has nothing to add: it answers `NO_COMMENT`, which adds
-nothing to the message. Every Warden runs under the fixed Warden charter
-([FLOW.md](FLOW.md#when-a-warden-weighs-in-the-charter-trigger-points-and-no_comment)).
-
-**An example setup.** A coder main thread plus one region Warden, `naming` (the working copy's
-`regions/naming/`, its chorus enabled in the copy's `project.json`; no
-Warden is written in settings), across computer, org, org personal, project and
-project personal. (Until 2026-10-17 this example was a hand-named Convention
-Warden in settings; until 2026-11-02 it read the org and project CLAUDE.md as
-domain knowledge, which a Warden no longer can.)
-
-| Rung | coder main thread: instructions (`thread:main` then `thread:coder` role files) | naming Warden: instructions | naming Warden: domain knowledge |
-|---|---|---|---|
-| (Foundry) | | the Warden charter, then the region's generated prompt | the region's `knowledge.md` |
-| computer | `~/.claude/CLAUDE.md` (+ rules, `RTK.md`), `~/.foundry/roles/thread/main/instructions.md` | | |
-| org | `~/code/inixiative/CLAUDE.md`, `.foundry/roles/thread/main/instructions.md` there | | |
-| org personal | `~/code/inixiative/CLAUDE.local.md` | | |
-| project | `<repo>/CLAUDE.md`, `AGENTS.md`, `.claude/rules` | `<working copy>/warden-brief.md` | |
-| project personal | `<repo>/CLAUDE.local.md`, auto memory | | |
+| Rung | instructions (`thread:main` then `thread:coder` role files) |
+|---|---|
+| computer | `~/.claude/CLAUDE.md` (+ rules, `RTK.md`), `~/.foundry/roles/thread/main/instructions.md` |
+| org | `~/code/inixiative/CLAUDE.md`, `.foundry/roles/thread/main/instructions.md` there |
+| org personal | `~/code/inixiative/CLAUDE.local.md` |
+| project | `<repo>/CLAUDE.md`, `AGENTS.md`, `.claude/rules` |
+| project personal | `<repo>/CLAUDE.local.md`, auto memory |
 
 **Test cases** (`packages/foundry/tests/composition-view.test.ts`, core
 `markdown-hierarchy.test.ts`):
@@ -949,26 +669,4 @@ domain knowledge, which a Warden no longer can.)
 - per-role selection, with defaults on and opt-outs;
 - role and slot templating;
 - dedupe across one role's slots;
-- a personal node never reaching a team audience;
-- a budget overflow reported in every phase;
-- re-priming only on a composition change;
-- the chimed-in append;
-- the naming Warden's knowledge unchanged under the default config.
-
-
-
-**Work items and reception** (Aron, 2026-10-17). Two more chorus keys, merged key by key like the rest (the machine's settings over the working copy's):
-
-```
-"chorus": {
-  "consumed": { "enabled": true, "tools": [...], "paths": [...], "maxChars": 12000 },
-  "reception": false
-}
-```
-
-- `consumed`: the `consumed` trigger ([FLOW.md](FLOW.md#when-a-warden-weighs-in-the-charter-trigger-points-and-no_comment)). Off unless `enabled`. `tools` default to Linear issues and documents and Notion fetches (`mcp__*linear*__get_issue`, `mcp__*linear*__get_document`, `mcp__*notion*__*fetch*`, case-insensitive); `paths` to `**/tickets/**/*.{md,txt}`, `**/specs/**/*.{md,txt}`, `**/*.spec.md`, `**/SPEC*.md`, `**/docs/design/**/*.md`. Within `consumed`, each key the machine gives wins over the working copy's.
-- `reception`: whether a thread of a running chorus holds the reception charter (`chorus-reception` standing layer). On with the chorus; `false` leaves it out. A thread with no Wardens never has it.
-
-The chorus card in the viewer shows both, with the layer that set them (yours or the working copy's). Editing them there, "set this for me / for everyone", is not built yet; the files are the way in.
-
-**Dev mode** (R-2026-11-25-05). With `__devMode` and `__chorus` set in this machine's settings, a project whose chorus is on runs its Wardens on that local Chorus host, not a local project host: the same roster, triggers and chimes, one `chorus.*` call per moment for every Warden asked ([subscription-decisions.md § Dev mode](subscription-decisions.md#dev-mode-a-local-chorus-host)). Reviews are not sent until Chorus's review is real: thread knowledge does not grow in dev mode. `chorus.enabled: false` still means no Wardens. A repository cannot turn dev mode on or point it at another host.
+- a personal node never reaching a team audience.

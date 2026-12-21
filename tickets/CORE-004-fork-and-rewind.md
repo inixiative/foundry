@@ -30,13 +30,13 @@ Aron: "even if we do mostly on the native version, we still need some level of h
 | State | On fork (the new thread, cut at turn N) | On rewind (to turn N) |
 |---|---|---|
 | **Injection ledger**: what the native session has been given (`providers/session-delivery.ts`, the Librarian's ledger) | copied as it stood at N | cut back to N. **Without this, Foundry won't resend context that the rewind removed** |
-| **Warden thread knowledge** (`session_knowledge`) | rebuilt at N | rebuilt at N |
+| **Warden catch-up cursors** (`agents/warden-catch-up.ts`) | rebuilt from the copied advice rows | rebuilt from the rows up to N |
 | **Delivered-pointer ledger** (proposed, FEAT-004) | copied at N | cut to N |
 | **Journal** (append-only, ANATOMY.md) | new thread with provenance (`parentThreadId`; the forked-at turn is `parentTurnId`); the source is untouched | an appended rewind marker; rows after N are *read* as superseded from the marker, never updated or deleted |
 | **Queued turns** | not copied | kept, re-sent on top of N |
 | **Archive** | capture sends Archive's existing `lineage.kind: 'fork'` (`archive/src/index.ts:50`), not `subagent` (`archives/capture.ts:71-95` today maps every `parentThreadId` to `subagent`) | the marker rides in the snapshot |
 
-**Thread knowledge has no history to roll back to.** `session_knowledge` is one upserted snapshot per thread (`local-session-store.ts:651`, `ON CONFLICT(thread_id) DO UPDATE`), and the store refuses a revision that moves backwards (`:632-637`). So "rebuilt at N" means one of two things. Either replay the thread's `session_learning` rows up to N (`:375`), or keep per-revision snapshots. Either way the backwards-revision invariant changes for a rewind: a rewind starts a new revision line rather than lowering the number. **Aron (11-01): "idk if we're doing those for oracle anyway."** Per-domain thread knowledge may not survive. The thread-context proposal (one shared running summary per thread, plus a ledger of pointers delivered) would replace it. So build the injection-ledger cut and the journal marker first, and treat thread knowledge as whatever per-thread Warden state exists when this is built.
+Warden thread knowledge was removed on 2026-12-21 with Foundry's own Wardens, so nothing per Warden is rolled back but the cursors.
 
 ## Files
 
@@ -56,13 +56,12 @@ Aron: "even if we do mostly on the native version, we still need some level of h
 | File rewind | the Claude `rewind_files` control + file checkpointing; add to agent-session next to rewind |
 | Portable fallback | `turns/journal-history.ts` (seeding a fresh session from the journal) |
 | Injection ledger | `providers/session-delivery.ts` |
-| Thread knowledge | `session_knowledge` (one snapshot per thread) and `session_learning` (its rows), `local-session-store.ts` |
 | Archive fork lineage | Archive `lineage.kind: 'fork'`; `archives/capture.ts` `lineageOf` |
 | ACP | `session/fork` (UNSTABLE in the SDK); the host's rewind UI where offered |
 
 ## Acceptance
 
-- [ ] Forking a Claude thread at turn N creates a top-level thread with provenance whose native session is a native fork. Its injection ledger and Warden thread knowledge match the source at N.
+- [ ] Forking a Claude thread at turn N creates a top-level thread with provenance whose native session is a native fork. Its injection ledger matches the source at N.
 - [ ] Rewinding to N: the next turn re-sends every layer delivered after N. A test fails if the ledger isn't cut.
 - [ ] Rewinding with file checkpointing on restores Write/Edit changes, and lists shell-touched files as not restored.
 - [ ] On Codex, fork uses the portable form, and rewind is refused with the reason.

@@ -1,6 +1,6 @@
 # Live-first testing
 
-Foundry's hardest failures happen only against the real CLIs and the real launchd environment. Examples: a LaunchAgent PATH that found a broken `claude` and no `node`; `ProcessType: Background` throttling every CLI; `claude auth status` taking 3–7 s under launchd; cold `codex exec` decisions timing out. Recorded fixtures would have passed all of them. Replays give fast, deterministic protocol parsing. Live runs are the truth, so they run often and the fixtures stay fresh.
+Foundry's hardest failures happen only against the real CLIs and the real launchd environment. Examples: a LaunchAgent PATH that found a broken `claude` and no `node`; `ProcessType: Background` throttling every CLI; `claude auth status` taking 3–7 s under launchd; cold `codex exec` calls timing out. Recorded fixtures would have passed all of them. Replays give fast, deterministic protocol parsing. Live runs are the truth, so they run often and the fixtures stay fresh.
 
 ## Tiers
 
@@ -8,7 +8,7 @@ Foundry's hardest failures happen only against the real CLIs and the real launch
 |---|---|---|
 | `bun run test` | Replays only: no network and no CLI calls. Includes the freshness check. | Every change; CI |
 | `bun run test:live` | The same cassette-backed tests run live against this machine's subscriptions: Claude on `~/.claude`, Codex's ChatGPT login on `~/.codex`, and local Kingdom. Every cassette is re-recorded, then everything replays. | Nightly, and after any CLI or agent-session upgrade |
-| `bun run test:live:daemon` | A small live smoke inside a throwaway LaunchAgent that uses the installed daemon's PATH and ProcessType and has no terminal environment. It runs the status probes and one decision per runtime. | Nightly, and after any daemon/plist change |
+| `bun run test:live:daemon` | A small live smoke inside a throwaway LaunchAgent that uses the installed daemon's PATH and ProcessType and has no terminal environment. It runs the status probes and one Claude text call. | Nightly, and after any daemon/plist change |
 | `bun run vcr:refresh` | `test:live`, then `test:live:daemon`. Exits non-zero on any failure or drift. | The scheduled job |
 | `bun run test:live:api` | The API-key provider smoke. It uses paid keys from `.env`, so it is off the subscription cadence. | On demand |
 
@@ -16,9 +16,9 @@ Run live tiers from a worktree, never from the checkout the daemon runs. They re
 
 The live tiers resolve `claude`, `codex` and `node` exactly as `daemon:install` does (`resolveDaemonPath`). They start test processes with a clean environment, so no parent Claude Code session variable, credential or wrapper leaks in.
 
-Each process may make at most 80 live calls (`FOUNDRY_VCR_MAX_LIVE`). A full live run makes over 40 (the status probes many tests share are recorded once per run and replayed after that); at the old cap of 40 the last scenario in the run was refused, which showed up as a Codex decision "not admitted". If local Kingdom (`FOUNDRY_VCR_KINGDOM_URL`, default `http://127.0.0.1:8200`) is down, its scenarios are skipped and its cassettes are not refreshed; the age limit catches that eventually.
+Each process may make at most 80 live calls (`FOUNDRY_VCR_MAX_LIVE`). A full live run makes over 40 (the status probes many tests share are recorded once per run and replayed after that); at the old cap of 40 the last scenario in the run was refused, which showed up as a call "not admitted". If local Kingdom (`FOUNDRY_VCR_KINGDOM_URL`, default `http://127.0.0.1:8200`) is down, its scenarios are skipped and its cassettes are not refreshed; the age limit catches that eventually.
 
-**Limit: the live tier runs the real login, not Foundry's profile composition.** Tests build Foundry against temporary profiles, so the recorder runs the real CLI with the account's own HOME, drops a temporary `CLAUDE_CONFIG_DIR`/`CODEX_HOME` and uses the daemon's PATH. A composed private Codex home (the decision host's) stays private: the recorder runs it on a copy of its config with the account's `~/.codex/auth.json` linked in, so live decisions prove that no user instructions load. The CLI protocol, the login, latency and launchd behaviour are live. How Foundry composes profile environments is covered by the unit tests.
+**Limit: the live tier runs the real login, not Foundry's profile composition.** Tests build Foundry against temporary profiles, so the recorder runs the real CLI with the account's own HOME, drops a temporary `CLAUDE_CONFIG_DIR`/`CODEX_HOME` and uses the daemon's PATH. A composed private Codex home stays private: the recorder runs it on a copy of its config with the account's `~/.codex/auth.json` linked in, so live calls prove that no user instructions load. The CLI protocol, the login, latency and launchd behaviour are live. How Foundry composes profile environments is covered by the unit tests.
 
 ## The VCR
 

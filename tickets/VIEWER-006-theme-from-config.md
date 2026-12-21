@@ -33,7 +33,7 @@ Aron, 2026-11-01: "The config package can have a theme inside of it: public them
 
 **Foundry**:
 - `@inixiative/config` moves into `dependencies` of the published package, `packages/foundry/package.json` (it stays at the root as the toolchain devDependency too). Config is an ecosystem package, not a toolchain pin (`versions.json` `toolchain` is biome, typescript, tsup, @types/bun, lefthook), so a workspace member may declare it; `check` holds its range to the blessed version (`src/lib.ts`, ecosystem ranges).
-- The viewer server serves `/ui/theme/*` from the package with `import.meta.resolve('@inixiative/config/theme/…')`, the same way it serves `/ui/delivery-evidence.js` from foundry-core (`packages/foundry/src/viewer/server.ts`).
+- The viewer server serves `/ui/theme/*` from the package with `import.meta.resolve('@inixiative/config/theme/…')` (`packages/foundry/src/viewer/server.ts`).
 - `ui/index.html` and `ui/kingdom.html` link `/ui/theme/public.css` and `/ui/theme/agentic.css` before `styles.css`.
 - Delete `ui/tokens.css` and the vendored fonts (`ui/vendor/fonts/`, their `manifest.json` / `licenses.json` entries).
 - `packages/foundry/tests/viewer-tokens.test.ts` reads the theme from the package instead (every `var(--x)` used in `styles.css` / `gloss.css` is defined; no stray hex).

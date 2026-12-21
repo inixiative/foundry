@@ -4,9 +4,11 @@
 **Assignee**: TBD
 **Priority**: Medium
 **Created**: 2026-04-09
-**Updated**: 2026-10-31
+**Updated**: 2026-12-21
 
 ---
+
+**2026-12-21 (R-2026-12-21-06):** Heralds live in Chorus. Foundry's `classify` and region rosters are gone, so the notes below that say to build the Herald on `@inixiative/foundry/classify` no longer apply; Foundry keeps the socket (`chorus.heralds`, `ask_herald`, the heralds skill).
 
 **2026-11-02:** `agents/herald.ts`, `agents/workstream-detector.ts` and `SessionManager` (`agents/session.ts`), deleted unwired on 11-01 (#202), are restored as the placeholder this ticket builds on (Aron, 2026-11-02: features we intend to build are not cut because they're unwired). Build the Herald on `@inixiative/foundry/classify` with region `role: herald` and the live thread directory (`viewer/thread-directory.ts`), adopting or rewriting these.
 

@@ -235,7 +235,7 @@ Each adapter provides:
 
 ## 4. Eval (`src/eval/`)
 
-> **Moved to Oracle (April 2026).** Nothing in this section is in Foundry any more: `FixtureRunner`, `DiffScorer`, `LLMScorer`, `EvalStore` and `PRFixture` live in Oracle (`src/runner.ts`, `src/scorer.ts`, `src/store.ts`, `packages/core/src/types.ts`). Foundry's own Warden eval left with the primed pool (2026-11-21) and is parked in Oracle `migration/foundry-pool-evals/`; foundry-core `packages/core/src/feedback/warden-probes.ts` keeps the probe contract and scoring. The text below is kept as it stood.
+> **Moved to Oracle (April 2026).** Nothing in this section is in Foundry any more: `FixtureRunner`, `DiffScorer`, `LLMScorer`, `EvalStore` and `PRFixture` live in Oracle (`src/runner.ts`, `src/scorer.ts`, `src/store.ts`, `packages/core/src/types.ts`). Foundry's own Warden eval left with the primed pool (2026-11-21) and was deleted on 2026-12-21; foundry-core `packages/core/src/feedback/warden-probes.ts` keeps the probe contract and scoring. The text below is kept as it stood.
 
 PR-based evaluation system for self-improvement.
 
@@ -407,16 +407,16 @@ open re-checks the paired Kingdoms, and losing authorization from every paired K
 
 | Stream | Snapshot | Appends |
 |--------|----------|---------|
-| `thread:<id>` | live turns (bounded) | turn state, text deltas, activity rows, journal/learning notices; the full result to the sending connection only |
+| `thread:<id>` | live turns (bounded) | turn state, text deltas, activity rows, journal notices; the full result to the sending connection only |
 | `threads`, `threads:<projectId>` | thread list for the scope | changed or removed threads |
 | `prompts` | pending prompts | new and settled prompts |
 | `events`, `events:<threadId>` | recent events (runtime-wide or the thread's) | new events (runtime errors always) |
-| `flow:<threadId>` | the thread's recent turns as recorded flows (phase rows, sealed plan, spans, delivery, task lists), learning history, committed revisions, live review status; bounded, provider payloads reduced to counts | a changed turn, new learning outcomes, changed knowledge or review status; re-read at most every 250 ms after a journal notice or thread signal (an unreadable turn is retried, then sent as `unreadable`; quarantined learning is withheld with its reason) |
+| `flow:<threadId>` | the thread's recent turns as recorded flows (phase rows, sealed plan, spans, delivery, task lists); bounded, provider payloads reduced to counts | a changed turn; re-read at most every 250 ms after a journal notice or thread signal (an unreadable turn is retried, then sent as `unreadable`) |
 
 The viewer's graph panel (right rail → Graph, or `⌥G`) holds `flow:<threadId>` only while a flow
-view is on screen: the thread graph (subagent threads under their parent), one turn's loop
-(input → domain assessment → sealed plan → delivered layers → executor → guards → delivery
-→ writeback), and the learning loop per domain across turns. Builders live in `packages/foundry/src/viewer/ui/flow-graph.js`;
+view is on screen: the thread graph (subagent threads under their parent) and one turn's flow
+(input → each Warden's answer → sealed plan → delivered layers → executor → guards → delivery).
+Builders live in `packages/foundry/src/viewer/ui/flow-graph.js`;
 task-list sources (the executor's `TodoWrite` / `update_plan` input) in `packages/foundry/src/viewer/turn-flow.ts`.
 
 ### ActionHandler

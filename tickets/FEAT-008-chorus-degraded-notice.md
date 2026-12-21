@@ -6,6 +6,8 @@
 
 ---
 
+**2026-12-21 (R-2026-12-21-06):** Wardens run only on the hosted Chorus. A call that brings nothing back is one record on the call (`unanswered`), not a row per Warden; the strip says "the Wardens were not heard: <reason>", and Retry sends the call again exactly as it was sent. Degraded Wardens (`degraded`) are the ones an answered call reported kept quiet. The rows below about Foundry's own fan-out, warm deadlines, `runStages` and the paused decision login describe code that is gone; the current behaviour is [FLOW.md](../docs/FLOW.md#catching-up) and `agents/chorus-degraded.ts`.
+
 ## What Aron decided
 
 Wardens are a chorus. On a timeout the turn proceeds without them (unchanged). Aron, 2026-11-01, on Layer 1 timing out: "timeout is fine, alert a degraded state in the thread w/ retry cta's in the thread".
