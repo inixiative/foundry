@@ -5,11 +5,12 @@
  */
 import { hostname } from 'node:os';
 import { parseArgs } from 'node:util';
+import { listedSignets } from '@inixiative/signet';
 import { createTerminalPrompts } from '../setup/prompts';
 import { ConfigStore, foundryConfigDir } from '../viewer/config';
 import {
+  kingdomInstallationRoot,
   kingdomIntegrationId,
-  listedSignets,
   overallStatus,
   selectKingdomIntegration,
 } from './kingdom-installation-connection';
@@ -123,7 +124,7 @@ export type KingdomIntegrationStatus = {
 export async function kingdomStatus(configDir: string) {
   const integrations = (await new ConfigStore(configDir).load()).kingdomIntegrations ?? [];
   const listed = await listedSignets(
-    configDir,
+    kingdomInstallationRoot(configDir),
     integrations.map((integration) => integration.url),
   );
   const statuses: KingdomIntegrationStatus[] = integrations.map((integration) => ({

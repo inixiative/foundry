@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { kingdomUrl } from '@inixiative/signet';
+import { heldSignetFile, kingdomUrl } from '@inixiative/signet';
 import { writePrivateFile } from '../client/private-file';
 import { capacityKingdomProject, type FoundryConfig } from '../viewer/config';
 import { resolveThreadView } from '../viewer/config-resolve';
@@ -28,7 +28,10 @@ import {
   type KingdomSubscriptionRelease,
   subscriptionRuntimeSchema,
 } from './kingdom-client';
-import { heldSignetFile, selectKingdomIntegration } from './kingdom-installation-connection';
+import {
+  kingdomInstallationRoot,
+  selectKingdomIntegration,
+} from './kingdom-installation-connection';
 import {
   assertCodexLaunchArguments,
   type NativeAuthenticationLaunch,
@@ -504,7 +507,8 @@ export function projectCapacity(options: {
         url,
         credentialFile: await (
           options.credentialFile ??
-          ((at, signetId) => heldSignetFile(options.foundryDir, at, signetId))
+          ((at, signetId) =>
+            heldSignetFile(kingdomInstallationRoot(options.foundryDir), at, signetId))
         )(url, capacity.signetId),
         ...(kingdomProject ? { projectId: kingdomProject } : {}),
         model: view.defaults.model,

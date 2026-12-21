@@ -168,7 +168,7 @@ describe('chorusRemotes', () => {
     const signetId = Bun.randomUUIDv7();
     let describeCalls = 0;
 
-    const fakeHandle: Awaited<ReturnType<HostedProjectTarget['fetchSignets']>>[number] = {
+    const fakeSignetClient: Awaited<ReturnType<HostedProjectTarget['fetchSignets']>>[number] = {
       signetId,
       describe: async () => {
         describeCalls += 1;
@@ -243,7 +243,7 @@ describe('chorusRemotes', () => {
               key: 'k1',
               endpoint: 'kingdom:api.kingdom.test',
               kingdomProjectId,
-              fetchSignets: async () => [fakeHandle],
+              fetchSignets: async () => [fakeSignetClient],
             }
           : undefined,
       onHost: (id, state) => hosts.push([id, state]),

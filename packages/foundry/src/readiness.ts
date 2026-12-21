@@ -9,7 +9,12 @@ import { join } from 'node:path';
 import { MUSE_SDK_VERSION } from '@inixiative/agent-session';
 import type { ArchiveClient } from '@inixiative/archive/remote';
 import { computeHash, MODEL_REGISTRY, resolveDecisionModel } from '@inixiative/foundry-core';
-import { readPrivateJson, signetCredentialFile, signetCredentialSchema } from '@inixiative/signet';
+import {
+  listedSignets,
+  readPrivateJson,
+  signetCredentialFile,
+  signetCredentialSchema,
+} from '@inixiative/signet';
 import { configuredWardens } from './agents/configured-wardens';
 import { REPOSITORY_SETTINGS_FILE, regionKey } from './agents/region-roster';
 import { archiveStatus, localArchiveUrl } from './archives/local';
@@ -20,8 +25,8 @@ import { providerEnabled } from './models/vendors';
 import {
   type KingdomIntegration,
   kingdomInstallationPaths,
+  kingdomInstallationRoot,
   kingdomIntegrationId,
-  listedSignets,
 } from './providers/kingdom-installation-connection';
 import { withoutCompetingCredentials } from './providers/native-authentication';
 import { nativeTextEnvironment } from './providers/native-text-environment';
@@ -619,7 +624,7 @@ export async function inspectReadiness(
     integrations = saved.kingdomIntegrations ?? [];
   const listed = options.transport
     ? await listedSignets(
-        configDir,
+        kingdomInstallationRoot(configDir),
         integrations.map((integration) => integration.url),
       )
     : undefined;

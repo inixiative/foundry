@@ -4,12 +4,12 @@
  * @partOf feature:wardens, integration:kingdom
  */
 import { existsSync } from 'node:fs';
-import { kingdomUrl, SignetClient, signetCredentialFile } from '@inixiative/signet';
+import { heldSignetFile, kingdomUrl, SignetClient, signetCredentialFile } from '@inixiative/signet';
 import {
-  heldSignetFile,
   type KingdomInstallationConnections,
   type KingdomIntegration,
   kingdomInstallationPaths,
+  kingdomInstallationRoot,
   kingdomIntegrationId,
 } from './kingdom-installation-connection';
 
@@ -19,7 +19,7 @@ import {
  * Avoids network enrollment on the hot Warden path when a live installation connection already
  * maintains the local Signet files.
  */
-export function makeKingdomSignetClientsFetcher(options: {
+export function makeFetchKingdomSignetClients(options: {
   readonly configDir: string;
   readonly connections: () => KingdomInstallationConnections | undefined;
 }) {
@@ -41,12 +41,12 @@ export function makeKingdomSignetClientsFetcher(options: {
       if (existsSync(localFile)) {
         clients.push(new SignetClient(origin, localFile, integration.signetId));
       } else if (!connection) {
-        try {
-          const enrolled = await heldSignetFile(options.configDir, origin, integration.signetId);
-          clients.push(new SignetClient(origin, enrolled, integration.signetId));
-        } catch {
-          // Pair Signet not enrolled locally yet; any other held Signets above still apply.
-        }
+        const enrolled = await heldSignetFile(
+          kingdomInstallationRoot(options.configDir),
+          origin,
+          integration.signetId,
+        );
+        clients.push(new SignetClient(origin, enrolled, integration.signetId));
       }
     }
 
