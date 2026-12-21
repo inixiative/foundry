@@ -849,8 +849,8 @@ regions never run (Heralds are not built) and the view says so.
   another model or effort goes to its own per-project lane. A later stage's
   session is `<thread>:aux:domain:<region>:stage:<n>`.
 - **Eval.** The charter eval that scored a chorus from a regions directory
-  (`warden-charter.ts`) ran on the primed pool and is parked in Oracle
-  `migration/foundry-pool-evals/` until it is rebuilt on the project host. A
+  (`warden-charter.ts`) ran on the primed pool and was deleted from Oracle on 2026-12-21 (git
+  history keeps it at Oracle `6aaee5a`, `migration/foundry-pool-evals/`). A
   run config (`<run.json>`, read by `feedback/classify-run.ts`) gives a stage
   configuration (the same stages, `members` for a grouped recogniser, and two
   eval-only parameters below).
