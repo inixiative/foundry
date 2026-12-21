@@ -231,7 +231,7 @@ interface Call {
 const BRIEF = (dir: string, local = false) =>
   local
     ? join(dir, '.foundry', 'warden-brief.local.md')
-    : join(prepareChorusWorkingCopy(dir), '.foundry', 'warden-brief.md');
+    : join(prepareChorusWorkingCopy(dir), 'warden-brief.md');
 function config(picks: RoleComposition = {}): FoundryConfig {
   const c = starterConfig('central', 'central-model');
   c.agents = {

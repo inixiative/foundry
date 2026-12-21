@@ -859,13 +859,13 @@ test('the decision host serves a Warden call on its project host; any other call
 function project(): string {
   const dir = tempDir('project-host');
   const copy = prepareChorusWorkingCopy(dir);
-  write(join(copy, '.foundry', 'project.json'), JSON.stringify({ chorus: { enabled: true } }));
+  write(join(copy, 'project.json'), JSON.stringify({ chorus: { enabled: true } }));
   write(join(dir, 'CLAUDE.md'), 'ROOT_CLAUDE_MD\n');
   write(
     join(dir, '.foundry', 'roles', 'region', 'lens-model', 'instructions.md'),
     'ROOT_ROLE_FILE\n',
   );
-  write(join(copy, '.foundry', 'warden-brief.md'), 'ROOT_WARDEN_BRIEF\n');
+  write(join(copy, 'warden-brief.md'), 'ROOT_WARDEN_BRIEF\n');
   const worktree = join(dir, '.worktrees', 'feat');
   write(join(worktree, '.git'), 'gitdir: ../../.git/worktrees/feat\n');
   write(join(worktree, 'CLAUDE.md'), 'WORKTREE_CLAUDE_MD\n');
@@ -875,10 +875,10 @@ function project(): string {
   );
   for (const id of ['concurrency-locks', 'lens-model']) {
     write(
-      join(copy, '.foundry', 'regions', id, 'region.json'),
+      join(copy, 'regions', id, 'region.json'),
       JSON.stringify({ id, title: id, routing: `Is this about ${id}?`, concepts: [id] }),
     );
-    write(join(copy, '.foundry', 'regions', id, 'knowledge.md'), `# ${id}\n\nKNOWLEDGE_${id}\n`);
+    write(join(copy, 'regions', id, 'knowledge.md'), `# ${id}\n\nKNOWLEDGE_${id}\n`);
   }
   return dir;
 }

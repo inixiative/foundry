@@ -99,10 +99,10 @@ One sheet naming every part of Foundry, so people and agents use the same words.
 
 | Term | What and why | Where | Status |
 |---|---|---|---|
-| chorus | A project's set of Wardens, one per region, all asked at every trigger. Per project because its docs are. Opt-in: `chorus.enabled` in the machine's settings or the working copy's `.foundry/project.json`. | `projects[id].chorus`; `pf/agents/region-roster.ts` | off (per project; its working copy may turn it on) |
+| chorus | A project's set of Wardens, one per region, all asked at every trigger. Per project because its docs are. Opt-in: `chorus.enabled` in the machine's settings or the working copy's `project.json`. | `projects[id].chorus`; `pf/agents/region-roster.ts` | off (per project; its working copy may turn it on) |
 | chorus layer | One regions directory in a chorus (not Layer 1 / Layer 2, which are classification steps); several layers compose (a later layer's region replaces an earlier one whole), e.g. a template base then a project's delta. | `chorus.layers` | live |
 | Warden | A narrow context router for one region. It answers only "is this moment mine, and where is it written?" with `NO_COMMENT` or a pointer; it never blocks or decides. Fresh each call, never a continuing conversation. | `pf/agents/warden.ts` (`Warden`, kind `warden`) | live |
-| region | A concept shard of the project's docs and code, sized for one Warden to hold well. | `<working copy>/.foundry/regions/<region id>/` | live |
+| region | A concept shard of the project's docs and code, sized for one Warden to hold well. | `<working copy>/regions/<region id>/` | live |
 | `region.json` | A region's id, title, routing line, concepts, sources, size and `role` (`warden` default, or `herald`). Holds no stages or charter. | | live |
 | `knowledge.md` | The region's full catalogue: what it covers, every example by name, the specifics. The default stage reads it. | `KNOWLEDGE_DOC`, `pf/classify/stages.ts` | live |
 | `recognise.md` | A short description of the region for a recognising stage: purpose, the problems it covers in plain words, when it is not its domain. Any stage may name another `<doc>.md`. | | off (no default stage reads it) |

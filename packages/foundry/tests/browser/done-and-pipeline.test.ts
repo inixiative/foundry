@@ -91,10 +91,7 @@ test('done threads, the merge setting, the Kingdom project link and the region p
     // each Warden's layers.
     const copy = prepareChorusWorkingCopy(dir);
     mkdirSync(join(copy, '.foundry'), { recursive: true });
-    writeFileSync(
-      join(copy, '.foundry', 'warden-brief.md'),
-      '# acme-shop, for its Wardens\n\nA shop.',
-    );
+    writeFileSync(join(copy, 'warden-brief.md'), '# acme-shop, for its Wardens\n\nA shop.');
     const configStore = new ConfigStore(dir);
     const config = starterConfig('controlled', 'controlled');
     config.agents = defaultAgents();
@@ -259,7 +256,7 @@ test('done threads, the merge setting, the Kingdom project link and the region p
     await know.locator('.kbuilds tr', { hasText: 'abc1234def' }).waitFor();
     // What each Warden is given: the charter, the brief, its region, the thread; never CLAUDE.md.
     const layers = know.getByRole('table', { name: 'Warden layers' });
-    await layers.locator('tr', { hasText: '.foundry/warden-brief.md' }).waitFor();
+    await layers.locator('tr', { hasText: 'warden-brief.md' }).waitFor();
     expect(await layers.locator('tr').count()).toBe(4);
     await know.getByText('No CLAUDE.md or AGENTS.md', { exact: false }).waitFor();
     await know.locator('summary', { hasText: 'Read the Warden brief' }).click();

@@ -149,7 +149,7 @@ test('Search: its own page, settings and docs first, preview, open a setting, Es
     await docHit.hover();
     const preview = search.getByRole('complementary', { name: 'Preview' });
     await preview
-      .locator('.sp-pointer', { hasText: '† .foundry/regions/checkout/knowledge.md §Retries' })
+      .locator('.sp-pointer', { hasText: '† regions/checkout/knowledge.md §Retries' })
       .waitFor();
     await preview.locator('pre', { hasText: 'withRetry' }).waitFor();
 

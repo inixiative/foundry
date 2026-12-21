@@ -1,7 +1,7 @@
 // Region Wardens for tests. Settings declare no Wardens (the hand-named roster was retired on
 // 2026-10-17), so a test that needs a Warden writes a project's regions and enables its chorus, exactly
 // as the Chorus host leaves them in the repository's Chorus working copy:
-// `<copy>/.foundry/regions/<id>/{region.json,knowledge.md}` and `<copy>/.foundry/project.json`.
+// `<copy>/regions/<id>/{region.json,knowledge.md}` and `<copy>/project.json`.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,8 +35,8 @@ export interface TestRegion {
 }
 
 /**
- * Write `regions` under the project's Chorus working copy (`<copy>/.foundry/regions`) and, unless
- * `enabled` is false, enable its chorus in the copy's `.foundry/project.json`. Returns the regions
+ * Write `regions` under the project's Chorus working copy (`<copy>/regions`) and, unless
+ * `enabled` is false, enable its chorus in the copy's `project.json`. Returns the regions
  * directory.
  */
 export function writeRegions(
@@ -45,7 +45,7 @@ export function writeRegions(
   options: { enabled?: boolean } = {},
 ): string {
   const copy = prepareChorusWorkingCopy(projectPath);
-  const dir = join(copy, '.foundry', 'regions');
+  const dir = join(copy, 'regions');
   mkdirSync(dir, { recursive: true });
   for (const region of regions) {
     const at = join(dir, region.id);
@@ -65,9 +65,6 @@ export function writeRegions(
     );
   }
   if (options.enabled !== false)
-    writeFileSync(
-      join(copy, '.foundry', 'project.json'),
-      JSON.stringify({ chorus: { enabled: true } }),
-    );
+    writeFileSync(join(copy, 'project.json'), JSON.stringify({ chorus: { enabled: true } }));
   return dir;
 }

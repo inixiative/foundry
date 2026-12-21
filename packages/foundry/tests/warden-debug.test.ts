@@ -145,7 +145,7 @@ test('chorus.wardens.debugReason is a boolean role setting; the machine’s wins
   const copy = prepareChorusWorkingCopy(root);
   mkdirSync(join(copy, '.foundry'), { recursive: true });
   writeFileSync(
-    join(copy, '.foundry', 'project.json'),
+    join(copy, 'project.json'),
     JSON.stringify({ chorus: { wardens: { debugReason: false } } }),
   );
   const project = { id: 'P', name: 'P', path: root } as Parameters<typeof projectChorus>[0];

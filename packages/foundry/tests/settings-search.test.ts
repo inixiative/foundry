@@ -44,10 +44,7 @@ test('a setting says whether it is yours, everyone’s or the default, and never
   try {
     const copy = prepareChorusWorkingCopy(dir);
     mkdirSync(join(copy, '.foundry'), { recursive: true });
-    writeFileSync(
-      join(copy, '.foundry', 'project.json'),
-      JSON.stringify({ chorus: { enabled: true } }),
-    );
+    writeFileSync(join(copy, 'project.json'), JSON.stringify({ chorus: { enabled: true } }));
     const config = { ...defaultConfig(), installationName: 'Studio' };
     config.projects = { shop: { id: 'shop', path: dir, conversations: { maxAgentTurns: 3 } } };
     const index = settingsIndex(config, { id: 'shop', path: dir });

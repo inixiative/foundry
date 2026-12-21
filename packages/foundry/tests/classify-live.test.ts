@@ -59,11 +59,11 @@ function project(stages: unknown[] | undefined) {
   const path = temp('classify-live');
   const copy = prepareChorusWorkingCopy(path);
   write(
-    join(copy, '.foundry', 'project.json'),
+    join(copy, 'project.json'),
     JSON.stringify({ chorus: { enabled: true, ...(stages ? { wardens: { stages } } : {}) } }),
   );
   for (const id of ['locks', 'queues']) {
-    const at = join(copy, '.foundry', 'regions', id);
+    const at = join(copy, 'regions', id);
     write(join(at, 'region.json'), JSON.stringify({ id, title: id, routing: `Is this ${id}?` }));
     write(join(at, 'knowledge.md'), `# ${id}\n\nCATALOGUE_${id.toUpperCase()}: createLock.`);
     write(join(at, 'recognise.md'), `# ${id}\n\nSHORT_${id.toUpperCase()}: what ${id} covers.`);

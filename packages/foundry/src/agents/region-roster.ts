@@ -26,17 +26,20 @@ import type {
   ProjectSettingsConfig,
 } from '../viewer/config';
 
-/** Where a project's regions live unless its `chorus` names a layer. */
-export const DEFAULT_REGIONS_DIR = '.foundry/regions';
+/** Where a project's regions live in its Chorus working copy unless its `chorus` names a layer. */
+export const DEFAULT_REGIONS_DIR = 'regions';
 
 /**
  * The repository's own Foundry settings, committed. Its `chorus` key is never read from the
- * repository: that key comes from the same file in the Chorus working copy. The machine's project
+ * repository: that key comes from the Chorus working copy's `WORKING_COPY_SETTINGS_FILE`. The machine's project
  * settings win over both, key by key (`viewer/config-resolve.ts`, `projectChorus`).
  * Not `.foundry/settings.json`: that name is a Foundry install's own settings, and Foundry's checkout
  * is itself a registered project.
  */
 export const REPOSITORY_SETTINGS_FILE = '.foundry/project.json';
+
+/** The project's shared `chorus` settings, at the root of its Chorus working copy. */
+export const WORKING_COPY_SETTINGS_FILE = 'project.json';
 
 /** The label of the one implicit layer (`chorus.regions`, or the default directory). */
 export const DEFAULT_LAYER_LABEL = 'project';

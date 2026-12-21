@@ -18,7 +18,7 @@ import type { InstructionNodeConfig, RoleComposition } from '../prompts/instruct
  * files (imports, tiers, dedupe, the audit log's `file:<path>` versions), with a personal
  * `.local.md` in the checkout's `.foundry/`.
  */
-export const WARDEN_BRIEF_FILE = '.foundry/warden-brief.md';
+export const WARDEN_BRIEF_FILE = 'warden-brief.md';
 export const WARDEN_BRIEF_LOCAL_FILE = '.foundry/warden-brief.local.md';
 
 /** The ladder nodes the project view adds for its Warden roles; settings may not define them. */

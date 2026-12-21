@@ -147,14 +147,14 @@ const knowledge = (title: string, routing: string, deep: string) =>
 
 /**
  * A project with two regions, plus the corpus-level files the builder leaves at the regions root. The
- * working copy enables its chorus in `.foundry/project.json` unless `enabled` is false.
+ * working copy enables its chorus in `project.json` unless `enabled` is false.
  */
 function projectWithRegions({ enabled = true } = {}): { project: string; regions: string } {
   const project = tempDir('regions-project');
-  const regions = join(prepareChorusWorkingCopy(project), '.foundry', 'regions');
+  const regions = join(prepareChorusWorkingCopy(project), 'regions');
   if (enabled)
     write(
-      join(prepareChorusWorkingCopy(project), '.foundry', 'project.json'),
+      join(prepareChorusWorkingCopy(project), 'project.json'),
       JSON.stringify({ chorus: { enabled: true } }),
     );
   write(
@@ -231,7 +231,7 @@ function config(project: string): FoundryConfig {
   return c;
 }
 
-test("a project's chorus is one generated Warden per region of .foundry/regions, once the working copy enables it", () => {
+test("a project's chorus is one generated Warden per region of the working copy's regions, once the working copy enables it", () => {
   const { project, regions } = projectWithRegions();
   const c = config(project);
   validateConfig(c);
@@ -241,7 +241,7 @@ test("a project's chorus is one generated Warden per region of .foundry/regions,
     enabled: true,
     enabledBy: 'repository',
     repository: {
-      file: join(prepareChorusWorkingCopy(project), '.foundry', 'project.json'),
+      file: join(prepareChorusWorkingCopy(project), 'project.json'),
       chorus: { enabled: true },
     },
   });
@@ -367,10 +367,10 @@ test("a region Warden composes the charter's instructions, the project's Warden 
   // The shared brief is the Chorus working copy's, its imports relative to it. An import of CLAUDE.md
   // from the brief is not a way in: a Warden takes no general file by any route.
   write(
-    join(copy, '.foundry', 'warden-brief.md'),
+    join(copy, 'warden-brief.md'),
     '# BRIEF_PROJECT\nWhat this repo is. @../CLAUDE.md @shape.md',
   );
-  write(join(copy, '.foundry', 'shape.md'), 'SHAPE_DOC');
+  write(join(copy, 'shape.md'), 'SHAPE_DOC');
   write(join(project, '.foundry', 'warden-brief.local.md'), 'BRIEF_PERSONAL');
   write(
     join(project, '.foundry', 'roles', 'region', 'lens-model', 'instructions.md'),
@@ -421,11 +421,7 @@ test("a region Warden composes the charter's instructions, the project's Warden 
   expect(
     lens.instructions
       .segments()!
-      .some(
-        (s) =>
-          typeof s !== 'string' &&
-          s.subject === `file:${join(copy, '.foundry', 'warden-brief.md')}`,
-      ),
+      .some((s) => typeof s !== 'string' && s.subject === `file:${join(copy, 'warden-brief.md')}`),
   ).toBe(true);
   // A Warden without a role file still gets the brief.
   const locks = buildRoleLayers(view.config, LOCKS, { resolveSource, scope });
@@ -454,12 +450,12 @@ test('enabled without regions, the project has no chorus and the view says why; 
   expect(q.chorus.layers).toEqual([
     {
       label: 'project',
-      regionsDir: join(prepareChorusWorkingCopy(empty), '.foundry', 'regions'),
+      regionsDir: join(prepareChorusWorkingCopy(empty), 'regions'),
       regions: [],
     },
   ]);
   expect(q.chorus.reason).toContain(
-    `no topics at ${join(prepareChorusWorkingCopy(empty), '.foundry', 'regions')}`,
+    `no topics at ${join(prepareChorusWorkingCopy(empty), 'regions')}`,
   );
   expect(q.chorus.reason).toContain('this project has no Wardens');
   expect(q.config.projects.Q!.chorus).toEqual({ enabled: false });
@@ -470,7 +466,7 @@ test('enabled without regions, the project has no chorus and the view says why; 
   expect(describeChorus('Q', q.chorus)).toContain('enabled its chorus but no topics at');
 
   // The machine's settings may turn a project's chorus off; a layer list may stay written.
-  c.projects.P!.chorus = { enabled: false, layers: [{ regions: '.foundry/regions' }] };
+  c.projects.P!.chorus = { enabled: false, layers: [{ regions: 'regions' }] };
   validateConfig(c);
   const off = resolveProjectView(c, 'P')!;
   expect(off.chorus).toMatchObject({
@@ -479,7 +475,7 @@ test('enabled without regions, the project has no chorus and the view says why; 
     enabledBy: 'settings',
     directoriesFrom: 'settings',
     repository: {
-      file: join(prepareChorusWorkingCopy(project), '.foundry', 'project.json'),
+      file: join(prepareChorusWorkingCopy(project), 'project.json'),
       chorus: { enabled: true },
     },
     available: 2,
@@ -502,10 +498,10 @@ test('enabled without regions, the project has no chorus and the view says why; 
   validateConfig(c);
   expect(chorusLayers(c.projects.Q!)).toEqual([{ label: 'project', regionsDir: elsewhere }]);
   expect(resolveProjectView(c, 'Q')!.chorus.regions.map((r) => r.id)).toEqual(['only']);
-  c.projects.Q = { id: 'Q', path: project, chorus: { regions: 'docs/../.foundry/regions' } };
+  c.projects.Q = { id: 'Q', path: project, chorus: { regions: 'docs/../regions' } };
   expect(resolveProjectView(c, 'Q')!.chorus.regions.length).toBe(2);
   expect(describeChorus('Q', resolveProjectView(c, 'Q')!.chorus)).toBe(
-    `Chorus: project Q runs 2 region Wardens (${Math.round(resolveProjectView(c, 'Q')!.chorus.regions.reduce((n, r) => n + r.bytes, 0) / 1024)} KB of knowledge) from 1 layer (project: 2 at ${join(prepareChorusWorkingCopy(project), '.foundry', 'regions')})`,
+    `Chorus: project Q runs 2 region Wardens (${Math.round(resolveProjectView(c, 'Q')!.chorus.regions.reduce((n, r) => n + r.bytes, 0) / 1024)} KB of knowledge) from 1 layer (project: 2 at ${join(prepareChorusWorkingCopy(project), 'regions')})`,
   );
 
   // The setting is checked: an unknown key is refused.
@@ -535,11 +531,11 @@ test('enabled without regions, the project has no chorus and the view says why; 
   delete c.projects.Q;
 });
 
-test("the chorus is opt-in: regions present but not enabled are off; the working copy's .foundry/project.json enables it and the machine's settings win", async () => {
+test("the chorus is opt-in: regions present but not enabled are off; the working copy's project.json enables it and the machine's settings win", async () => {
   const { project, regions } = projectWithRegions({ enabled: false });
   const c = config(project);
   validateConfig(c);
-  const projectFile = join(prepareChorusWorkingCopy(project), '.foundry', 'project.json');
+  const projectFile = join(prepareChorusWorkingCopy(project), 'project.json');
 
   // Regions present, nobody asked: off. No Warden runs, and the view says how to turn it on.
   const off = resolveProjectView(c, 'P')!;
@@ -628,7 +624,7 @@ test("the chorus is opt-in: regions present but not enabled are off; the working
     directoriesFrom: 'repository',
   });
   expect(theirs.regions.map((r) => r.id)).toEqual(['only']);
-  c.projects.P!.chorus = { regions: '.foundry/regions' };
+  c.projects.P!.chorus = { regions: 'regions' };
   const mine = resolveProjectView(c, 'P')!.chorus;
   expect(mine).toMatchObject({
     on: true,
@@ -674,7 +670,7 @@ test('a chorus composes from layers in order: a later region replaces an earlier
   const { project, regions: base } = projectWithRegions();
   const c = config(project);
   // The project's delta: its own lens-model (replacing the base one whole) and a new region.
-  const delta = join(prepareChorusWorkingCopy(project), '.foundry', 'regions-delta');
+  const delta = join(prepareChorusWorkingCopy(project), 'regions-delta');
   write(
     join(delta, 'lens-model', 'region.json'),
     JSON.stringify({
@@ -700,7 +696,7 @@ test('a chorus composes from layers in order: a later region replaces an earlier
     layers: [
       { regions: base, label: 'template' },
       { regions: missing },
-      { regions: '.foundry/regions-delta', label: 'kingdom' },
+      { regions: 'regions-delta', label: 'kingdom' },
     ],
   };
   validateConfig(c);
@@ -1420,7 +1416,7 @@ test("settings may not take a region's source id, and the brief's nodes are refu
   };
   // A working copy turning its chorus on later must not be what fails a boot.
   write(
-    join(prepareChorusWorkingCopy(project), '.foundry', 'project.json'),
+    join(prepareChorusWorkingCopy(project), 'project.json'),
     JSON.stringify({ chorus: { enabled: false } }),
   );
   expect(() => validateConfig(c)).toThrow("is the project Warden brief's own node");
@@ -1432,13 +1428,10 @@ test("one project's unreadable regions leave only it without Wardens: the others
   const c = config(project);
   c.projects.Q = { id: 'Q', path: healthy };
   write(
-    join(prepareChorusWorkingCopy(project), '.foundry', 'regions', 'orphan', 'region.json'),
+    join(prepareChorusWorkingCopy(project), 'regions', 'orphan', 'region.json'),
     JSON.stringify({ id: 'other', title: 'O', routing: 'r' }),
   );
-  write(
-    join(prepareChorusWorkingCopy(project), '.foundry', 'regions', 'orphan', 'knowledge.md'),
-    'x',
-  );
+  write(join(prepareChorusWorkingCopy(project), 'regions', 'orphan', 'knowledge.md'), 'x');
   expect(() => validateConfig(c)).not.toThrow();
   expect(resolveProjectView(c, 'P')!.chorus).toMatchObject({
     on: false,
@@ -1463,7 +1456,7 @@ test('a regions directory that cannot be read is no failed boot, with the chorus
       unreadable: expect.stringContaining('could not be read'),
     });
     write(
-      join(prepareChorusWorkingCopy(project), '.foundry', 'project.json'),
+      join(prepareChorusWorkingCopy(project), 'project.json'),
       JSON.stringify({ chorus: { enabled: false } }),
     );
     expect(() => validateConfig(c)).not.toThrow();

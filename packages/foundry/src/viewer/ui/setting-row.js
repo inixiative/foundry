@@ -23,7 +23,7 @@ const SOURCE = {
   ],
   everyone: [
     'Team · .foundry/',
-    'Set for everyone in the repository’s .foundry/project.json (the chorus: its Chorus working copy’s)',
+    'Set for everyone in the repository’s .foundry/project.json (the chorus: its Chorus working copy’s project.json)',
   ],
   foundry: ['Foundry’s', 'Follows the Foundry-wide setting'],
   default: ['Default', 'Nobody has set it'],

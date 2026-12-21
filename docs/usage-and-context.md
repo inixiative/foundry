@@ -651,9 +651,9 @@ repositories can be published and the chorus productized. Each checkout's chorus
 is the Chorus working copy of its repository,
 `<CHORUS_HOME or ~/.chorus>/projects/<owner>/<repo>/` (`chorusWorkingCopyDir`,
 `agents/chorus-working-copy.ts`; the repository is the checkout's `origin`, so a
-checkout with none has no Wardens and the view says so). The copy is laid out as
-`.foundry/` was: `.foundry/regions/`, `.foundry/warden-brief.md`, and
-`.foundry/project.json` holding `chorus`. Foundry only reads it. The Chorus host
+checkout with none has no Wardens and the view says so). The copy holds `regions/`, `warden-brief.md`, and `project.json` (its `chorus`) at its
+root, with no `.foundry/` level since 2026-12-21 (R-2026-12-20-11: nothing in it is Foundry's).
+Foundry only reads it. The Chorus host
 (or `chorus store pull`) keeps it at the version the checkout resolves to in the
 region store: a bucket of write-once bundles per repository and commit, resolved
 commit, then branch, then merge-base, then main's head (chorus
@@ -663,7 +663,7 @@ writes the copy back. The personal `warden-brief.local.md` stays in the checkout
 The regions:
 
 ```
-<working copy>/.foundry/regions/
+<working copy>/regions/
   registry.json, GLOSSARY.md, ERRORS.md, ECOSYSTEM.md   corpus-level; composed into no Warden
   <region id>/region.json      id, title, routing line, concepts, sources, tokens,
                                role ("warden", the default, or "herald")
@@ -682,14 +682,14 @@ regions never run (Heralds are not built) and the view says so.
   `enabled: true` turns it on; absent or `false`, the project has no Wardens
   (`regions` or `layers` may stay written, unread). `regions` points the one
   layer at another directory (absolute, or relative to the working copy;
-  default `.foundry/regions`). With neither the settings nor the working copy enabling
+  default `regions`). With neither the settings nor the working copy enabling
   it, regions present are counted (`view.chorus.available`) and the view, the
   startup log and the doctor say the chorus is off and how to turn it on.
   Enabled but no regions found: no Warden runs, and they say why
   (`view.chorus.reason`). `view.chorus.enabledBy` is `settings`, `repository`
   (the working copy's file) or `default`. To turn a project's chorus on for yourself without
   publishing, set `projects[id].chorus = { "enabled": true }` in settings, or
-  edit the working copy's `.foundry/project.json` (the next pull replaces it
+  edit the working copy's `project.json` (the next pull replaces it
   unless you publish). A thread without a project has no
   Wardens. There is no global setting: a chorus is per project because its
   docs are.
@@ -744,16 +744,16 @@ regions never run (Heralds are not built) and the view says so.
 
   ```json
   "chorus": { "layers": [
-    { "regions": ".foundry/layers/template/regions", "label": "template" },
-    { "regions": ".foundry/layers/kingdom/regions", "label": "kingdom" }
+    { "regions": "layers/template/regions", "label": "template" },
+    { "regions": "layers/kingdom/regions", "label": "kingdom" }
   ] }
   ```
 
   Each layer is a regions directory, relative ones under the working copy
   (Kingdom's chorus is template's regions plus its own delta, both in its
   copy). A layered copy pulled from the region store always has this shape,
-  one `.foundry/layers/<label>/regions/` per layer with `chorus.layers`
-  written in layer order; an unlayered one is `.foundry/regions/`. A region id present in a later layer
+  one `layers/<label>/regions/` per layer with `chorus.layers`
+  written in layer order; an unlayered one is `regions/`. A region id present in a later layer
   replaces the earlier one **whole** (its knowledge is not merged); ids present
   once union. Labels default to `layer-<n>` and must be unique. A layer whose
   directory is missing or empty contributes nothing and is still listed, so
@@ -786,7 +786,7 @@ regions never run (Heralds are not built) and the view says so.
   OVERRIDE…"), which only frames CLAUDE.md-style files (`RoleView.framed`).
 - **The Warden brief.** A short, high-level explanation of the project for its
   Wardens: what it is, its shape, its words. The shared brief is the working
-  copy's `.foundry/warden-brief.md`; the personal one is the checkout's
+  copy's `warden-brief.md`; the personal one is the checkout's
   `.foundry/warden-brief.local.md`. Both compose through the ladder like any md
   file (tiers, dedupe, `file:<path>` versions), except that the shared brief is
   the store's text alone and imports nothing (an `@` line in it is not
@@ -931,7 +931,7 @@ nothing to the message. Every Warden runs under the fixed Warden charter
 ([FLOW.md](FLOW.md#when-a-warden-weighs-in-the-charter-trigger-points-and-no_comment)).
 
 **An example setup.** A coder main thread plus one region Warden, `naming` (the working copy's
-`.foundry/regions/naming/`, its chorus enabled in the copy's `.foundry/project.json`; no
+`regions/naming/`, its chorus enabled in the copy's `project.json`; no
 Warden is written in settings), across computer, org, org personal, project and
 project personal. (Until 2026-10-17 this example was a hand-named Convention
 Warden in settings; until 2026-11-02 it read the org and project CLAUDE.md as
@@ -943,7 +943,7 @@ domain knowledge, which a Warden no longer can.)
 | computer | `~/.claude/CLAUDE.md` (+ rules, `RTK.md`), `~/.foundry/roles/thread/main/instructions.md` | `~/.foundry/roles/region/naming/instructions.md` | `~/.foundry/roles/region/naming/domainKnowledge.md` |
 | org | `~/code/inixiative/CLAUDE.md`, `.foundry/roles/thread/main/instructions.md` there | its own role file there | `.foundry/roles/region/naming/domainKnowledge.md` there |
 | org personal | `~/code/inixiative/CLAUDE.local.md` | `.foundry/roles/region/naming/instructions.local.md` there | `.foundry/roles/region/naming/domainKnowledge.local.md` there |
-| project | `<repo>/CLAUDE.md`, `AGENTS.md`, `.claude/rules` | its role file, then `<working copy>/.foundry/warden-brief.md` | its role file |
+| project | `<repo>/CLAUDE.md`, `AGENTS.md`, `.claude/rules` | its role file, then `<working copy>/warden-brief.md` | its role file |
 | project personal | `<repo>/CLAUDE.local.md`, auto memory | `.foundry/roles/region/naming/instructions.local.md`, then `<repo>/.foundry/warden-brief.local.md` | `.foundry/roles/region/naming/domainKnowledge.local.md` |
 
 **Test cases** (`tests/composition-view.test.ts`, core

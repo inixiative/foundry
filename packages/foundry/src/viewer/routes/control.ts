@@ -36,6 +36,7 @@ import {
 import {
   effectiveProject,
   readRepositorySettings,
+  readWorkingCopySettings,
   repositorySettingsProblem,
   SELF_LAYERED_SETTINGS,
   setAtPath,
@@ -537,11 +538,18 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
     // The chorus is the Chorus working copy's, every other setting the checkout's.
     const isChorusSetting = path.split('.')[0] === 'chorus';
     const workingCopy = isChorusSetting ? chorusWorkingCopyDir(project.path) : null;
-    const source = isChorusSetting ? workingCopy : project.path;
-    const read = source ? readRepositorySettings(source) : undefined;
+    const read = isChorusSetting
+      ? workingCopy
+        ? readWorkingCopySettings(workingCopy)
+        : undefined
+      : readRepositorySettings(project.path);
     // The cascade decides whether the team's settings build here; its verdict is the problem.
     effectiveProject(config, id);
-    const problem = source ? repositorySettingsProblem(source) : undefined;
+    const problem = isChorusSetting
+      ? read?.error
+        ? { kind: 'unreadable' as const, message: read.error }
+        : undefined
+      : repositorySettingsProblem(project.path);
     // Unreadable: none of the file applies. Unbuildable here: only conversations, steer and blueprintDiagrams do.
     const applies =
       !problem ||

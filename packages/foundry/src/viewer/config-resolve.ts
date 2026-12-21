@@ -24,6 +24,7 @@ import {
   type RegionSummary,
   RegionsUnreadable,
   regionWardens,
+  WORKING_COPY_SETTINGS_FILE,
 } from '../agents/region-roster';
 import { wardenBriefNodes, wardenComposition } from '../agents/warden-brief';
 import { defaultStages, type StageConfig, validateStages } from '../classify';
@@ -107,7 +108,7 @@ export interface ResolvedChorus {
   on: boolean;
   /** What was asked for (`chorus.enabled`; false when neither the settings nor the working copy say). */
   enabled: boolean;
-  /** Which layer `chorus.enabled` came from: the machine's (personal) project settings, the working copy's `.foundry/project.json`, or neither. */
+  /** Which layer `chorus.enabled` came from: the machine's (personal) project settings, the working copy's `project.json`, or neither. */
   enabledBy: SettingLayer;
   /** Which layer the directories (`regions` or `layers`, one unit) came from. */
   directoriesFrom: SettingLayer;
@@ -733,8 +734,14 @@ type RepositorySettingsRead =
  * breaks a rule is reported, not thrown, and none of it applies, so a repository's checkout never
  * stops the daemon or changes how its threads run. Read again only when the file changes.
  */
-export function readRepositorySettings(projectPath: string): RepositorySettingsRead {
-  const file = join(projectPath, REPOSITORY_SETTINGS_FILE);
+export const readRepositorySettings = (projectPath: string) =>
+  readProjectSettingsFile(join(projectPath, REPOSITORY_SETTINGS_FILE));
+
+/** The `chorus` a project's Chorus working copy shares, read and checked as the repository's file is. */
+export const readWorkingCopySettings = (workingCopyDir: string) =>
+  readProjectSettingsFile(join(workingCopyDir, WORKING_COPY_SETTINGS_FILE));
+
+function readProjectSettingsFile(file: string): RepositorySettingsRead {
   if (!existsSync(file)) {
     repositoryCache.delete(file);
     return undefined;
@@ -951,7 +958,7 @@ export function projectChorus(project: Pick<ProjectSettingsConfig, 'path' | 'cho
   workingCopyDir: string | null;
 } {
   const workingCopy = chorusWorkingCopyDir(project.path);
-  const repository = workingCopy ? readRepositorySettings(workingCopy) : undefined;
+  const repository = workingCopy ? readWorkingCopySettings(workingCopy) : undefined;
   const mine = project.chorus ?? {};
   const theirs = repository?.chorus ?? {};
   const where = (c: ChorusSettings): ChorusSettings =>
@@ -1084,7 +1091,7 @@ function buildProjectView(
 
   // The chorus: one generated Warden per composed region, the only Wardens there are (settings declare
   // none: the hand-named roster was retired on 2026-10-17). Opt-in (Aron, 2026-10-16): region Wardens
-  // run only when the settings or the working copy's `.foundry/project.json` enable them; regions merely
+  // run only when the settings or the working copy's `project.json` enable them; regions merely
   // present are reported as off, and a project without them has no chorus.
   const setting = projectChorus(project);
   const enabled = setting.chorus.enabled === true;
@@ -1202,7 +1209,7 @@ function buildProjectView(
         ...(available ? { available } : {}),
         reason:
           available && setting.workingCopyDir
-            ? `Wardens are off: ${available} topics at ${dirs} are not turned on (set "chorus": { "enabled": true } in ${join(setting.workingCopyDir, REPOSITORY_SETTINGS_FILE)} or in this project's settings)${unread}`
+            ? `Wardens are off: ${available} topics at ${dirs} are not turned on (set "chorus": { "enabled": true } in ${join(setting.workingCopyDir, WORKING_COPY_SETTINGS_FILE)} or in this project's settings)${unread}`
             : `this project has no Wardens${setting.workingCopyDir ? '' : ' (its checkout has no origin, so no Chorus working copy)'}${chorus.unreadable ? `; ${chorus.unreadable}` : ''}${unread}`,
       };
   }

@@ -501,7 +501,7 @@ export interface ProjectSettingsConfig {
   /**
    * This project's Wardens: each knows one topic of the project and reminds its threads what
    * already exists and where it's written down. Merged over the `chorus` of the repository's Chorus
-   * working copy (`~/.chorus/projects/<owner>/<repo>/.foundry/project.json`, kept by the Chorus host
+   * working copy (`~/.chorus/projects/<owner>/<repo>/project.json`, kept by the Chorus host
    * from the region store), these settings winning. Wardens run only when `enabled`
    * is true; absent, the project has no Wardens and topics present are reported as off. In
    * a resolved project view this is normalized (`enabled` effective, `layers` absolute); see
@@ -538,7 +538,7 @@ export interface ChorusLayerSettings {
  * its own chorus"). Region Wardens are the only chorus: the hand-named settings roster was retired on
  * 2026-10-17 (Aron: "We're just doing the region wardens"). Opt-in (Aron, 2026-10-16): `enabled: true`
  * builds it from layers of regions, in order: a region id present in a later layer replaces the earlier
- * one whole; unique ids union. One layer is `regions` (default `.foundry/regions`); several are
+ * one whole; unique ids union. One layer is `regions` (default `regions`, in the Chorus working copy); several are
  * `layers`, e.g. a template base then this project's delta. Not enabled, or enabled with no regions
  * found, the project has no chorus and the view says why; `regions`/`layers` may stay written, unread.
  */
@@ -554,7 +554,7 @@ export interface ChorusSettings {
   vocabulary?: string;
   /** Run this project's Wardens. Off by default. */
   enabled?: boolean;
-  /** The one topics folder the Wardens read (absolute or relative to the Chorus working copy; default `.foundry/regions`). */
+  /** The one topics folder the Wardens read (absolute or relative to the Chorus working copy; default `regions`). */
   regions?: string;
   /** Several topics folders in order, a later layer's topic replacing an earlier one (e.g. template base, then this project). */
   layers?: ChorusLayerSettings[];
@@ -1190,7 +1190,7 @@ export function validateChorusSettings(where: string, chorus: unknown): void {
         throw Error(
           `${at}.regions must be a path (absolute, or relative to the Chorus working copy)`,
         );
-      // A label names a directory in the Chorus working copy (`.foundry/layers/<label>/regions`).
+      // A label names a directory in the Chorus working copy (`layers/<label>/regions`).
       if (l.label !== undefined && !isIdName(l.label))
         throw Error(`${at}.label must be an id name (letters, digits, - and _)`);
       const label = typeof l.label === 'string' ? l.label : `layer-${index + 1}`;

@@ -424,7 +424,7 @@ test('chorus.consumed is validated, and the machine settings win over the workin
   const copy = prepareChorusWorkingCopy(root);
   mkdirSync(join(copy, '.foundry'), { recursive: true });
   writeFileSync(
-    join(copy, '.foundry', 'project.json'),
+    join(copy, 'project.json'),
     JSON.stringify({
       chorus: { consumed: { enabled: true, paths: ['tickets/**'], maxChars: 5000 } },
     }),

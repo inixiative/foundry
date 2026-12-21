@@ -230,7 +230,7 @@ test("an edit to a region's knowledge is a new version: later calls name it, ear
   const thread = f.factory.create('p-thread', { projectId: 'P' });
   await thread.dispatch('worker', 'before');
   writeFileSync(
-    join(prepareChorusWorkingCopy(f.project), '.foundry', 'regions', REGION.id, 'knowledge.md'),
+    join(prepareChorusWorkingCopy(f.project), 'regions', REGION.id, 'knowledge.md'),
     'EDITED_KNOWLEDGE: the debounce wrapper exists.',
   );
   // A new thread composes the region as it now reads.
