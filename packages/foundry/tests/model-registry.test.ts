@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  DECISION_MODEL,
   MODEL_CAPABILITIES,
   MODEL_REGISTRY,
   type ModelCapability,
@@ -57,7 +56,6 @@ describe('model registry', () => {
     expect(config.defaults).toMatchObject({
       provider: 'claude-code',
       model: 'fable',
-      decisionModel: 'claude-haiku-5-5',
     });
     // Every vendor mode a registry provider serves, at its registry default.
     expect(config.vendors.anthropic).toEqual({
@@ -254,20 +252,6 @@ describe('Muse Spark reaches the surfaces a user chooses from', () => {
 });
 
 describe('shipped defaults name a model that is actually served', () => {
-  test('decisions default to Claude Haiku 5.5 everywhere a new configuration is built from', async () => {
-    const { starterConfig } = await import('../src/viewer/config');
-    const { SUBSCRIPTION_DECISIONS } = await import('../src/providers/subscription-policy');
-    for (const config of [defaultConfig(), starterConfig(), starterConfig('claude-code', 'opus')])
-      expect(config.defaults).toMatchObject({
-        decisionProvider: SUBSCRIPTION_DECISIONS,
-        decisionModel: DECISION_MODEL,
-      });
-    expect(DECISION_MODEL).toBe('claude-haiku-5-5');
-    // The subscription decision profile is the Claude login; Haiku 5.5 is registered on it and on the API.
-    expect(registryModel('claude-code', DECISION_MODEL)!.runtimeKind).toBe('native-harness');
-    expect(registryModel('anthropic', DECISION_MODEL)!.runtimeKind).toBe('api');
-  });
-
   test('no adapter or wizard fallback hardcodes a model the registry does not serve', async () => {
     const shutDown = [
       'gemini-3.1-flash-lite-preview',

@@ -24,7 +24,7 @@ import { ConfigStore, defaultConfig, starterConfig, validateConfig } from '../sr
 import { resolveProjectView } from '../src/viewer/config-resolve';
 import { artificerAgents } from './helpers/artificer-agents';
 import { subscriptionStatusProcess } from './helpers/subscription-transport';
-import { recordedClaudeTransport, recordedCodexStatus, settleRecordings } from './helpers/vcr';
+import { recordedClaudeStatus, recordedCodexStatus, settleRecordings } from './helpers/vcr';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -47,24 +47,15 @@ function fixture() {
     mode: 'native-profile' as const,
     profileDirectory: profile('worker'),
   };
-  const decision = {
-    ...worker,
-    id: Bun.randomUUIDv7(),
-    integrationId: Bun.randomUUIDv7(),
-    profileDirectory: profile('decision'),
-  };
-  c.nativeAuthentication = [worker, decision];
+  c.nativeAuthentication = [worker];
   c.defaults = {
     provider: 'claude-code',
     model: 'worker-model',
     nativeAuthenticationId: worker.id,
-    decisionProvider: 'subscription-decisions',
-    decisionModel: 'decision-model',
   };
-  c.subscriptionOnly = { decisionSourceId: decision.id, model: 'decision-model' };
   c.agents = artificerAgents('claude-code');
   c.projects = { project: { id: 'project', path: root, tags: [] } };
-  return { c, root, worker, decision };
+  return { c, root, worker };
 }
 
 test('subscription policy resolves explicit models and sources without API access', () => {
@@ -72,8 +63,6 @@ test('subscription policy resolves explicit models and sources without API acces
   expect(() => validateConfig(f.c)).not.toThrow();
   expect(resolveSubscriptionPolicy(f.c)).toMatchObject({
     workers: { 'claude-code': { id: f.worker.id } },
-    decision: { id: f.decision.id },
-    policy: { model: 'decision-model' },
   });
 });
 
@@ -92,13 +81,13 @@ test("a Codex source is the Codex worker's login; the named Claude source stays 
     'claude-code': { id: f.worker.id },
     codex: { id: codex.id },
   });
-  // Naming the Codex source leaves the Claude sources unnamed: the decision login stays the
-  // Wardens', so the worker's login is the Claude pool, never ~/.claude (Aron 2026-11-02).
+  // Naming the Codex source leaves the Claude sources unnamed: the worker's login is the Claude
+  // pool, never ~/.claude (Aron 2026-11-02).
   f.c.defaults.nativeAuthenticationId = codex.id;
   const pooled = resolveSubscriptionPolicy(f.c)!;
   expect(pooled.pools['claude-code']!.map((login) => login.id)).toEqual([f.worker.id]);
   expect(pooled.workers['claude-code']!.id).toBe(f.worker.id);
-  // A second main-thread login joins the pool; the decision login still doesn't.
+  // A second login joins the pool.
   const second = { ...f.worker, id: Bun.randomUUIDv7(), integrationId: Bun.randomUUIDv7() };
   second.profileDirectory = join(f.root, 'second');
   mkdirSync(second.profileDirectory, { mode: 0o700 });
@@ -148,7 +137,7 @@ test("a default worker without a login is refused at startup; another worker's m
   }
 });
 
-for (const change of ['worker-api', 'gateway', 'codex-observed-model'] as const)
+for (const change of ['worker-api', 'gateway'] as const)
   test(`subscription startup refuses ${change} before provider construction`, () => {
     const f = fixture();
     switch (change) {
@@ -156,51 +145,18 @@ for (const change of ['worker-api', 'gateway', 'codex-observed-model'] as const)
         f.c.defaults.provider = 'openai';
         break;
       case 'gateway':
-        f.c.nativeAuthentication![1] = {
-          id: f.decision.id,
-          integrationId: f.decision.integrationId,
+        f.c.nativeAuthentication![0] = {
+          id: f.worker.id,
+          integrationId: f.worker.integrationId,
           runtime: 'claude',
           mode: 'gateway',
           baseUrl: 'https://example.com',
           credential: { type: 'environment', variable: 'SYNTHETIC_KEY' },
         };
         break;
-      case 'codex-observed-model':
-        f.c.nativeAuthentication![1].runtime = 'codex';
-        break;
     }
     expect(() => validateConfig(f.c)).toThrow();
   });
-
-// A project's decision defaults saved on another model run on the subscription decision profile.
-test('subscription mode runs a project decision model on subscription decisions', () => {
-  const f = fixture();
-  f.c.projects.project.defaults = { decisionModel: 'gpt-5.6-luna' };
-  expect(() => validateConfig(f.c)).not.toThrow();
-  const resolved = resolveSubscriptionPolicy(f.c)!;
-  const view = resolveProjectView(resolved.config, 'project')!.config;
-  expect(view.defaults).toMatchObject({
-    decisionProvider: 'subscription-decisions',
-    decisionModel: 'decision-model',
-  });
-});
-
-test('an explicit Codex decision profile is refused: decisions run on a Claude login', () => {
-  const f = fixture();
-  f.c.nativeAuthentication![1].runtime = 'codex';
-  expect(() => resolveSubscriptionPolicy(f.c)).toThrow(
-    'subscriptionOnly.decisionSourceId must be a Claude login',
-  );
-});
-
-test('Claude decisions share the worker login and default to Haiku 5.5', () => {
-  const f = fixture();
-  f.decision.profileDirectory = f.worker.profileDirectory;
-  delete f.c.subscriptionOnly!.model;
-  delete f.c.defaults.decisionModel;
-  f.c.agents = {};
-  expect(resolveSubscriptionPolicy(f.c)!.policy).toEqual({ model: 'claude-haiku-5-5' });
-});
 
 test('native worker requires subscription status and strips paid credentials while preserving tools', async () => {
   const f = fixture();
@@ -212,7 +168,7 @@ test('native worker requires subscription status and strips paid credentials whi
   const auth = new SubscriptionAuthentication(
     f.root,
     f.worker,
-    recordedClaudeTransport({ status: ['subscribed'] }).statusSpawn,
+    recordedClaudeStatus(['subscribed']).statusSpawn,
   );
   const launch = await auth.prepare('worker', 'claude');
   const command = launch.launch(['claude', '--model', 'worker-model'], {
@@ -231,7 +187,7 @@ test('native worker requires subscription status and strips paid credentials whi
     expect(command.argv).not.toContain('--tools');
     // `--setting-sources ''` still loads auto memory; the instruction off switch survives the scrub.
     expect(command.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS).toBe('1');
-    // Worker threads and decisions are shared holders of the one login.
+    // Worker threads are shared holders of the one login.
     const second = await auth.prepare('another-worker', 'claude');
     second.launch(['claude'], {});
     expect(
@@ -332,7 +288,6 @@ test('full subscription startup reaches viewer with no API provider requests or 
     expect(output).toContain('Provider self-test skipped');
     expect(existsSync(probe)).toBe(false);
     expect(existsSync(join(f.worker.profileDirectory, '.foundry-auth-lock'))).toBe(false);
-    expect(existsSync(join(f.decision.profileDirectory, '.foundry-auth-lock'))).toBe(false);
   } finally {
     child.kill('SIGINT');
     await child.exited;
@@ -385,7 +340,7 @@ for (const throwsOnKill of [false, true])
 
 test('concurrent worker launches share one subscription status check and reuse the verified result', async () => {
   const f = fixture();
-  const status = recordedClaudeTransport({ status: ['subscribed'] });
+  const status = recordedClaudeStatus(['subscribed']);
   const auth = new SubscriptionAuthentication(f.root, f.worker, status.statusSpawn);
   const [first, second] = await Promise.all([
     auth.prepare('thread-a', 'claude'),
@@ -396,7 +351,7 @@ test('concurrent worker launches share one subscription status check and reuse t
   for (const launch of [first, second, third]) launch.release();
 }, 30_000);
 
-/** The fixture with Codex as the main thread: GPT-6 Astra on the Codex worker profile, decisions on Claude. */
+/** The fixture with Codex as the main thread: GPT-6 Astra on the Codex worker profile. */
 function codexMain() {
   const f = fixture();
   f.worker.runtime = 'codex';
@@ -412,9 +367,6 @@ test('Codex is a subscription main thread: GPT-6 Astra on the Codex login, no AP
   expect(() => validateConfig(f.c)).not.toThrow();
   expect(resolveSubscriptionPolicy(f.c)).toMatchObject({
     workers: { codex: { id: f.worker.id, runtime: 'codex' } },
-    // A Codex worker's Wardens stay on the Claude decision login.
-    decision: { id: f.decision.id, runtime: 'claude' },
-    config: { defaults: { provider: 'codex', model: 'gpt-6-astra' } },
   });
   // A worker runs only on a login of its own runtime: with no Codex source named, the Codex worker
   // takes its default profile, never a Claude one.
@@ -422,11 +374,10 @@ test('Codex is a subscription main thread: GPT-6 Astra on the Codex login, no AP
   const resolved = resolveSubscriptionPolicy(f.c)!;
   expect(resolved.workers['claude-code']).toMatchObject({ id: f.worker.id, runtime: 'claude' });
   expect(resolved.workers.codex).toMatchObject({ runtime: 'codex' });
-  expect(resolved.workers.codex!.id).not.toBe(f.decision.id);
   expect(resolved.workers.codex!.id).not.toBe(f.worker.id);
 });
 
-test("a fresh Codex main thread defaults to the user's own ~/.codex login; decisions stay on Claude", () => {
+test("a fresh Codex main thread defaults to the user's own ~/.codex login", () => {
   const root = mkdtempSync(join(tmpdir(), 'codex-main-'));
   roots.push(root);
   mkdirSync(join(root, '.codex'), { mode: 0o755 });
@@ -443,50 +394,26 @@ test("a fresh Codex main thread defaults to the user's own ~/.codex login; decis
       runtime: 'codex',
       profileDirectory: join(root, '.codex'),
     });
-    expect(resolved.decision.profileDirectory).toBe(join(root, '.claude'));
-    // A Codex model is never a decision model.
-    c.defaults.decisionModel = 'gpt-5.6-luna';
-    expect(() => resolveSubscriptionPolicy(c)).toThrow(
-      'gpt-5.6-luna is a codex model; decisions run on Claude',
-    );
   } finally {
     process.env.HOME = home;
   }
 });
 
-test('a decision runtime is not a setting', () => {
-  const root = mkdtempSync(join(tmpdir(), 'project-wardens-'));
-  roots.push(root);
-  mkdirSync(join(root, '.claude'), { mode: 0o755 });
-  const home = process.env.HOME;
-  process.env.HOME = root;
-  try {
-    const c = defaultConfig();
-    const resolved = resolveSubscriptionPolicy(c)!;
-    expect(resolved.decision.runtime).toBe('claude');
-    c.subscriptionOnly = { decisionRuntime: 'claude' } as never;
-    expect(() => resolveSubscriptionPolicy(c)).toThrow('decisionRuntime');
-  } finally {
-    process.env.HOME = home;
-  }
-});
-
-test('a settings file with a removed key is refused in one line that names it, which the boot record keeps', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'removed-key-'));
+test('a settings file with a key that is not a setting is refused in one line that names it, which the boot record keeps', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'refused-key-'));
   roots.push(dir);
-  // What the setup wizard wrote before 2026-11-21.
   writeFileSync(
     join(dir, 'settings.json'),
-    JSON.stringify({ subscriptionOnly: { decisionRuntime: 'claude-project' } }),
+    JSON.stringify({ subscriptionPools: { claude: { weight: 2 } } }),
   );
   const refused = await new ConfigStore(dir).load().then(
     () => undefined,
     (error: Error) => error.message,
   );
   expect(refused).toBe(
-    `settings.json at ${join(dir, 'settings.json')} was not loaded: subscriptionOnly: Unrecognized key: "decisionRuntime"`,
+    `settings.json at ${join(dir, 'settings.json')} was not loaded: subscriptionPools.claude.weight is not a pool setting (routing, preferredLoginId, pinned)`,
   );
-  expect(bootErrorLine(Error(refused))).toContain('decisionRuntime');
+  expect(bootErrorLine(Error(refused))).toContain('subscriptionPools.claude.weight');
 });
 
 test('the default model is only the default: executors, projects and threads choose any worker model', () => {
@@ -497,7 +424,7 @@ test('the default model is only the default: executors, projects and threads cho
   f.c.defaults.model = 'opus';
   f.c.projects.project.defaults = { model: 'sonnet' };
   expect(() => validateConfig(f.c)).not.toThrow();
-  const view = resolveProjectView(resolveSubscriptionPolicy(f.c)!.config, 'project')!.config;
+  const view = resolveProjectView(f.c, 'project')!.config;
   expect(view.defaults.model).toBe('sonnet');
 });
 
@@ -544,8 +471,6 @@ test('main threads run on the five labs: Anthropic, OpenAI, Google, Meta and xAI
     c.defaults.model = MODEL_REGISTRY[provider]!.models[0]!.id;
     if (apiTokens) {
       c.apiTokens = true;
-      delete c.defaults.decisionProvider;
-      delete c.defaults.decisionModel;
     }
     return () => validateConfig(c);
   };
@@ -569,8 +494,6 @@ test('main threads run on the five labs: Anthropic, OpenAI, Google, Meta and xAI
   // Unregistered ids are adapters supplied in code (tests, Oracle); the registry cannot classify them.
   const custom = defaultConfig();
   custom.apiTokens = true;
-  delete custom.defaults.decisionProvider;
-  delete custom.defaults.decisionModel;
   custom.defaults.provider = 'controlled';
   expect(() => validateConfig(custom)).not.toThrow();
   custom.apiTokens = undefined;
@@ -583,7 +506,7 @@ test('main threads run on the five labs: Anthropic, OpenAI, Google, Meta and xAI
   expect(() => validateConfig(executor)).toThrow('deepseek cannot run a main thread');
 });
 
-test('the Codex worker requires a ChatGPT login and runs on a private home sharing the login with decisions', async () => {
+test('the Codex worker requires a ChatGPT login and runs on a private home that shares the login', async () => {
   const f = codexMain();
   const apiKeyLogin = new SubscriptionAuthentication(f.root, f.worker, () => ({
     stdout: new ReadableStream({ start: (c) => c.close() }),
@@ -601,16 +524,16 @@ test('the Codex worker requires a ChatGPT login and runs on a private home shari
   const status = recordedCodexStatus(['chatgpt']);
   const auth = new SubscriptionAuthentication(f.root, f.worker, status.statusSpawn);
   await expect(auth.prepare('main', 'claude')).rejects.toThrow('runtime mismatch');
-  // Decisions hold the same login while main threads run.
-  const decisions = new NativeAuthentication({
-    directory: join(f.root, 'decisions'),
+  // Another shared holder keeps the same login while main threads run.
+  const holders = new NativeAuthentication({
+    directory: join(f.root, 'holders'),
     sources: [f.worker],
     defaultSourceId: f.worker.id,
     shared: true,
     privateHome: true,
   });
-  const decision = await decisions.prepare('decisions', 'codex');
-  decision.launch(['codex', 'app-server'], {});
+  const holder = await holders.prepare('holder', 'codex');
+  holder.launch(['codex', 'app-server'], {});
   const [first, second] = await Promise.all([
     auth.prepare('main', 'codex'),
     auth.prepare('second-thread', 'codex'),
@@ -645,7 +568,7 @@ test('the Codex worker requires a ChatGPT login and runs on a private home shari
   } finally {
     first.release();
     second.release();
-    decision.release();
+    holder.release();
   }
 }, 30_000);
 

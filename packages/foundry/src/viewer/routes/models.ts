@@ -4,42 +4,33 @@
  * @partOf feature:viewer, primitive:settings
  */
 
-import { registryModel, resolveDecisionModel } from '@inixiative/foundry-core';
+import { registryModel } from '@inixiative/foundry-core';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { subscriptionWorker, workerName } from '../../models/registry';
-import {
-  resolveSubscriptionPolicy,
-  SUBSCRIPTION_DECISIONS,
-} from '../../providers/subscription-policy';
+import { resolveSubscriptionPolicy } from '../../providers/subscription-policy';
 import type { ConfigStore, FoundryConfig } from '../config';
 
 const choiceSchema = z.object({ provider: z.string().min(1), model: z.string().min(1) }).strict();
 
-/** The default model and the decision model this configuration runs, as provider + model ids. */
+/** The default model this configuration runs, as provider + model ids. */
 export function modelSelection(config: FoundryConfig) {
   const apiTokens = config.apiTokens === true;
-  let decision: { provider: string; model: string } | null = null;
   let issue: string | undefined;
-  if (apiTokens) decision = resolveDecisionModel(config);
-  else
-    try {
-      const subscription = resolveSubscriptionPolicy(config)!;
-      decision = { provider: 'claude-code', model: subscription.policy.model };
-    } catch (error) {
-      issue = (error as Error).message;
-    }
+  try {
+    resolveSubscriptionPolicy(config);
+  } catch (error) {
+    issue = (error as Error).message;
+  }
   return {
     apiTokens,
     default: { provider: config.defaults.provider, model: config.defaults.model },
-    decision,
     ...(issue ? { issue } : {}),
   };
 }
 
 /**
- * Settings → Providers: which model is the default (the main thread's) and which runs decision
- * roles. Each choice is one validated settings edit, so a refused choice changes nothing.
+ * Settings → Providers: which model is the default (the main thread's). The choice is one validated
+ * settings edit, so a refused choice changes nothing.
  */
 export function registerModelRoutes(app: Hono, configStore: ConfigStore) {
   const choose = (
@@ -69,25 +60,5 @@ export function registerModelRoutes(app: Hono, configStore: ConfigStore) {
   choose('/api/models/default', (draft, { provider, model }) => {
     draft.defaults.provider = provider;
     draft.defaults.model = model;
-  });
-
-  choose('/api/models/decision', (draft, { provider, model }) => {
-    if (subscriptionWorker(provider) && provider !== 'claude-code')
-      throw Error(
-        `${provider === 'muse' ? 'Muse Code' : workerName(provider)} runs main threads only; subscription decisions run on Claude`,
-      );
-    if (subscriptionWorker(provider)) {
-      // The Claude login runs decisions, its Wardens in the project hosts.
-      draft.subscriptionOnly = { ...draft.subscriptionOnly, model };
-      draft.defaults.decisionProvider = SUBSCRIPTION_DECISIONS;
-      draft.defaults.decisionModel = model;
-      return;
-    }
-    if (draft.apiTokens !== true)
-      throw Error(
-        `${provider} runs decisions through its API: turn on API keys (apiTokens) first, or choose a subscription model`,
-      );
-    draft.defaults.decisionProvider = provider;
-    draft.defaults.decisionModel = model;
   });
 }

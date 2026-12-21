@@ -33,7 +33,7 @@ export interface ProjectWardenHealth {
   readonly ok: boolean;
 }
 
-export interface WardenHostHealth {
+export interface ChorusHostsHealth {
   readonly ok: boolean;
   readonly checkedAt: string;
   readonly projects: readonly ProjectWardenHealth[];
@@ -51,11 +51,11 @@ const notOpen = (label: string): ChorusHostHealth => ({
 });
 
 /** Every project's Warden health: whether it has Wardens, and its hosted Chorus host as last reported. */
-export function wardenHostHealth(
+export function chorusHostsHealth(
   projects: ReadonlyArray<{ projectId: string; label: string; status: ProjectChorusStatus }>,
   hosts: Readonly<Record<string, ChorusHostState>> | undefined,
   now = new Date(),
-): WardenHostHealth {
+): ChorusHostsHealth {
   const health = projects.map(({ projectId, label, status }): ProjectWardenHealth => {
     const base = {
       projectId,

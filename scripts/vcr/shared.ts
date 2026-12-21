@@ -23,15 +23,14 @@ export const fixturesDir = join(repoRoot, 'packages/foundry/tests/fixtures/vcr')
 /** Test files whose transports are cassettes; `test:live` records and replays exactly these. */
 export const LIVE_FILES = [
   'vcr-scenarios.test.ts',
-  'native-text-provider.test.ts',
   'subscription-default.test.ts',
   'subscription-policy.test.ts',
 ].map((file) => `./packages/foundry/tests/${file}`);
 
-/** The launchd smoke: status probes and one Claude text decision, in the daemon's environment. */
+/** The launchd smoke: the status probes, in the daemon's environment. */
 export const SMOKE = {
   file: './packages/foundry/tests/vcr-scenarios.test.ts',
-  filter: 'auth status|login status|text decision',
+  filter: 'auth status|login status',
 };
 
 /** The PATH the daemon installer would write: the newest working install of each agent CLI. */

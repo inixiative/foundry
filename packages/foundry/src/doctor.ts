@@ -11,12 +11,12 @@ import { inspectReadiness } from './readiness';
 import { Keychain, providerKeyEnvironment } from './secrets/keychain';
 import { ConfigStore, foundryConfigDir } from './viewer/config';
 
-/** The running daemon's `GET /api/warden-hosts/health?fresh=1`, printed; exit 1 unless every chorus is healthy. */
-async function printWardenHostHealth(projectId: string | undefined) {
+/** The running daemon's `GET /api/chorus-hosts/health?fresh=1`, printed; exit 1 unless every chorus is healthy. */
+async function printChorusHostsHealth(projectId: string | undefined) {
   const port = Number(process.env.VIEWER_PORT ?? 4500);
   const query = new URLSearchParams({ fresh: '1', ...(projectId ? { project: projectId } : {}) });
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/warden-hosts/health?${query}`, {
+    const response = await fetch(`http://127.0.0.1:${port}/api/chorus-hosts/health?${query}`, {
       redirect: 'error',
       signal: AbortSignal.timeout(25_000),
     });
@@ -48,7 +48,7 @@ async function main() {
   }
   if (args[0] === '--chorus') {
     if (args.length > 2) throw Error('Invalid arguments');
-    await printWardenHostHealth(args[1]);
+    await printChorusHostsHealth(args[1]);
     return;
   }
   if (args.length > 1 || args[0]?.startsWith('--')) throw Error('Invalid arguments');

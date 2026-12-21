@@ -116,7 +116,6 @@ test('a correction typed in a turn reaches the lifecycle view: captured, routed,
     route: { roles: ['thread:coder'], level: 'org-personal' },
     stage: 'applied',
     attention: 'in progress',
-    confidence: { value: 0, basis: 'exposure' },
   });
   // org-personal: the project's parent directory, a personal role file for the thread's own role
   // (no Warden owns the rule; a Claude Code thread is a coder by default).

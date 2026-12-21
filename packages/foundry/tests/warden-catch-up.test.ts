@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ContextStack, SignalBus } from '@inixiative/foundry-core';
+import { chorusRetries } from '../src/agents/chorus-degraded';
 import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
 import { Librarian } from '../src/agents/librarian';
 import {
@@ -358,6 +359,88 @@ test('a Retry of the whole-chorus call does not read again a Warden its own call
   expect(report.contributions.map((c) => c.domain)).toEqual(['schema', 'queues']);
 });
 
+test('one Retry of a message whose two calls both went unanswered reads the lagging Warden once, from the call naming it', async () => {
+  const o = await laggingLocks();
+  o.chorus.speak.locks = ['Look over here: lock primitive (docs/locks.md) — use it'];
+  o.chorus.refuseNext(2);
+  const plan = await o.flow.preMessage('three', o.turn('m3'));
+  expect(plan.contributions).toEqual([]);
+  expect(plan.unanswered.map((call) => call.domains)).toEqual([undefined, ['locks']]);
+  const { retries } = chorusRetries({
+    turnId: 'm3',
+    nativeHistory: [],
+    phases: [
+      {
+        id: 'row3',
+        phase: 'advice',
+        record: { trigger: 'user-message', moment: 'three', unanswered: plan.unanswered },
+      },
+    ],
+  });
+  const reports = await Promise.all(
+    retries.map((retry) => {
+      if (retry.kind !== 'resend') throw Error('expected a resend');
+      return o.flow.resendAdvice('user-message', retry.call, 'm3', retry.namedByOtherRetries);
+    }),
+  );
+  expect(reports.map((report) => report.contributions.map((c) => c.domain))).toEqual([
+    ['schema', 'queues'],
+    ['locks'],
+  ]);
+  // Its own call carried what it missed, so it is caught up.
+  expect(o.flow.catchUp.known.get('locks')).toBe(3);
+});
+
+test('one Retry of an unanswered whole-chorus call beside a failed named Warden reads that Warden once', async () => {
+  const o = await laggingLocks();
+  o.chorus.refuseNext(1);
+  const plan = await o.flow.preMessage('three', o.turn('m3'));
+  expect(plan.contributions.map((c) => [c.domain, c.outcome.status])).toEqual([
+    ['locks', 'failed'],
+  ]);
+  o.chorus.speak.locks = ['Look over here: lock primitive (docs/locks.md) — use it'];
+  const { retries } = chorusRetries({
+    turnId: 'm3',
+    nativeHistory: [],
+    phases: [
+      {
+        id: 'row3',
+        phase: 'advice',
+        record: {
+          trigger: 'user-message',
+          moment: 'three',
+          unanswered: plan.unanswered,
+          degraded: [{ domain: 'locks', kind: 'error', layer: null, reason: 'stage error' }],
+        },
+      },
+    ],
+  });
+  expect(retries.map((retry) => retry.kind)).toEqual(['resend', 'advice']);
+  const [resend, again] = retries;
+  if (resend?.kind !== 'resend' || again?.kind !== 'advice') throw Error('unexpected retries');
+  const [whole, named] = await Promise.all([
+    o.flow.resendAdvice('user-message', resend.call, 'm3', resend.namedByOtherRetries),
+    o.flow.retry('user-message', again.moment, again.domains, 'm3'),
+  ]);
+  expect(whole.contributions.map((c) => c.domain)).toEqual(['schema', 'queues']);
+  expect(named.contributions.map((c) => c.domain)).toEqual(['locks']);
+});
+
+test('a Retry of a turn many messages back reads no Warden that later messages caught up', async () => {
+  const o = orchestrator(['schema', 'locks']);
+  const turn = (messageId: string) => ({ messageId, threadId: 't' });
+  await o.flow.preMessage('one', turn('m1'));
+  o.chorus.refuseNext(1);
+  const plan = await o.flow.preMessage('two', turn('m2'));
+  for (const n of [3, 4, 5, 6, 7, 8]) await o.flow.preMessage(`message ${n}`, turn(`m${n}`));
+  const report = await o.flow.resendAdvice('user-message', plan.unanswered[0]!, 'm2');
+  expect(report.contributions).toEqual([]);
+  expect([...o.flow.catchUp.known]).toEqual([
+    ['schema', 8],
+    ['locks', 8],
+  ]);
+});
+
 test('a Retry of the whole-chorus call never moves a Warden past a message it did not hear', async () => {
   const o = await laggingLocks();
   o.chorus.speak.locks = { outcome: 'not-sent', catchesUp: true };
@@ -475,6 +558,16 @@ test('a guard whose request the caller refuses is never sent, first time or aske
     },
   ]);
   const again = await o.flow.resendGuard(first.unanswered[0]!, { onRequest });
-  expect(again.unanswered).toEqual(first.unanswered);
+  // The same call with the same messages; only when it was captured differs.
+  const sent = first.unanswered[0]!.request;
+  if (sent.status !== 'supplied') throw Error('the first call recorded no request');
+  expect(again.unanswered).toMatchObject([
+    {
+      operation: 'chorus.guard',
+      kind: 'not-sent',
+      reason: 'the journal is closed',
+      request: { status: 'supplied', messages: sent.messages },
+    },
+  ]);
   expect(o.chorus.sent.filter((s) => s.operation === 'chorus.guard')).toHaveLength(0);
 });

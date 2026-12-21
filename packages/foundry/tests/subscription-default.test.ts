@@ -39,7 +39,7 @@ function userHome() {
   return root;
 }
 
-test("a fresh configuration is subscription-only: Claude worker and Claude Haiku 5.5 decisions on the user's own login", () => {
+test("a fresh configuration is subscription-only: the Claude worker on the user's own login", () => {
   const root = userHome();
   const config = defaultConfig();
   expect(config.apiTokens).toBeUndefined();
@@ -50,37 +50,6 @@ test("a fresh configuration is subscription-only: Claude worker and Claude Haiku
     mode: 'native-profile',
     profileDirectory: join(root, '.claude'),
   });
-  // Worker and decisions share the one Claude login.
-  expect(resolved.workers['claude-code']).toEqual(resolved.decision);
-  expect(resolved.policy).toEqual({ model: 'claude-haiku-5-5' });
-  expect(resolved.config.defaults).toMatchObject({
-    provider: 'claude-code',
-    decisionProvider: 'subscription-decisions',
-    decisionModel: 'claude-haiku-5-5',
-  });
-});
-
-test('decisions run on the Claude login only: a Codex login or a Codex model is refused as the decision source', () => {
-  userHome();
-  const config = defaultConfig();
-  config.nativeAuthentication = [
-    {
-      ...defaultProfileSource('codex'),
-      id: Bun.randomUUIDv7(),
-      integrationId: Bun.randomUUIDv7(),
-    },
-  ];
-  config.subscriptionOnly = { decisionSourceId: config.nativeAuthentication[0]!.id };
-  expect(() => resolveSubscriptionPolicy(config)).toThrow(
-    'subscriptionOnly.decisionSourceId must be a Claude login',
-  );
-  // A Codex model recorded as the decision model is refused, never sent to the Claude login.
-  config.subscriptionOnly = {};
-  config.defaults.decisionProvider = 'subscription-decisions';
-  config.defaults.decisionModel = 'gpt-5.6-luna';
-  expect(() => resolveSubscriptionPolicy(config)).toThrow(
-    'Decision model gpt-5.6-luna is a codex model; decisions run on Claude',
-  );
 });
 
 test("the user's default profiles are referenced in place but their credential files must stay private", () => {
@@ -106,8 +75,6 @@ test('API tokens are an explicit, exclusive opt-in', () => {
   const opted = defaultConfig();
   opted.apiTokens = true;
   expect(resolveSubscriptionPolicy(opted)).toBeUndefined();
-  opted.subscriptionOnly = { model: 'claude-haiku-5-5' };
-  expect(() => validateConfig(opted)).toThrow('exclusive');
   const worker = defaultConfig();
   worker.defaults.provider = 'anthropic';
   expect(() => validateConfig(worker)).toThrow('set apiTokens: true');
@@ -131,38 +98,6 @@ test('the settings API opts in to API tokens and back out explicitly', async () 
   await expect(store.patch('apiTokens', { enabled: false })).rejects.toThrow('set apiTokens: true');
   await store.patch('defaults', { provider: 'claude-code', model: 'fable' });
   expect((await store.patch('apiTokens', { enabled: false })).apiTokens).toBeUndefined();
-});
-
-test('saved decision defaults run on subscription decisions without rewriting the saved configuration', () => {
-  userHome();
-  const config = defaultConfig();
-  config.defaults = {
-    provider: 'claude-code',
-    model: 'opus',
-    decisionProvider: 'gemini',
-    decisionModel: 'gemini-3.1-flash-lite-preview',
-  };
-  config.agents.artificer = {
-    id: 'artificer',
-    kind: 'executor',
-    prompt: '',
-    provider: 'claude-code',
-    model: 'opus',
-    tools: true,
-    enabled: true,
-  };
-  const before = JSON.stringify(config);
-  expect(() => validateConfig(config)).not.toThrow();
-  const resolved = resolveSubscriptionPolicy(config)!;
-  expect(JSON.stringify(config)).toBe(before);
-  expect(resolved.config.defaults).toMatchObject({
-    decisionProvider: 'subscription-decisions',
-    decisionModel: 'claude-haiku-5-5',
-  });
-  expect(resolved.config.agents.artificer).toMatchObject({
-    provider: 'claude-code',
-    model: 'opus',
-  });
 });
 
 test('default profiles are selected by omission, so the child never overrides CLAUDE_CONFIG_DIR or CODEX_HOME', async () => {
@@ -268,13 +203,8 @@ test('a fresh install starts subscription-only with no settings, API provider or
     expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(200);
     const saved = JSON.parse(readFileSync(join(foundry.cwd, '.foundry', 'settings.json'), 'utf8'));
     expect(saved.apiTokens).toBeUndefined();
-    expect(saved.defaults).toMatchObject({
-      provider: 'claude-code',
-      decisionProvider: 'subscription-decisions',
-      decisionModel: 'claude-haiku-5-5',
-    });
+    expect(saved.defaults).toEqual({ provider: 'claude-code', model: 'fable' });
     expect(existsSync(foundry.probe)).toBe(false);
-    expect(existsSync(join(foundry.cwd, '.foundry', 'decision-receipts'))).toBe(false);
   } finally {
     await foundry.stop();
   }

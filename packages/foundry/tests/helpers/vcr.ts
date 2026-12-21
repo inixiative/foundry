@@ -4,14 +4,7 @@ import { join } from 'node:path';
 import type { MuseConnect } from '@inixiative/agent-session';
 import { Connection, type DuplexTransport } from '@muse-code/sdk';
 import { nativeTextEnvironment } from '../../src/providers/native-text-environment';
-import {
-  cliVersion,
-  type Frame,
-  fetchVersion,
-  type Launch,
-  ProcessCassettes,
-  VCR,
-} from '../../src/vcr';
+import { cliVersion, type Frame, fetchVersion, ProcessCassettes, VCR } from '../../src/vcr';
 
 export const FIXTURES_DIR = join(import.meta.dir, '../fixtures/vcr');
 
@@ -29,17 +22,6 @@ export const LIVE = {
 export const ANSWER = 'accepted-private-answer';
 export const answerPrompt = (label = 'private-input') =>
   `${label}. Reply with exactly ${ANSWER} and nothing else.`;
-/** Decision roles run under Foundry's decision context: a real classification whose answer is unambiguous. */
-export const decisionMessages = (input = 'private-input') => [
-  {
-    role: 'system' as const,
-    content:
-      'Classify the user message. Respond with JSON only, exactly {"category":"feature"}, {"category":"bug"} or {"category":"question"}.',
-  },
-  { role: 'user' as const, content: `${input}: add a dark mode toggle to the settings page` },
-];
-export const DECIDED = /"category"\s*:\s*"feature"/;
-
 const vcrs: VCR[] = [];
 /** Call from `afterAll` in every file that records: cassettes finish writing after the process exits. */
 export const settleRecordings = async () => {
@@ -102,16 +84,13 @@ export const claudeStatusOnly = (frames: Frame[]): Frame[] => {
     return [{ after: 0, stream: 'stdout', data: 'VCR: unparseable auth status withheld' }];
   }
 };
-type Names = { decision?: string[]; status?: string[] };
 const queueAll = (vcr: VCR, method: string, names: string[] = []) => {
   for (const name of names) vcr.queue(method, name);
 };
 
-/** Claude text decisions: `claude auth status --json`, then one stream-json process per call. */
-export function recordedClaudeTransport(names: Names, vcr = claudeVcr()) {
-  queueAll(vcr, 'decision', names.decision);
-  queueAll(vcr, 'auth-status', names.status);
-  const decisions = new ProcessCassettes(vcr, 'decision');
+/** The Claude worker's subscription gate: the real `claude auth status --json` on the account's login. */
+export function recordedClaudeStatus(names: string[], vcr = claudeVcr()) {
+  queueAll(vcr, 'auth-status', names);
   const status = new ProcessCassettes(vcr, 'auth-status', {
     argv: ['claude', 'auth', 'status', '--json'],
     sanitize: claudeStatusOnly,
@@ -121,14 +100,9 @@ export function recordedClaudeTransport(names: Names, vcr = claudeVcr()) {
   });
   return {
     vcr,
-    launches: decisions.launches as Launch[],
-    get writes() {
-      return decisions.writes;
-    },
     get statusChecks() {
       return status.launches.length;
     },
-    spawn: decisions.spawn,
     statusSpawn: status.statusSpawn,
   };
 }

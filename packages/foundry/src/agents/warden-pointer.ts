@@ -4,7 +4,7 @@
  * @partOf feature:wardens
  */
 // The pointer a Warden's remarks make under the point charter: ranked (`one`: the likely one, then
-// less likely fallbacks; a class is a ranked pointer at the class level), all of a set (`all`: "A and
+// less likely fallbacks), all of a set (`all`: "A and
 // B", each applies) or a choose-one sibling set (`any`: "A or B"), at most three names. Read off the
 // remarks in order; whatever fits no line of the shape is counted, never guessed.
 
@@ -13,9 +13,6 @@ export const CHOOSE_ONE_CAVEAT = 'Related systems; pick the one whose job matche
 
 /** The caveat that opens every all-of set: each member applies, so the main thread reads every one. */
 export const ALL_OF_CAVEAT = 'Each applies; read every one.';
-
-/** How specific a region Warden's pointer is (the pointer ladder of the size test). */
-export type PointerLevel = 'exact' | 'candidates' | 'class';
 
 /**
  * A ranked pointer (one most likely, fallbacks after it), a set whose members all apply, or a sibling
@@ -45,7 +42,6 @@ export interface WardenPointer {
   readonly where?: string;
   /** Ranked: the one-line why the top one is the likely one. */
   readonly why?: string;
-  readonly level?: PointerLevel;
   /** Ranked: the less likely ones, in order. All and choose-one: every member. */
   readonly candidates?: readonly PointerCandidate[];
   /** Remarks that fit no line of the shape, and names past the cap: counted, so a parse failure is visible. */
@@ -56,8 +52,6 @@ const POINTER_PREFIX = /^\s*look over here:\s*/i;
 const LESS_LIKELY_PREFIX = /^\s*less likely:\s*/i;
 const CHOOSE_ONE_PREFIX = /^\s*choose one:\s*/i;
 const ALL_OF_PREFIX = /^\s*all of these:\s*/i;
-const CLASS_WORDS =
-  /\b(?:listed under|the primitives|the patterns|the rules|the class of|everything under|anything under|the helpers)\b/i;
 /** `<name> (<where>) — <note>`: the location may hold one level of parentheses; the note follows a dash. */
 const LOCATED = /^(.*?)\s*\(([^()]+(?:\([^()]*\)[^()]*)*)\)\s*(?:[—–]|--?)?\s*(.*)$/s;
 const NOTE_DASH = /\s+(?:[—–]|--?)\s+/;
@@ -79,34 +73,17 @@ function candidate(text: string): PointerCandidate | undefined {
   return { name, ...(where ? { where } : {}), ...(note ? { note } : {}) };
 }
 
-function levelOf(pointer: string): PointerLevel {
-  const alternatives = pointer
-    .split(/\s*(?:,|;|\bor\b|\/)\s*/i)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return CLASS_WORDS.test(pointer)
-    ? 'class'
-    : alternatives.length <= 1
-      ? 'exact'
-      : alternatives.length <= 3
-        ? 'candidates'
-        : 'class';
-}
-
-/** A pointer names at most this many things: the pointer ladder's candidates rung holds at most three. */
+/** A pointer names at most this many things. */
 export const MAX_POINTER_NAMES = 3;
 
 /**
  * Parse a Warden's remarks under the classifier charter, in order (advice snippets, or guard finding
  * descriptions). Ranked: `Look over here: <name> (<where>) — <why>`, then `Less likely: <name>
  * (<where>) — <distinction>` lines. A sibling set: `Choose one: <caveat>`, then one `<name> (<where>)
- * — <distinction>` line per sibling; it sits on the candidates rung. An all-of set: `All of these:
- * <caveat>`, then one `<name> (<where>) — <the part it touches>` line per member; each is named
- * exactly, so it sits on the exact rung. The shape is the first remark
- * that opens one; with none, the remarks are not a pointer (`relevant: false`). A ranked pointer's
- * level is read off its top name(s): one name is exact, two or three alternatives are candidates,
- * more or a class phrase is a class. Remarks that fit no line of the shape, and names past three, are
- * counted in `unparsed`, never silently dropped; a set with no members has no level.
+ * — <distinction>` line per sibling. An all-of set: `All of these: <caveat>`, then one `<name>
+ * (<where>) — <the part it touches>` line per member. The shape is the first remark that opens one;
+ * with none, the remarks are not a pointer (`relevant: false`). Remarks that fit no line of the
+ * shape, and names past three, are counted in `unparsed`, never silently dropped.
  */
 export function parseWardenPointer(remarks: string | readonly string[]): WardenPointer {
   const list = typeof remarks === 'string' ? [remarks] : remarks;
@@ -129,12 +106,7 @@ export function parseWardenPointer(remarks: string | readonly string[]): WardenP
     return {
       relevant: true,
       shape: set,
-      ...(kept.length
-        ? {
-            pointer: kept.map((m) => m.name).join(', '),
-            level: set === 'all' ? ('exact' as const) : ('candidates' as const),
-          }
-        : {}),
+      ...(kept.length ? { pointer: kept.map((m) => m.name).join(', ') } : {}),
       candidates: kept,
       ...(unparsed ? { unparsed } : {}),
     };
@@ -156,7 +128,6 @@ export function parseWardenPointer(remarks: string | readonly string[]): WardenP
     pointer: top.name,
     ...(top.where ? { where: top.where } : {}),
     ...(top.note ? { why: top.note } : {}),
-    level: levelOf(top.name),
     ...(kept.length ? { candidates: kept } : {}),
     ...(unparsed ? { unparsed } : {}),
   };

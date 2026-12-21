@@ -46,7 +46,7 @@ export default defineConfig({
       kind: 'agent',
     },
     {
-      include: `${FOUNDRY}/providers/{anthropic,openai,openai-compatible,gemini,native-text-provider}.ts`,
+      include: `${FOUNDRY}/providers/{anthropic,openai,openai-compatible,gemini}.ts`,
       kind: 'provider',
     },
     { include: `${UI}/store.js`, kind: 'store' },
@@ -142,17 +142,14 @@ export default defineConfig({
     // foundry: feedback and evals
     { include: `${FOUNDRY}/feedback/**`, partOf: 'feature:feedback' },
 
-    // foundry: providers, decisions, native sessions, logins
+    // foundry: providers, native sessions, logins
     {
       include: `${FOUNDRY}/providers/{anthropic,openai,openai-compatible,gemini,http-settlement,types}.ts`,
       partOf: 'primitive:providers',
     },
+    { include: `${FOUNDRY}/providers/decision-priority.ts`, partOf: 'feature:feedback' },
     {
-      include: `${FOUNDRY}/providers/{decision-priority,subscription-policy}.ts`,
-      partOf: 'primitive:decisions',
-    },
-    {
-      include: `${FOUNDRY}/providers/{session-adapter,session-backed,session-delivery,native-text-provider,native-launch,native-evidence,native-text-environment,thread-launch}.ts`,
+      include: `${FOUNDRY}/providers/{session-adapter,session-backed,session-delivery,subscription-status,native-launch,native-evidence,native-text-environment,thread-launch}.ts`,
       partOf: 'primitive:nativeSessions',
     },
     {
@@ -160,7 +157,7 @@ export default defineConfig({
       partOf: ['feature:usage', 'primitive:nativeSessions'],
     },
     {
-      include: `${FOUNDRY}/providers/{native-authentication,subscription-authentication,kingdom-subscription-authentication,kingdom-subscription-login,provider-accounts,private-profile,default-profiles}.ts`,
+      include: `${FOUNDRY}/providers/{native-authentication,subscription-authentication,subscription-policy,kingdom-subscription-authentication,kingdom-subscription-login,provider-accounts,private-profile,default-profiles}.ts`,
       partOf: 'feature:nativeAuth',
     },
     { include: `${FOUNDRY}/providers/{kingdom-*,signet-cli}.ts`, partOf: 'integration:kingdom' },
@@ -174,10 +171,7 @@ export default defineConfig({
       partOf: 'integration:typesafe',
     },
     { include: `${FOUNDRY}/models/**`, partOf: 'primitive:modelRegistry' },
-    {
-      include: `${FOUNDRY}/startup-self-test.ts`,
-      partOf: ['feature:setup', 'primitive:decisions'],
-    },
+    { include: `${FOUNDRY}/startup-self-test.ts`, partOf: 'feature:setup' },
 
     // foundry: Kingdom
     {

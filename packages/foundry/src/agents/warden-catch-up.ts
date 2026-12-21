@@ -57,8 +57,10 @@ export const answeredMessage = ({ outcome }: CatchUpAnswer): boolean =>
  * Wardens) never skips one. Cursors only move forward. Rebuilt from the journal on restore.
  */
 export class WardenCatchUp {
-  /** The newest user messages, numbered from 1; a duplicate prepare of one message keeps its number. */
-  private _messages: { readonly seq: number; readonly key?: string; readonly text: string }[] = [];
+  /** The newest user messages' words, numbered from 1: what a call can carry as missed. */
+  private _messages: { readonly seq: number; readonly text: string }[] = [];
+  /** Every user message's number by its message id, so a duplicate prepare or a Retry finds its own. */
+  private readonly _seqOfKey = new Map<string, number>();
   private _lastSeq = 0;
   private readonly _answered = new Map<string, number>();
   /** The whole chorus's cursor; undefined until the first message is asked. */
@@ -66,12 +68,11 @@ export class WardenCatchUp {
 
   /** Record the user message the chorus is asked on now and return its number. `key` is its message id. */
   message(text: string, key?: string): number {
-    const known = key ? this._messages.find((m) => m.key === key) : undefined;
-    if (known) return known.seq;
+    const known = key ? this._seqOfKey.get(key) : undefined;
+    if (known !== undefined) return known;
     const seq = ++this._lastSeq;
-    this._messages = [...this._messages, { seq, ...(key ? { key } : {}), text }].slice(
-      -CATCH_UP_MAX_MESSAGES,
-    );
+    if (key) this._seqOfKey.set(key, seq);
+    this._messages = [...this._messages, { seq, text }].slice(-CATCH_UP_MAX_MESSAGES);
     if (this._chorus === undefined) this._chorus = seq - 1;
     return seq;
   }
@@ -137,19 +138,19 @@ export class WardenCatchUp {
     if (coverage.wholeChorusAnswered) this._chorus = Math.max(this._chorus ?? seq, seq);
   }
 
-  /** A Retry on a user message answered: the held message with that id is the one it answered. */
+  /** A Retry on a user message answered: the message with that id is the one it answered. */
   answeredMoment(
     key: string,
     answers: readonly CatchUpAnswer[],
     coverage: AnsweredCallCoverage,
   ): void {
-    const seq = this._messages.find((m) => m.key === key)?.seq;
+    const seq = this._seqOfKey.get(key);
     if (seq !== undefined) this.answered(seq, answers, coverage);
   }
 
-  /** Whether the Warden has answered the held message with that id, on it or on a later one. */
+  /** Whether the Warden has answered the message with that id, on it or on a later one. */
   hasAnswered(domain: string, key: string): boolean {
-    const seq = this._messages.find((m) => m.key === key)?.seq;
+    const seq = this._seqOfKey.get(key);
     return seq !== undefined && (this._answered.get(domain) ?? 0) >= seq;
   }
 
@@ -160,18 +161,15 @@ export class WardenCatchUp {
    */
   restore(rows: readonly CatchUpRow[]): void {
     const seqOfRow = new Map<string, number>();
-    const seqOfTurn = new Map<string, number>();
     for (const row of rows) {
       const record = row.record;
       if (record.trigger !== 'user-message') continue;
       const retryOf = typeof record.retryOf === 'string' ? record.retryOf : undefined;
-      let seq: number | undefined;
-      if (retryOf) seq = seqOfRow.get(retryOf);
-      else if (row.turnId && seqOfTurn.has(row.turnId)) seq = seqOfTurn.get(row.turnId);
-      else if (typeof record.moment === 'string') {
-        seq = this.message(record.moment, row.turnId ?? undefined);
-        if (row.turnId) seqOfTurn.set(row.turnId, seq);
-      }
+      const turnId = row.turnId ?? undefined;
+      const seq = retryOf
+        ? seqOfRow.get(retryOf)
+        : ((turnId ? this._seqOfKey.get(turnId) : undefined) ??
+          (typeof record.moment === 'string' ? this.message(record.moment, turnId) : undefined));
       if (seq === undefined) continue;
       seqOfRow.set(row.id, seq);
       this.answered(seq, rowAnswers(record.participants), {

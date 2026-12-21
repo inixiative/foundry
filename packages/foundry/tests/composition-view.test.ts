@@ -30,7 +30,6 @@ import {
 import {
   claudeProjectDirName,
   composeRoleView,
-  compositionSource,
   forgetSharedRoleViews,
   instructionStackReport,
   threadCompositionSource,
@@ -333,9 +332,8 @@ test('a slot the role does not receive is not composed, so dedupe never moves te
   write(roleFile(repo, MAIN_ROLE, 'domainKnowledge'), '# Project\n\n## Rules\n\nKEEP_ME');
   const c = config();
   // The main thread receives instructions only (its one instructions source).
-  const source = compositionSource(c, 'main-instructions', MAIN_ROLE, 'instructions', [
-    'instructions',
-  ]).bind!({ threadId: 't', cwd: repo });
+  const source = threadCompositionSource(c, 'main-instructions', 'instructions', ['instructions'])
+    .bind!({ threadId: 't', cwd: repo, role: MAIN_ROLE });
   expect(await source.load()).toContain('KEEP_ME');
   // A role receiving both slots reads it once, in domain knowledge.
   const both = await view(MAIN_ROLE);

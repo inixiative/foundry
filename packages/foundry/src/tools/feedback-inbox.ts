@@ -45,7 +45,7 @@ export const feedbackStatusSchema = z.strictObject({
 export const FEEDBACK_INBOX_DESCRIPTION =
   "List the feedback inbox, newest first: each item's id, status, project, stage and attention, and its statement. Filter by projectId (null for feedback given outside every project) or status (open, archived).";
 export const FEEDBACK_ITEM_DESCRIPTION =
-  'Read one feedback item in full: its statement and quote, origin thread and turn, tags, where it was routed, its tuning, applied changes, exposures and recurrences.';
+  'Read one feedback item in full: its statement and quote, origin thread and turn, tags, where it was routed, its tuning, applied changes and recurrences.';
 export const FEEDBACK_STATUS_DESCRIPTION =
   "Archive feedback items that are dealt with or dropped, or reopen archived ones (status 'open'). Do it when the person agrees an item is handled; the change is journalled on each item's thread.";
 
@@ -103,7 +103,7 @@ export class FeedbackInboxTool implements ApiTool {
           : feedback.lifecycle.forProject(args.projectId);
       const views = items
         .filter((item) => !args.status || item.inbox === args.status)
-        .map((item) => feedbackView(feedback, item))
+        .map((item) => feedbackView(item))
         .sort(newestFirst);
       const shown = views.slice(0, args.limit ?? 50);
       if (!shown.length) return 'No feedback items match.';
@@ -117,7 +117,7 @@ export class FeedbackInboxTool implements ApiTool {
       const { itemId } = feedbackItemSchema.parse(raw);
       const item = feedback.lifecycle.get(itemId);
       if (!item) throw Error(`feedback item ${itemId} not found`);
-      return JSON.stringify(feedbackView(feedback, item), null, 2);
+      return JSON.stringify(feedbackView(item), null, 2);
     }
     if (url === 'feedback_status') {
       const { itemIds, status } = feedbackStatusSchema.parse(raw);

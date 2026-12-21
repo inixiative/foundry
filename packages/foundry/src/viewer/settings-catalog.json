@@ -15,11 +15,6 @@
     "description": "Global and scope schedules (Forge Master, Feedback): work this Foundry starts on its own, each run a thread. A project's are `projects.<id>.scheduler`. Local only: never in a repository."
   },
   {
-    "path": "subscriptionOnly",
-    "scope": "foundry",
-    "description": "Subscription-mode overrides; every field has a default. See docs/subscription-decisions.md."
-  },
-  {
     "path": "toolRules",
     "scope": "foundry",
     "description": "Structural tool rules: the only tool denials, held in every permission mode (turns/tool-gate.ts)."
@@ -107,7 +102,7 @@
   {
     "path": "defaults",
     "scope": "foundry",
-    "description": "Global defaults: executor provider/model + decision provider/model."
+    "description": "Global defaults: the executor's provider, model and login."
   },
   {
     "path": "defaults.provider",
@@ -133,16 +128,6 @@
     "path": "defaults.codexEffort",
     "scope": "foundry",
     "description": "Reasoning effort for Codex threads; omitted, Codex's own default."
-  },
-  {
-    "path": "defaults.decisionProvider",
-    "scope": "foundry",
-    "description": "The decision roles' provider (Wardens, feedback routing); omitted, the decision default."
-  },
-  {
-    "path": "defaults.decisionModel",
-    "scope": "foundry",
-    "description": "The decision roles' model; omitted, the decision default."
   },
   {
     "path": "vendors",

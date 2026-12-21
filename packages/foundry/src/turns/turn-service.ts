@@ -679,7 +679,7 @@ export class TurnService {
           );
           // Paused for a restart but it finished on its own first: nothing is left to resume.
           if (state.continuation && state.nativeOutcome === 'completed' && !state.stopAsked)
-            void this.interrupt(threadId, state.continuation);
+            this.interruptContinuation(threadId, state.continuation);
         }
       })
       .finally(() => {
@@ -762,7 +762,7 @@ export class TurnService {
         else buffer.fail(text, { id: turnId, threadId, error: text });
         // Paused for a restart but it finished on its own first: nothing is left to resume.
         if (state.continuation && outcome === 'completed' && !state.stopAsked)
-          void this.interrupt(threadId, state.continuation);
+          this.interruptContinuation(threadId, state.continuation);
         ended();
       },
     };

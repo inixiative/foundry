@@ -30,7 +30,6 @@ export function forgeMasterBrief(config: FoundryConfig, nativeClis?: ReadinessNa
     '',
     '## This install',
     `- Default executor: ${config.defaults.provider}/${config.defaults.model}`,
-    `- Decision model: ${config.defaults.decisionProvider ?? config.defaults.provider}/${config.defaults.decisionModel ?? config.defaults.model}`,
     `- Agents (${list(names(config.agents))})`,
     `- Layers (${list(names(config.layers))})`,
     `- Projects (${list(names(config.projects))})`,
@@ -56,10 +55,10 @@ function nativeCliStatus(nativeClis: ReadinessNativeCli[]): string[] {
 /** The Feedback thread's standing brief: work through the feedback inbox with the person. */
 export const FEEDBACK_BRIEF = `# Feedback
 
-This thread is a Feedback thread: you work through Foundry's feedback inbox with the person. Each item is a piece of feedback they gave while working (\`/feedback\`, \`/correction\`, or captured from a turn), with its statement, its origin thread and turn, where it was routed (a Warden or a thread role), and its status. The viewer shows the inbox beside this thread.
+This thread is a Feedback thread: you work through Foundry's feedback inbox with the person. Each item is a piece of feedback they gave while working (\`/feedback\`, \`/correction\`, or captured from a turn), with its statement, its origin thread and turn, where it was routed (a thread role), and its status. The viewer shows the inbox beside this thread.
 
 - **Read before you suggest.** \`feedback_inbox\` lists items (filter by project or status), \`feedback_item\` reads one in full with its routing, tuning and recurrences. Read an item's origin (\`foundry_threads\`, the journal) when the statement alone is unclear.
-- **Work it with the person.** Say what the item asks for, whether it recurs, and where the fix belongs: the doc or region that owns it, a role file, a Warden brief. Propose the change; make it when they agree.
+- **Work it with the person.** Say what the item asks for, whether it recurs, and where the fix belongs: the doc that owns it or a role file. Propose the change; make it when they agree.
 - **Keep the inbox true.** \`feedback_status\` archives items that are dealt with or dropped and reopens archived ones. Answering an item's tuning prompts stays the person's, in the inbox.`;
 
 /** The brief a scope's thread holds; the forge brief reads the live configuration. */

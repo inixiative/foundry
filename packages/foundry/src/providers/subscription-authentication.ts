@@ -23,7 +23,7 @@ import {
   museSubscriptionStatus,
   type StatusProcess,
   subscriptionStatus,
-} from './native-text-provider';
+} from './subscription-status';
 
 /** Each runtime's read-only login check: no model turn, nothing about the account kept.
  * Null for CLIs with no standalone auth status probe (credentials are checked at session start). */

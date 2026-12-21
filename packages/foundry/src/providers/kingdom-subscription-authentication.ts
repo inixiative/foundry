@@ -41,8 +41,8 @@ import {
   withoutCompetingCredentials,
 } from './native-authentication';
 import { nativeTextEnvironment } from './native-text-environment';
-import { museLoginRejected, type StatusProcess } from './native-text-provider';
 import { assertPrivateDirectory, assertPrivateProfile } from './private-profile';
+import { museLoginRejected, type StatusProcess } from './subscription-status';
 
 /** Where one thread's subscription comes from: a Signet this Foundry holds, and the Kingdom project it bills. */
 export interface KingdomCapacity {

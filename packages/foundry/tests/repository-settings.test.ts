@@ -132,7 +132,6 @@ test('a repository file that breaks a rule is reported and none of it applies', 
   for (const bad of [
     { toolRules: {} },
     { sources: { notes: { id: 'notes', type: 'markdown', uri: '/Users/me/notes' } } },
-    { defaults: { decisionProvider: 'anthropic' } },
     { defaults: { model: 'gpt-6-astra' } },
     { defaults: { provider: 'codex', codexEffort: 'bogus' } },
     { agents: [1, 2] },

@@ -29,7 +29,7 @@ const claudeLogin = (ready: boolean) => (route: any) =>
         source: 'login',
         detail: '~/.claude',
         ready,
-        uses: ['main thread', 'decisions'],
+        uses: ['main thread'],
         ...(ready ? {} : { issue: 'The claude CLI is not on PATH' }),
       },
     ],
@@ -82,7 +82,6 @@ test('the setup wizard closes with X or Escape, and a failed save stays on an ed
       route.fulfill({ status: 400, json: { error: 'defaults refused' } }),
     );
     await wizard.getByRole('button', { name: 'Get Started' }).click();
-    await wizard.getByRole('button', { name: 'Next' }).click();
     await wizard.getByRole('button', { name: 'Next' }).click();
     await wizard.getByRole('button', { name: 'Finish Setup' }).click();
     await wizard.locator('.wizard-error', { hasText: 'defaults refused' }).waitFor();

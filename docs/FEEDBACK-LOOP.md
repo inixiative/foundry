@@ -26,7 +26,6 @@ When detection is on, an accepted turn runs foundry-core's correction detector. 
 - Answers validated through `POST /api/feedback/:id/answer`. An edit replaces the rule's lines.
 - `POST /api/feedback/:id/tune` raises a prompt again. `undo` reverts a change.
 - Personal-rung role files, invalidated through `invalidateComposition()`.
-- Exposure counting, from composed segments only.
 - The Feedback view, the `feedback` stream, and the ACP card, ask and `/feedback`.
 
 The rungs follow the thread. The project rung is the configured project directory when the thread's cwd is inside it; otherwise it is the cwd's repository. The org rung is the directory above the project. The composer walks from the filesystem root to the cwd, so those personal files are read from worktrees beneath the project too.

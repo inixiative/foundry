@@ -353,7 +353,10 @@ function sentInput(call: UnansweredChorusCall): unknown {
  * The moment a journalled advice call carried and the earlier messages with it; an empty moment when
  * the journal does not hold it.
  */
-function sentAdvice(call: UnansweredChorusCall): { moment: string; earlier?: EarlierMessages } {
+function sentMomentAndEarlier(call: UnansweredChorusCall): {
+  moment: string;
+  earlier?: EarlierMessages;
+} {
   const input = sentInput(call) as { moment?: unknown; earlier?: unknown } | undefined;
   const earlier = chorusEarlierMessagesSchema.safeParse(input?.earlier);
   return {
@@ -506,6 +509,6 @@ export const chorusMoment = {
   guardRequest,
   sentGuardRequest,
   guard,
-  sentAdvice,
+  sentMomentAndEarlier,
   missingFromJournal,
 };

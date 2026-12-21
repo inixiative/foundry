@@ -27,13 +27,13 @@ import {
 } from './providers/kingdom-installation-connection';
 import { withoutCompetingCredentials } from './providers/native-authentication';
 import { nativeTextEnvironment } from './providers/native-text-environment';
-import { museSubscriptionStatus } from './providers/native-text-provider';
 import { assertProfile } from './providers/private-profile';
 import {
   defaultWorkers,
   resolveSubscriptionPolicy,
   type SubscriptionResolution,
 } from './providers/subscription-policy';
+import { museSubscriptionStatus } from './providers/subscription-status';
 import { type FoundryConfig, validateConfig } from './viewer/config';
 import {
   REPOSITORY_SETTINGS_FILE,
@@ -140,13 +140,7 @@ export async function inspectNativeClis(
     loginStatus?: (cli: string, binary: string) => Promise<boolean | undefined>;
   } = {},
 ): Promise<{ nativeClis: ReadinessNativeCli[]; issues: ReadinessIssue[] }> {
-  let subscription: SubscriptionResolution | undefined;
-  try {
-    subscription = resolveSubscriptionPolicy(saved);
-  } catch {
-    // An invalid policy is reported by inspectReadiness; the providers still say what launches.
-  }
-  const config = subscription?.config ?? saved;
+  const config = saved;
   const use = new Map<string, { provider: string; used: boolean }>();
   for (const [provider, cli] of NATIVE_CLIS)
     if (providerEnabled(config, provider))
@@ -289,19 +283,12 @@ export async function inspectReadiness(
     );
     return result();
   }
-  // Subscription mode inspects the effective routing startup would construct.
-  config = subscription?.config ?? saved;
-  // A default worker's login (for threads run on this machine) and the decision login must be
-  // usable. Another worker without a login is simply not offered.
+  // A default worker's login (for threads run on this machine) must be usable. Another worker
+  // without a login is simply not offered.
   const required = new Set(defaultWorkers(saved, { onThisMachine: true }).values());
-  for (const source of subscription
-    ? [
-        ...Object.entries(subscription.workers).flatMap(([worker, login]) =>
-          required.has(worker) ? [login!] : [],
-        ),
-        subscription.decision,
-      ]
-    : []) {
+  for (const source of Object.entries(subscription?.workers ?? {}).flatMap(([worker, login]) =>
+    required.has(worker) ? [login!] : [],
+  )) {
     try {
       assertProfile(source.profileDirectory, source.runtime);
     } catch {

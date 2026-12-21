@@ -35,7 +35,6 @@ export const CONCEPTS: ConceptRegistry = {
   'primitive:middleware': { docs: ['api/PRIMITIVES.md'] }, // middleware chain, hooks, retry
   'primitive:signals': { docs: ['api/PRIMITIVES.md'] }, // SignalBus, event stream, interventions, action prompts
   'primitive:traces': { docs: ['api/PRIMITIVES.md'] }, // trace spans, trace records, checkpoint import
-  'primitive:decisions': { docs: ['subscription-decisions.md'] }, // the decision model settings and call priority
   'primitive:nativeSessions': { docs: ['FLOW.md'] }, // native Claude Code / Codex sessions via agent-session: launch, delivery, evidence
   'primitive:providers': {}, // LLM provider interface and the API-key providers (Anthropic, OpenAI, Gemini, OpenAI-compatible)
   'primitive:modelRegistry': {}, // capability vocabulary, provider/model table, vendor settings

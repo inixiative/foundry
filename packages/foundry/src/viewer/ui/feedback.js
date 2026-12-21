@@ -152,7 +152,7 @@ function threadLabel(threadId) {
   return thread ? threadName(thread) : threadId;
 }
 
-const STAGES = ['captured', 'routed', 'tuned', 'applied', 'in use', 'holding'];
+const STAGES = ['captured', 'routed', 'tuned', 'applied'];
 
 /** The learning-loop cycle as a strip: every stage up to the item's, the item's own one marked. */
 function StageStrip({ stage }) {
@@ -186,11 +186,7 @@ function LearningLoop({ item }) {
         <button class="feedback-link" onClick=${() => undo(item.id, change.changeId)}>undo</button>
       </div>`,
     )}
-    ${
-      active.length
-        ? html`<div class="feedback-dim">${item.uses.exposures} Warden call${item.uses.exposures === 1 ? '' : 's'} had it · ↻ ${item.recurrence.total}</div>`
-        : null
-    }
+    ${active.length ? html`<div class="feedback-dim">↻ ${item.recurrence.total}</div>` : null}
     ${
       ['captured', 'routed', 'tuned', 'recurred', 'dismissed'].includes(item.stage)
         ? html`<button class="feedback-link" onClick=${() => tune(item.id)}>tune</button>`

@@ -119,6 +119,8 @@ export type ChorusRetry =
       /** The row's trigger point; `agent-action` for a guard call. */
       readonly trigger: AdviceTrigger | 'agent-action';
       readonly call: UnansweredChorusCall;
+      /** A whole-chorus call: the Wardens the row's other retries name, read from those, never from this one. */
+      readonly namedByOtherRetries?: readonly string[];
       /** A guard call's tool activity as the journal holds it, so the retry's rows name the same calls. */
       readonly observations?: readonly ToolObservation[];
     }
@@ -281,8 +283,9 @@ export function journalActivity(
 
 /**
  * The retries Retry starts for a turn: for each open row, each unanswered call asked again as it was
- * sent, and one call naming its degraded Wardens on its own moment. A row whose moment the journal
- * does not hold is reported, not guessed.
+ * sent, and one call naming its degraded Wardens on its own moment. A Warden one of the row's retries
+ * names is read from that retry, as at the moment itself (`FlowOrchestrator._answers`). A row whose
+ * moment the journal does not hold is reported, not guessed.
  */
 export function chorusRetries(source: RetrySource): {
   retries: ChorusRetry[];
@@ -299,16 +302,19 @@ export function chorusRetries(source: RetrySource): {
     const activity =
       trigger === 'agent-action' ? journalActivity(record, source.nativeHistory) : undefined;
     const observations = activity && 'observations' in activity ? activity.observations : undefined;
-    for (const call of (record.unanswered ?? []) as UnansweredChorusCall[])
+    const unanswered = (record.unanswered ?? []) as UnansweredChorusCall[];
+    const domains = [...new Set(notice.degraded.map((d) => d.domain))];
+    const named = [...new Set([...unanswered.flatMap((call) => call.domains ?? []), ...domains])];
+    for (const call of unanswered)
       retries.push({
         kind: 'resend',
         of: rowId,
         turnId: source.turnId,
         trigger,
         call,
+        ...(!call.domains && named.length ? { namedByOtherRetries: named } : {}),
         ...(observations ? { observations } : {}),
       });
-    const domains = [...new Set(notice.degraded.map((d) => d.domain))];
     if (!domains.length) continue;
     if (trigger === 'agent-action') {
       if (observations)

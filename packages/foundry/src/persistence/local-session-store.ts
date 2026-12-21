@@ -32,13 +32,7 @@ import {
 } from '../archives/reduced-middleware';
 import type { ScheduleRun } from '../scheduler/types';
 import { type CheckpointImport, checkpointSpans } from './checkpoint-import';
-import {
-  type ContentStore,
-  contentHash,
-  decodeRecord,
-  encodeRecord,
-  referencedHashes,
-} from './journal-content';
+import { type ContentStore, contentHash, decodeRecord, encodeRecord } from './journal-content';
 import type { PersistedTraceRecord } from './trace-record';
 
 /** `session_native` rows of turns Foundry admitted; `observed:<turn>` rows are turns it only watched. */
@@ -321,36 +315,6 @@ export class LocalSessionStore {
 
   private decode<T>(text: string): T {
     return decodeRecord<T>(text, this.content);
-  }
-
-  /**
-   * Hashes of content holding `needle`, and of every section list or nested record that references
-   * one of them, walked up the reference index.
-   */
-  private contentHolding(needle: string): Set<string> {
-    const found = new Set(
-      (
-        this.query('SELECT hash FROM session_content WHERE instr(text, ?) > 0').all(
-          needle,
-        ) as Array<{
-          hash: string;
-        }>
-      ).map((row) => row.hash),
-    );
-    let frontier = [...found];
-    while (frontier.length) {
-      const next: string[] = [];
-      for (const child of frontier)
-        for (const row of this.query('SELECT parent FROM session_content_ref WHERE child=?').all(
-          child,
-        ) as Array<{ parent: string }>)
-          if (!found.has(row.parent)) {
-            found.add(row.parent);
-            next.push(row.parent);
-          }
-      frontier = next;
-    }
-    return found;
   }
 
   /** The stored record is the same record as `value` (`encoded`), whichever store version wrote it. */
@@ -839,75 +803,6 @@ export class LocalSessionStore {
   /** Text stored under `hash` (throws when it is missing). */
   contentText(hash: string): string {
     return this.content.get(hash);
-  }
-
-  /**
-   * Advice and guard-request rows stored at or after `since` whose recorded composed input held
-   * `marker`: the calls that had a feedback rule in front of a role. Roles are the participants that
-   * had it.
-   */
-  phasesContaining(
-    marker: string,
-    since: number,
-    limit = 500,
-  ): Array<{
-    threadId: string;
-    turnId: string | null;
-    phase: string;
-    roles: string[];
-    storedAt: number;
-  }> {
-    // Composed input is stored by reference: a row matches when it holds the marker inline, or a
-    // reference that leads, through section lists and nested records, to content holding it.
-    const holding = this.contentHolding(marker);
-    const rows: Array<{
-      thread_id: string;
-      turn_id: string | null;
-      phase: string;
-      record: string;
-      stored_at: number;
-    }> = [];
-    for (const row of this.query(
-      `SELECT thread_id, turn_id, phase, record, stored_at FROM session_phase
-        WHERE phase IN ('advice', 'guard-request') AND stored_at >= ? ORDER BY seq DESC`,
-    ).iterate(since) as Iterable<(typeof rows)[number]>) {
-      if (
-        row.record.includes(marker) ||
-        referencedHashes(row.record).some((hash) => holding.has(hash))
-      )
-        rows.push(row);
-      if (rows.length >= limit) break;
-    }
-    // Only the composed input counts: a participant's segments, or a guard call's system instructions.
-    // The marker elsewhere (an observed tool input that read the role file) is not exposure.
-    return rows
-      .reverse()
-      .map((row) => {
-        const record = this.decode<{
-          domain?: string;
-          request?: { messages?: Array<{ role?: string; content?: unknown }> };
-          participants?: Array<{ domain?: string; segments?: unknown }>;
-        }>(row.record);
-        const roles =
-          row.phase === 'guard-request'
-            ? record.domain &&
-              (record.request?.messages ?? []).some(
-                (m) => m.role === 'system' && JSON.stringify(m.content ?? '').includes(marker),
-              )
-              ? [record.domain]
-              : []
-            : (record.participants ?? [])
-                .filter((p) => p.domain && JSON.stringify(p.segments ?? '').includes(marker))
-                .map((p) => p.domain as string);
-        return {
-          threadId: row.thread_id,
-          turnId: row.turn_id,
-          phase: row.phase,
-          roles,
-          storedAt: row.stored_at,
-        };
-      })
-      .filter((row) => row.roles.length > 0);
   }
 
   /**

@@ -153,7 +153,6 @@ test('every shared project setting has a repository layer; machine and person se
     'capacity',
     'label',
     'defaults.nativeAuthenticationId',
-    'defaults.decisionProvider',
   ]) {
     expect((await get(path)).notForEveryone).toBeString();
     const refused = await put('everyone', { [path]: path === 'toolRules' ? {} : 'x' });

@@ -26,7 +26,7 @@ describe("a project's hosted Chorus host in plain words", () => {
   test('starting is work in progress, with the count and no ids', () => {
     const a = said(host({ reason: 'start' }));
     expect(a).toMatchObject({
-      key: 'project-wardens:proj_1',
+      key: 'chorus-host:proj_1',
       projectId: 'proj_1',
       state: 'working',
       progress: { done: 0, total: 75 },
@@ -97,12 +97,12 @@ describe('the strip', () => {
   });
 
   test('an outage is advised once per thread: quiet after the person sends a message, back when new', () => {
-    const outage = { ...at('failed', 50), key: 'project-wardens:p', outageStartedAt: 40 };
-    expect(stripView([outage], 1000, undefined)?.head.key).toBe('project-wardens:p');
-    expect(stripView([outage], 1000, 30)?.head.key).toBe('project-wardens:p');
+    const outage = { ...at('failed', 50), key: 'chorus-host:p', outageStartedAt: 40 };
+    expect(stripView([outage], 1000, undefined)?.head.key).toBe('chorus-host:p');
+    expect(stripView([outage], 1000, 30)?.head.key).toBe('chorus-host:p');
     expect(stripView([outage], 1000, 45)).toBeNull();
     expect(stripView([{ ...outage, outageStartedAt: 60 }], 1000, 45)?.head.key).toBe(
-      'project-wardens:p',
+      'chorus-host:p',
     );
     expect(advised(at('working', 10), 45)).toBe(false);
     // A retry inside an advised outage stays quiet too.

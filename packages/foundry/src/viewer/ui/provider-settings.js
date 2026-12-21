@@ -7,7 +7,7 @@
  * Settings → Providers: one row per vendor (Anthropic, OpenAI, Google, ...) with its on/off switch.
  * A vendor reaches its models in a subscription mode (a native CLI on the person's own login) and an
  * API mode (an API key); either or both may be on. Expanding a vendor shows each mode's models with
- * "Set as default model" and "Set as decision model". Subscription logins (several per runtime,
+ * "Set as default model". Subscription logins (several per runtime,
  * added and balanced here) are `ProviderLogins` (subscriptions.js).
  */
 
@@ -94,15 +94,15 @@ async function saveVendor(id, patch) {
   }
 }
 
-async function choose(kind, provider, model) {
+async function chooseDefault(provider, model) {
   try {
-    const res = await authFetch(`/api/models/${kind}`, {
+    const res = await authFetch('/api/models/default', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider, model }),
     });
     selection.value = await json(res);
-    showToast(kind === 'default' ? `Default model: ${model}` : `Decision model: ${model}`, 'ok');
+    showToast(`Default model: ${model}`, 'ok');
   } catch (error) {
     showToast(error.message, 'error');
   }
@@ -124,12 +124,9 @@ async function setApiTokens(enabled) {
   }
 }
 
-function ModelTable({ provider, models, apiTokens, current }) {
+function ModelTable({ provider, models, current }) {
   const isDefault = (m) =>
     current?.default?.provider === provider.id && current.default.model === m.id;
-  const isDecision = (m) =>
-    current?.decision?.provider === provider.id && current.decision.model === m.id;
-  const apiDecision = provider.credential !== 'subscription';
   return html`<table class="settings-table vendor-models">
     <thead><tr><th>Model</th><th>Tier</th><th>Context</th><th></th></tr></thead>
     <tbody>
@@ -138,7 +135,6 @@ function ModelTable({ provider, models, apiTokens, current }) {
           <td>
             <strong>${m.label}</strong> <code>${m.id}</code>
             ${isDefault(m) ? html`<span class="model-badge default">default</span>` : null}
-            ${isDecision(m) ? html`<span class="model-badge decision">decision</span>` : null}
             ${m.notes ? html`<div class="settings-desc">${m.notes}</div>` : null}
           </td>
           <td><span class="model-tier tier-${m.tier}">${m.tier}</span></td>
@@ -146,10 +142,7 @@ function ModelTable({ provider, models, apiTokens, current }) {
           <td class="vendor-model-actions">
             <button class="action-btn subtle" disabled=${isDefault(m) || !provider.mainThread}
               title=${provider.mainThread ? '' : `${provider.label} cannot run a main thread`}
-              onClick=${() => choose('default', provider.id, m.id)}>Set as default model</button>
-            <button class="action-btn subtle" disabled=${isDecision(m) || (apiDecision && !apiTokens)}
-              title=${apiDecision && !apiTokens ? 'API decisions need API keys on' : ''}
-              onClick=${() => choose('decision', provider.id, m.id)}>Set as decision model</button>
+              onClick=${() => chooseDefault(provider.id, m.id)}>Set as default model</button>
           </td>
         </tr>`,
       )}
@@ -220,7 +213,7 @@ function VendorRow({ vendor, settings, providersById, accountsById, apiTokens, c
             served.comingSoon
               ? html`<p class="settings-desc">${vendor.label} sells a subscription, but Foundry cannot drive it yet. Use API mode for now.</p>`
               : provider
-                ? html`<${ModelTable} provider=${provider} models=${provider.models} apiTokens=${apiTokens} current=${current} />`
+                ? html`<${ModelTable} provider=${provider} models=${provider.models} current=${current} />`
                 : null
           }
         </div>`;
@@ -245,11 +238,6 @@ function SelectionCard({ current, providersById }) {
       <span class="model-selection-value" data-choice="default">${name(current.default)}</span>
     </div>
     <p class="settings-desc">What a new thread runs on. Threads and project agents can choose another.</p>
-    <div class="model-selection-row">
-      <span class="settings-label">Decision model</span>
-      <span class="model-selection-value" data-choice="decision">${name(current.decision)}</span>
-    </div>
-    <p class="settings-desc decision-hint">What Foundry's own small decisions run on. A project's Wardens run on its hosted Chorus instead.</p>
     ${current.issue ? html`<p class="settings-desc" role="alert">${current.issue}</p>` : null}
     <div class="model-selection-row">
       <span class="settings-label">API keys</span>

@@ -696,26 +696,6 @@ export class FeedbackService {
       return record;
     }
   }
-
-  /** Calls since each active change that had the rule in front of a Warden (exposure), newest last. */
-  uses(itemId: string): Array<{
-    threadId: string;
-    turnId: string | null;
-    phase: string;
-    roles: string[];
-    at: number;
-  }> {
-    const item = this.lifecycle.get(itemId);
-    const since = item ? Math.min(...activeChanges(item).map((c) => c.appliedAt)) : Infinity;
-    if (!item || !Number.isFinite(since)) return [];
-    return this.deps.store.phasesContaining(ruleMarker(itemId), since).map((row) => ({
-      threadId: row.threadId,
-      turnId: row.turnId,
-      phase: row.phase,
-      roles: row.roles,
-      at: row.storedAt,
-    }));
-  }
 }
 
 function parseEdit(input: string | undefined): NonNullable<FeedbackTuneRecord['edited']> {

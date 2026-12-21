@@ -8,7 +8,6 @@ import { basename, join, resolve } from 'node:path';
 import {
   computeHash,
   createSerializedQueue,
-  DECISION_MODEL,
   type Harness,
   type MemorySelectionPolicy,
   newId,
@@ -73,8 +72,6 @@ import {
   POOLED_RUNTIMES,
   resolveSubscriptionPolicy,
   runtimeLogins,
-  SUBSCRIPTION_DECISIONS,
-  type SubscriptionSettings,
   validateLoginPools,
 } from '../providers/subscription-policy';
 import { type SchedulerSettings, validateSchedulerSettings } from '../scheduler/types';
@@ -194,8 +191,6 @@ export interface FoundryConfig {
    * a thread. A project's are `projects.<id>.scheduler`. Local only: never in a repository.
    */
   scheduler?: SchedulerSettings;
-  /** Subscription-mode overrides; every field has a default. See docs/subscription-decisions.md. */
-  subscriptionOnly?: SubscriptionSettings;
   /** Structural tool rules: the only tool denials, held in every permission mode (turns/tool-gate.ts). */
   toolRules?: ToolRules;
   /** Credential references only; do not put tokens in settings. Several of one runtime are a pool. */
@@ -254,7 +249,7 @@ export interface FoundryConfig {
    * instructions and domain knowledge of every role; see docs/usage-and-context.md.
    */
   composition?: CompositionSettings;
-  /** Global defaults: executor provider/model + decision provider/model. */
+  /** Global defaults: the executor's provider, model and login. */
   defaults: {
     /** The provider new threads run on (e.g. `claude-code`, `codex`). */
     provider: string;
@@ -266,10 +261,6 @@ export interface FoundryConfig {
     kingdomOwnerKey?: string;
     /** Reasoning effort for Codex threads; omitted, Codex's own default. */
     codexEffort?: ReasoningEffort;
-    /** The decision roles' provider (Wardens, feedback routing); omitted, the decision default. */
-    decisionProvider?: string;
-    /** The decision roles' model; omitted, the decision default. */
-    decisionModel?: string;
   };
 
   /**
@@ -604,8 +595,7 @@ export const isAgentExtension = (agent: ProjectAgentSettings): agent is AgentExt
 export interface LayerSettingsConfig {
   /** The layer's id: its key in `layers`, and how projects and agents refer to it. */
   id: string;
-  /** The domain this layer holds knowledge for. A Warden owns no configured layer: its knowledge
-   * comes from its region. */
+  /** The domain this layer holds knowledge for. A Warden owns no configured layer. */
   domain?: string;
   /**
    * Human-readable description of this layer's job in the system.
@@ -767,8 +757,6 @@ export function defaultConfig(): FoundryConfig {
     defaults: {
       provider: 'claude-code',
       model: 'fable',
-      decisionProvider: SUBSCRIPTION_DECISIONS,
-      decisionModel: DECISION_MODEL,
     },
     vendors: vendorSettingsFromRegistry(),
     agents: {},
@@ -781,7 +769,7 @@ export function defaultConfig(): FoundryConfig {
 /**
  * Starter config — minimal bootstrap for new installations.
  * Only sets providers + model defaults. NO agents, layers, or sources: a fresh install's one agent
- * comes from defaultAgents(), and layers, sources and decision roles are opt-in settings.
+ * comes from defaultAgents(), and layers and sources are opt-in settings.
  * Used by auto-bootstrap when no config exists.
  */
 export function starterConfig(
@@ -791,12 +779,8 @@ export function starterConfig(
   const config = defaultConfig();
   config.defaults.provider = providerId;
   config.defaults.model = model;
-  if (!subscriptionWorker(providerId)) {
-    // Subscription mode runs the worker on Claude Code or Codex; any other worker is the API-token mode.
-    config.apiTokens = true;
-    delete config.defaults.decisionProvider;
-    delete config.defaults.decisionModel;
-  }
+  // Subscription mode runs the worker on a native CLI login; any other worker is the API-token mode.
+  if (!subscriptionWorker(providerId)) config.apiTokens = true;
   config.setupComplete = false;
   return config;
 }
@@ -1042,20 +1026,6 @@ export function validateConfig(config: FoundryConfig): void {
       ) as Record<string, Partial<AgentSettingsConfig>>,
     );
   assertMainThreadLabs(config);
-  for (const decisionProvider of [
-    config.defaults.decisionProvider,
-    ...Object.values(config.projects ?? {}).map((project) => project.defaults?.decisionProvider),
-  ]) {
-    if (
-      decisionProvider &&
-      subscriptionWorker(decisionProvider) &&
-      decisionProvider !== 'claude-code' &&
-      decisionProvider !== 'codex'
-    )
-      throw Error(
-        `${decisionProvider === 'muse' ? 'Muse Code' : workerName(decisionProvider)} runs main threads only; decisions run on Claude, Codex, or an API provider`,
-      );
-  }
   resolveSubscriptionPolicy(config);
   if (config.kingdomIntegrations) {
     const parsed = kingdomIntegrationsSchema.safeParse(config.kingdomIntegrations);
@@ -1258,10 +1228,6 @@ const PERSONAL_PROJECT_SETTINGS: Readonly<Record<string, string>> = {
     'Sources read files and Archive projects on this machine; a cloned repository can’t point them elsewhere',
   'defaults.nativeAuthenticationId': 'Your login on this machine',
   'defaults.kingdomOwnerKey': 'Your Kingdom subscription pool',
-  'defaults.decisionProvider':
-    'Decision roles run on this machine’s subscription; a cloned repository can’t move them to a paid API',
-  'defaults.decisionModel':
-    'Decision roles run on this machine’s subscription; a cloned repository can’t move them to a paid API',
   ui: 'Viewer themes, extensions, slot layout, and display flags are personal to this machine; a repository cannot set them',
 };
 
@@ -1622,8 +1588,6 @@ export class ConfigStore {
         next.projects = { ...next.projects, ...patch } as FoundryConfig['projects'];
       } else if (section === 'composition') {
         next.composition = { ...next.composition, ...patch } as CompositionSettings;
-      } else if (section === 'subscriptionOnly') {
-        next.subscriptionOnly = { ...next.subscriptionOnly, ...patch } as SubscriptionSettings;
       } else if (section === 'feedback') {
         next.feedback = { ...next.feedback, ...patch } as FeedbackSettings;
       } else if (section === 'secrets') {

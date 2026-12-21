@@ -11,6 +11,7 @@ import { ProjectRegistry } from '../../src/agents/project';
 import { ThreadFactory } from '../../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../../src/agents/thread-runtime';
 import { ConfigStore, starterConfig } from '../../src/viewer/config';
+import { respondToRouteError } from '../../src/viewer/respond-to-route-error';
 import { registerRuntimeRoutes } from '../../src/viewer/routes/runtime';
 import { withStreams } from '../helpers/data-stream';
 
@@ -35,6 +36,7 @@ function setup() {
     runtime: 'claude-code',
   });
   const app = new Hono();
+  app.onError(respondToRouteError);
   registerRuntimeRoutes(
     app,
     withStreams({

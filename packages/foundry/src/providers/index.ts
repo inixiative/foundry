@@ -41,11 +41,6 @@ export {
   type NativeAuthenticationSource,
 } from './native-authentication';
 export {
-  createNativeTextProvider,
-  type NativeTextCall,
-  type NativeTextConfig,
-} from './native-text-provider';
-export {
   type OpenAIConfig,
   OpenAIProvider,
   openAiApiRoot,

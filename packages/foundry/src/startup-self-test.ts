@@ -1,7 +1,7 @@
 /**
  * @atlas
  * @kind service
- * @partOf feature:setup, primitive:decisions
+ * @partOf feature:setup
  */
 import type { LLMProvider } from '@inixiative/foundry-core';
 import { auxiliarySessionId } from './agents/thread-runtime';

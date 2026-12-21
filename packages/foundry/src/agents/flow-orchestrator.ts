@@ -582,27 +582,34 @@ export class FlowOrchestrator {
 
   /**
    * Ask a call that brought back no result again, exactly as it was sent (FEAT-008). A user
-   * message's call that answers moves the cursors it would have moved.
+   * message's call that answers moves the cursors it would have moved. A Warden another retry of
+   * the same row names is read from that retry.
    */
   async resendAdvice(
     trigger: AdviceTrigger,
     unanswered: UnansweredChorusCall,
     turnId: string | null,
+    namedByOtherRetries: readonly string[] = [],
   ): Promise<BriefReport> {
     const start = Date.now();
-    const sent = chorusMoment.sentAdvice(unanswered);
+    const sent = chorusMoment.sentMomentAndEarlier(unanswered);
     const input = this._freeze(sent.moment, start);
     const remote = this._chorus();
     const answers = remote
-      ? await this._answers(trigger, input, [
-          {
-            call: {
-              ...(unanswered.domains ? { domains: unanswered.domains } : {}),
-              ...(sent.earlier ? { earlier: sent.earlier } : {}),
+      ? await this._answers(
+          trigger,
+          input,
+          [
+            {
+              call: {
+                ...(unanswered.domains ? { domains: unanswered.domains } : {}),
+                ...(sent.earlier ? { earlier: sent.earlier } : {}),
+              },
+              adviceCall: chorusMoment.resendAdvice(remote, unanswered),
             },
-            adviceCall: chorusMoment.resendAdvice(remote, unanswered),
-          },
-        ])
+          ],
+          namedByOtherRetries,
+        )
       : NO_MOMENT_ANSWERS;
     return this._retryReport(trigger, input, answers, turnId, start);
   }
@@ -683,16 +690,21 @@ export class FlowOrchestrator {
 
   /**
    * Each answered call's Wardens as contributions, each call that brought nothing back once. A
-   * Warden another call of the moment names is read from that call, never from the whole chorus's.
+   * Warden another call of the moment names (here, or in another retry of its row) is read from that
+   * call, never from the whole chorus's.
    */
   private async _answers(
     trigger: AdviceTrigger,
     input: PlanInput,
     asked: ReadonlyArray<{ readonly call: MomentCall; readonly adviceCall: Promise<AdviceCall> }>,
+    namedByOtherRetries: readonly string[] = [],
   ): Promise<MomentAnswers> {
     const startedAt = Date.now();
     const known = [...this.catchUp.known.keys()];
-    const named = new Set(asked.flatMap(({ call }) => call.domains ?? []));
+    const named = new Set([
+      ...asked.flatMap(({ call }) => call.domains ?? []),
+      ...namedByOtherRetries,
+    ]);
     const settled = await Promise.all(
       asked.map(async ({ call, adviceCall }) => ({ call, adviceCall: await adviceCall })),
     );

@@ -209,21 +209,6 @@ test('settings naming a retired model move in one update audited as model succes
       }),
     ]),
   );
-  // A model key is read against its paired provider key, not the default provider.
-  const paired = structuredClone(config);
-  paired.defaults = {
-    ...paired.defaults,
-    provider: 'codex',
-    model: 'gpt-6-astra',
-    decisionProvider: 'claude-code',
-    decisionModel: 'claude-opus-5-1',
-  };
-  expect(settingSuccessions(paired, registry)).toContainEqual({
-    path: 'defaults.decisionModel',
-    provider: 'claude-code',
-    from: 'claude-opus-5-1',
-    to: 'claude-opus-5-5',
-  });
   const authors: string[] = [];
   const store = {
     config,

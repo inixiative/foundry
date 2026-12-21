@@ -7,14 +7,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActionQueue, type StandingPart, standingPart } from '@inixiative/foundry-core';
-import { classifyCorrection, lintStatement } from '../src/feedback/sharpen';
 import {
   CLAUDE_HARNESS_INSTRUCTIONS_OFF,
   CODEX_HARNESS_INSTRUCTIONS_OFF,
 } from '../src/prompts/instruction-stack';
 import { defaultProfileSource } from '../src/providers/default-profiles';
 import { boundLaunchEnvironment } from '../src/providers/native-text-environment';
-import { buildNativeTextProvider, subscriptionStatus } from '../src/providers/native-text-provider';
 import {
   ClaudeCodeSessionAdapter,
   CodexSessionAdapter,
@@ -23,6 +21,7 @@ import {
 } from '../src/providers/session-adapter';
 import { SessionBackedProvider } from '../src/providers/session-backed';
 import { SubscriptionAuthentication } from '../src/providers/subscription-authentication';
+import { subscriptionStatus } from '../src/providers/subscription-status';
 import { ThreadLaunchSettings } from '../src/providers/thread-launch';
 import { createToolGate } from '../src/turns/tool-gate';
 import { ProcessCassettes, type VCR, vcrMode, webSocketCassettes } from '../src/vcr';
@@ -31,12 +30,10 @@ import {
   answerPrompt,
   claudeVcr,
   codexVcr,
-  DECIDED,
-  decisionMessages,
   kingdomVcr,
   LIVE,
   museVcr,
-  recordedClaudeTransport,
+  recordedClaudeStatus,
   recordedCodexStatus,
   recordedMuseConnect,
   recordedMuseStatus,
@@ -84,7 +81,6 @@ async function scenario<T>(vcr: VCR, name: string, run: () => Promise<T>): Promi
   return now;
 }
 
-const messages = decisionMessages();
 const LIVE_TIMEOUT = 90_000;
 
 test(
@@ -93,7 +89,7 @@ test(
     const vcr = claudeVcr();
     expect(
       await scenario(vcr, 'auth-status', async () => {
-        const status = recordedClaudeTransport({ status: ['subscribed'] }, vcr);
+        const status = recordedClaudeStatus(['subscribed'], vcr);
         const started = Date.now();
         const subscribed = await subscriptionStatus(status.statusSpawn('unused'));
         return { subscribed, withinStatusDeadline: Date.now() - started < 20_000 };
@@ -104,114 +100,11 @@ test(
 );
 
 test(
-  'claude text decision: one stream-json turn, text only, observed model acknowledged, process released',
-  async () => {
-    const vcr = claudeVcr();
-    const out = await scenario(vcr, 'decision', async () => {
-      const transport = recordedClaudeTransport(
-        { status: ['subscribed'], decision: ['answer'] },
-        vcr,
-      );
-      const directory = root();
-      const run = buildNativeTextProvider(
-        {
-          directory,
-          source: source('claude', directory),
-          runId: Bun.randomUUIDv7(),
-          model: LIVE.claudeModel,
-          expectedObservedModel: LIVE.claudeObservedModel,
-          maxCalls: 1,
-          callTimeoutMs: 30_000,
-        },
-        transport,
-      );
-      const result = await run.provider.complete(messages);
-      const call = run.snapshot().calls[0]!;
-      return {
-        content: result.content,
-        model: result.model,
-        tokens: !!result.tokens?.output,
-        native: {
-          outcome: result.native?.nativeOutcome,
-          observedModel: result.native?.configuration?.observedModel,
-          terminal: result.native?.terminal?.type,
-        },
-        call: {
-          valid: call.valid,
-          release: call.release,
-          processExit: call.processExit,
-          statusProcessExit: call.statusProcessExit,
-        },
-      };
-    });
-    expect(out.content).toMatch(DECIDED);
-    expect(out).toMatchObject({
-      native: { outcome: 'completed', observedModel: LIVE.claudeObservedModel },
-      call: {
-        valid: true,
-        release: 'released',
-        processExit: 'exited',
-        statusProcessExit: 'exited',
-      },
-    });
-  },
-  LIVE_TIMEOUT,
-);
-
-test(
-  'claude feedback classify: the shared correction contract on Haiku yields a sharp, lint-clean rule',
-  async () => {
-    const vcr = claudeVcr();
-    const out = await scenario(vcr, 'feedback-classify', async () => {
-      const transport = recordedClaudeTransport(
-        { status: ['subscribed'], decision: ['feedback-classify'] },
-        vcr,
-      );
-      const directory = root();
-      const run = buildNativeTextProvider(
-        {
-          directory,
-          source: source('claude', directory),
-          runId: Bun.randomUUIDv7(),
-          model: LIVE.claudeModel,
-          expectedObservedModel: LIVE.claudeObservedModel,
-          maxCalls: 1,
-          callTimeoutMs: 30_000,
-        },
-        transport,
-      );
-      const classified = await classifyCorrection(run.provider, {
-        text: "No, don't open a PR for me to merge. I told you already: on the agentic repos you merge it yourself once the full check is green.",
-        before:
-          'The change is ready and the check is green. Shall I open a PR for you to review and merge?',
-        priority: 0,
-      });
-      return {
-        isCorrection: classified?.isCorrection,
-        sharp: classified?.sharp,
-        rules: classified?.statements.length ?? 0,
-        lintClean: (classified?.statements ?? []).every((statement) => lintStatement(statement).ok),
-        aboutMerging: (classified?.statements ?? []).some((statement) => /merg/i.test(statement)),
-      };
-    });
-    expect(out).toEqual({
-      isCorrection: true,
-      sharp: true,
-      rules: expect.any(Number),
-      lintClean: true,
-      aboutMerging: true,
-    });
-    expect(out.rules).toBeGreaterThan(0);
-  },
-  LIVE_TIMEOUT,
-);
-
-test(
   'claude worker session: two turns on one persistent stream-json process behind the subscription status gate',
   async () => {
     const vcr = claudeVcr();
     const out = await scenario(vcr, 'worker', async () => {
-      const transport = recordedClaudeTransport({ status: ['subscribed'], decision: [] }, vcr);
+      const transport = recordedClaudeStatus(['subscribed'], vcr);
       vcr.queue('worker', 'two-turns');
       const worker = new ProcessCassettes(vcr, 'worker');
       const directory = root(),
@@ -271,7 +164,7 @@ test(
   async () => {
     const vcr = claudeVcr();
     const out = await scenario(vcr, 'worker-gate', async () => {
-      const transport = recordedClaudeTransport({ status: ['subscribed'], decision: [] }, vcr);
+      const transport = recordedClaudeStatus(['subscribed'], vcr);
       vcr.queue('worker', 'gate');
       const worker = new ProcessCassettes(vcr, 'worker');
       const directory = root(),

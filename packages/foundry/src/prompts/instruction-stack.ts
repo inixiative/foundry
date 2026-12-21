@@ -568,8 +568,6 @@ export interface InstructionStackSourceOptions
   /** The role's picks (`composition.roles[role]`). */
   picks?: RoleComposition;
   dedupe?: HierarchyDedupeOptions;
-  /** Per project, whether the harness reads the global file itself (overrides harnessLoadsGlobal). */
-  harnessLoadsGlobalFor?: (projectId: string | undefined) => boolean;
   /** Where a thread with no cwd works: its project's directory. */
   projectPath?: (projectId: string) => string | undefined;
   /** The thread project's owner, for nodes registered by owner. */
@@ -635,7 +633,6 @@ export function instructionStackSource(
         projectPath: _path,
         owner: _owner,
         thread: _thread,
-        harnessLoadsGlobalFor,
         harness,
         role = MAIN_ROLE,
         slot = 'instructions',
@@ -652,13 +649,7 @@ export function instructionStackSource(
               harnessLoadsGlobal: thread.harnessLoadsGlobal,
               ...(thread.harness ? { harness: thread.harness } : {}),
             }
-          : {
-              role,
-              ...(harness ? { harness } : {}),
-              ...(harnessLoadsGlobalFor
-                ? { harnessLoadsGlobal: harnessLoadsGlobalFor(place.projectId) }
-                : {}),
-            }),
+          : { role, ...(harness ? { harness } : {}) }),
         ...(picks ? { picks } : {}),
         ...(dedupe ? { dedupe } : {}),
         ...place,
@@ -691,7 +682,7 @@ function deliveredPicks(
   return picks;
 }
 
-/** What `compositionSource` and `threadCompositionSource` share: the ladder, dedupe, project and owner. */
+/** The ladder, dedupe, project and owner a thread's composition reads. */
 function ladderOptions(config: FoundryConfig) {
   const settings = config.composition;
   return {
@@ -702,30 +693,6 @@ function ladderOptions(config: FoundryConfig) {
       (projectId ? config.projects[projectId]?.defaults?.kingdomOwnerKey : undefined) ??
       config.defaults.kingdomOwnerKey,
   };
-}
-
-/**
- * The source for one middleware role's slot under `config`: the registered ladder, the role's picks
- * and the harness the global file follows. Every middleware role's slots are this one source.
- * `delivered` names the slots the role actually receives: a slot nobody delivers is not composed, so
- * dedupe never moves text into it.
- */
-export function compositionSource(
-  config: FoundryConfig,
-  id: string,
-  role: string,
-  slot: CompositionSlot,
-  delivered: readonly CompositionSlot[],
-): ContextSource {
-  const harness = workerHarness(config.defaults.provider);
-  return instructionStackSource(id, {
-    ...(harness ? { harness } : {}),
-    harnessLoadsGlobalFor: (projectId) => codexReadsUserHome(config, projectId),
-    role,
-    slot,
-    picks: deliveredPicks(config, role, delivered),
-    ...ladderOptions(config),
-  });
 }
 
 /**

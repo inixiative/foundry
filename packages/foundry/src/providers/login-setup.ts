@@ -332,13 +332,8 @@ export class LoginSetup {
 export function addLogin(draft: FoundryConfig, login: NativeProfileSource): void {
   draft.nativeAuthentication ??= [];
   const sources = draft.nativeAuthentication;
-  // The decision login is the Wardens', not a main-thread login: it doesn't count here.
-  const decision = draft.subscriptionOnly?.decisionSourceId;
   const ofRuntime = sources.filter(
-    (s) =>
-      s.runtime === login.runtime &&
-      s.mode === 'native-profile' &&
-      (s.id !== decision || s.id === draft.defaults.nativeAuthenticationId),
+    (s) => s.runtime === login.runtime && s.mode === 'native-profile',
   );
   if (!ofRuntime.length) {
     const own = defaultProfileSource(login.runtime);
@@ -384,10 +379,6 @@ export function removeLogin(
 ): { remove?: string } {
   const login = draft.nativeAuthentication?.find((s) => s.id === id);
   if (!login) throw Error('No such login');
-  if (draft.subscriptionOnly?.decisionSourceId === id)
-    throw Error(
-      'This is the decision login (subscriptionOnly.decisionSourceId); choose another first',
-    );
   draft.nativeAuthentication = draft.nativeAuthentication!.filter((s) => s.id !== id);
   if (!draft.nativeAuthentication.length) delete draft.nativeAuthentication;
   if (draft.defaults.nativeAuthenticationId === id) delete draft.defaults.nativeAuthenticationId;

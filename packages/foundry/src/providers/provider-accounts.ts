@@ -26,7 +26,7 @@ export interface ProviderAccount {
   ready: boolean;
   issue?: string;
   /** What this Foundry runs on the provider: the main thread and/or decision roles. */
-  uses: Array<'main thread' | 'decisions'>;
+  uses: Array<'main thread'>;
 }
 
 interface Inputs {
@@ -65,29 +65,13 @@ export function providerAccounts(config: FoundryConfig, inputs: Inputs = {}): Pr
         defaults.has(provider.id) || (!!login && nativeAccount(provider.id, login, which).ready);
       if (subscriptionWorker(provider.id)) {
         const runtime = SUBSCRIPTION_WORKERS[provider.id];
-        const decides = subscription?.decision.runtime === runtime;
-        const uses = [
-          ...(main ? (['main thread'] as const) : []),
-          ...(decides ? (['decisions'] as const) : []),
-        ];
+        const uses: ProviderAccount['uses'] = main ? ['main thread'] : [];
         if (!apiTokens) {
-          // The main thread and the decision roles can sit on different profiles of one runtime; check each in use.
-          const profiles = [
-            ...(subscription?.workers[provider.id] ? [subscription.workers[provider.id]!] : []),
-            ...(decides &&
-            subscription &&
-            subscription.decision.id !== subscription.workers[provider.id]?.id
-              ? [subscription.decision]
-              : []),
-          ];
-          const accounts = (profiles.length ? profiles : [defaultProfileSource(runtime)]).map(
-            (profile) => nativeAccount(provider.id, profile, which),
-          );
-          const account = accounts.find((a) => !a.ready) ?? accounts[0]!;
+          const account = nativeAccount(provider.id, login ?? defaultProfileSource(runtime), which);
           const issue = account.issue ?? policyIssue;
           return {
             ...account,
-            ready: accounts.every((a) => a.ready) && !policyIssue,
+            ready: account.ready && !policyIssue,
             uses,
             ...(issue ? { issue } : {}),
           };

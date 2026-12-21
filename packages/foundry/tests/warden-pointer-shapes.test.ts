@@ -27,7 +27,6 @@ test('a ranked pointer: the top name with its why, then the less likely ones wit
     pointer: 'createLock',
     where: 'CONCURRENCY.md § Distributed Lock',
     why: 'exclusion across instances.',
-    level: 'exact',
     candidates: [
       {
         name: 'makeSerializedQueue',
@@ -77,7 +76,7 @@ test('a ranked pointer: the top name with its why, then the less likely ones wit
   });
 });
 
-test('a choose-one set: the fixed caveat, then each sibling with its distinction, on the candidates rung', () => {
+test('a choose-one set: the fixed caveat, then each sibling with its distinction', () => {
   const set = [
     `Choose one: ${CHOOSE_ONE_CAVEAT}`,
     'createLock (CONCURRENCY.md § Distributed Lock) — exclusion across instances',
@@ -88,7 +87,6 @@ test('a choose-one set: the fixed caveat, then each sibling with its distinction
     relevant: true,
     shape: 'choose-one',
     pointer: 'createLock, makeSerializedQueue, db.findForUpdate',
-    level: 'candidates',
     candidates: [
       {
         name: 'createLock',
@@ -103,7 +101,7 @@ test('a choose-one set: the fixed caveat, then each sibling with its distinction
       },
     ],
   });
-  // Capped at three, the excess counted; a header with no members is relevant with no level.
+  // Capped at three, the excess counted; a header with no members is relevant with no names.
   const four = parseWardenPointer([...set, 'claimLane (LANES.md) — latest wins']);
   expect(four.candidates).toHaveLength(3);
   expect(four.unparsed).toBe(1);
@@ -114,10 +112,7 @@ test('a choose-one set: the fixed caveat, then each sibling with its distinction
   });
 });
 
-test('the class rung and non-pointers', () => {
-  expect(
-    parseWardenPointer('Look over here: the primitives listed under locks (CONCURRENCY.md)'),
-  ).toMatchObject({ shape: 'ranked', level: 'class' });
+test('remarks that open no shape are not a pointer', () => {
   expect(parseWardenPointer('Use createLock instead of SET NX.')).toEqual({ relevant: false });
   expect(parseWardenPointer([])).toEqual({ relevant: false });
 });
@@ -130,7 +125,7 @@ test('no field of the parsed pointer is a verdict', () => {
   ])
     for (const key of Object.keys(parseWardenPointer(remarks))) fields.add(key);
   expect([...fields].sort()).toEqual(
-    ['candidates', 'level', 'pointer', 'relevant', 'shape', 'where', 'why'].sort(),
+    ['candidates', 'pointer', 'relevant', 'shape', 'where', 'why'].sort(),
   );
 });
 
@@ -159,7 +154,6 @@ test("a Warden's pointer is read over all its remarks, in the chorus's advice an
     expect(guarded.outcomes[0]!.outcome.status).toBe('answered');
     expect(guarded.findings[0]!.pointer).toMatchObject({
       shape: 'choose-one',
-      level: 'candidates',
     });
     expect(guarded.findings[1]!.pointer).toBeUndefined();
   } finally {

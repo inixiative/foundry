@@ -6,7 +6,7 @@
 /**
  * Setup Wizard — first-run configuration flow.
  * Shows when setupComplete is false/undefined in the config.
- * Steps: Welcome → Providers → Default Provider → Executor Model → Decision Model → Done.
+ * Steps: Welcome → Providers → Default Provider → Executor Model → Done.
  */
 
 import { html, signal, useState } from './lib.js';
@@ -22,11 +22,6 @@ export function checkSetupNeeded(config) {
   }
 }
 
-/** Subscription providers that can run decision roles. Main-thread subscription
- * workers are read from the model registry (`credential === 'subscription'`). */
-const DECISION_SUBSCRIPTION_PROVIDERS = ['claude-code'];
-const isDecisionProvider = (p) =>
-  p.credential !== 'subscription' || DECISION_SUBSCRIPTION_PROVIDERS.includes(p.id);
 // ---------------------------------------------------------------------------
 // Step components
 // ---------------------------------------------------------------------------
@@ -62,7 +57,7 @@ function ProvidersStep({ providers, enabled, onToggle, onNext, onBack }) {
       </p>
       <p class="wizard-desc dim">
         Foundry is subscription-only by default: a Claude Code or Codex main thread
-        and Claude (Haiku 5.5) decisions use your existing logins. A main thread on
+        uses your existing login. A main thread on
         an API-key provider (Gemini, Meta, xAI or the Anthropic/OpenAI APIs) opts
         this install in to API tokens.
       </p>
@@ -137,7 +132,18 @@ function DefaultProviderStep({ providers, enabled, selected, onSelect, onNext, o
   `;
 }
 
-function ExecutorModelStep({ providers, provider, selected, onSelect, onNext, onBack }) {
+function ExecutorModelStep({
+  providers,
+  provider,
+  selected,
+  onSelect,
+  onNext,
+  onBack,
+  saving,
+  error,
+  claudeLoginMissing,
+  onCheckClaudeLogin,
+}) {
   const prov = providers.find((p) => p.id === provider);
   if (!prov) return null;
 
@@ -178,92 +184,6 @@ function ExecutorModelStep({ providers, provider, selected, onSelect, onNext, on
           : null
       }
 
-      <div class="wizard-actions">
-        <button class="wizard-btn" onClick=${onBack}>Back</button>
-        <button class="wizard-btn primary" onClick=${onNext} disabled=${!selected}>Next</button>
-      </div>
-    </div>
-  `;
-}
-
-function DecisionModelStep({
-  providers,
-  enabledProviders,
-  provider,
-  selected,
-  onSelect,
-  onSelectProvider,
-  onNext,
-  onBack,
-  saving,
-  error,
-  claudeLoginMissing,
-  onCheckClaudeLogin,
-}) {
-  const tierColors = { fast: 'var(--ok)', standard: 'var(--shared)', powerful: 'var(--accent)' };
-  const availableProviders = providers.filter(
-    (p) => enabledProviders.includes(p.id) && isDecisionProvider(p),
-  );
-  const prov = availableProviders.find((p) => p.id === provider);
-
-  return html`
-    <div class="wizard-step">
-      <h2 class="wizard-heading">Decision Model</h2>
-      <p class="wizard-desc">
-        Your messages go straight to the executor: nothing runs before it by default.
-        This model is for Foundry's own small decisions, such as feedback routing. A project's
-        Wardens run on its hosted Chorus instead. A fast, cheap model works best here.
-      </p>
-
-      ${
-        availableProviders.length > 1
-          ? html`
-        <div class="wizard-provider-tabs">
-          ${availableProviders.map(
-            (p) => html`
-            <button
-              key=${p.id}
-              class="wizard-tab ${provider === p.id ? 'active' : ''}"
-              onClick=${() => onSelectProvider(p.id)}
-            >${p.label.split(' ')[0]}</button>
-          `,
-          )}
-        </div>
-      `
-          : null
-      }
-
-      ${
-        prov
-          ? html`
-        <div class="wizard-options">
-          ${prov.models.map(
-            (m) => html`
-            <button
-              key=${m.id}
-              class="wizard-option ${selected === m.id ? 'selected' : ''}"
-              onClick=${() => onSelect(m.id)}
-            >
-              <span class="wizard-option-label">${m.label}</span>
-              <span class="wizard-option-tier" style="color: ${tierColors[m.tier]}">${m.tier}</span>
-              ${m.trainsOnInput ? html`<span class="wizard-option-trains">trains on your data</span>` : null}
-              <span class="wizard-option-desc mono">${m.id}</span>
-            </button>
-          `,
-          )}
-        </div>
-      `
-          : html`
-        <p class="wizard-error" role="alert">
-          None of your enabled providers can run decision roles. Go back and enable Claude Code, Codex, or an API provider.
-        </p>
-      `
-      }
-
-      <p class="wizard-desc dim">
-        Each agent can be individually configured with its own provider, model, and settings later.
-      </p>
-
       ${
         claudeLoginMissing
           ? html`<p class="wizard-error" role="alert">
@@ -281,7 +201,7 @@ function DecisionModelStep({
             ? html`<button class="wizard-btn" onClick=${onCheckClaudeLogin} disabled=${saving}>Check again</button>`
             : null
         }
-        <button class="wizard-btn primary" onClick=${onNext} disabled=${!prov || !selected || saving || !!claudeLoginMissing}>
+        <button class="wizard-btn primary" onClick=${onNext} disabled=${!selected || saving || !!claudeLoginMissing}>
           ${saving ? 'Saving...' : 'Finish Setup'}
         </button>
       </div>
@@ -289,18 +209,9 @@ function DecisionModelStep({
   `;
 }
 
-function DoneStep({
-  providers,
-  enabledProviders,
-  provider,
-  executorModel,
-  decisionProvider,
-  decisionModel,
-}) {
+function DoneStep({ providers, enabledProviders, provider, executorModel }) {
   const execProv = providers.find((p) => p.id === provider);
   const execMod = execProv?.models.find((m) => m.id === executorModel);
-  const classProv = providers.find((p) => p.id === decisionProvider);
-  const classMod = classProv?.models.find((m) => m.id === decisionModel);
   const enabledNames = enabledProviders
     .map((id) => providers.find((p) => p.id === id)?.label)
     .filter(Boolean);
@@ -317,10 +228,6 @@ function DoneStep({
         <div class="wizard-summary-row">
           <span class="wizard-summary-label">Executor</span>
           <span class="wizard-summary-value">${execMod?.label || executorModel}</span>
-        </div>
-        <div class="wizard-summary-row">
-          <span class="wizard-summary-label">Decisions</span>
-          <span class="wizard-summary-value">${classMod?.label || decisionModel}${decisionProvider !== provider ? ` (${classProv?.label?.split(' ')[0]})` : ''}</span>
         </div>
       </div>
       <p class="wizard-desc dim">
@@ -347,14 +254,12 @@ async function patchSettings(section, body) {
 
 export function Wizard() {
   const isOpen = wizardOpen.value;
-  // 0=welcome, 1=enable providers, 2=default provider, 3=executor model, 4=decision model, 5=done
+  // 0=welcome, 1=enable providers, 2=default provider, 3=executor model, 4=done
   const [step, setStep] = useState(0);
   const [providers, setProviders] = useState([]);
   const [enabledProviders, setEnabledProviders] = useState(['claude-code']);
   const [defaultProvider, setDefaultProvider] = useState('claude-code');
   const [executorModel, setExecutorModel] = useState('fable');
-  const [decisionProvider, setDecisionProvider] = useState('');
-  const [decisionModel, setDecisionModel] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   // The Claude login's local state (`/api/providers/accounts`): a Claude Code main thread needs it.
@@ -416,46 +321,11 @@ export function Wizard() {
   const isSubscriptionWorker = (id, list = providers) =>
     list.some((p) => p.id === id && p.credential === 'subscription');
 
-  const handleExecutorNext = () => {
-    // Subscription default: Claude Haiku 5.5 on Claude Code, else the first enabled
-    // decision-capable provider. Never default decisionProvider to a main-thread-only worker.
-    const decisionEligible = providers.filter(
-      (p) => enabledProviders.includes(p.id) && isDecisionProvider(p),
-    );
-    if (!decisionEligible.some((p) => p.id === decisionProvider)) {
-      const pick =
-        (isSubscriptionWorker(defaultProvider)
-          ? decisionEligible.find((p) => p.id === 'claude-code')
-          : undefined) ??
-        decisionEligible.find((p) => p.id === defaultProvider) ??
-        decisionEligible[0];
-      if (pick) {
-        setDecisionProvider(pick.id);
-        const fast =
-          pick.id === 'claude-code'
-            ? pick.models.find((m) => m.id === 'claude-haiku-5-5')
-            : pick.models.find((m) => m.tier === 'fast');
-        setDecisionModel(fast?.id || pick.models[0]?.id || '');
-      } else {
-        setDecisionProvider('');
-        setDecisionModel('');
-      }
-    }
-    setStep(4);
-  };
-
-  const handleDecisionProviderChange = (id) => {
-    setDecisionProvider(id);
-    const prov = providers.find((p) => p.id === id);
-    const fast = prov?.models.find((m) => m.tier === 'fast');
-    setDecisionModel(fast?.id || prov?.models[0]?.id || '');
-  };
-
   const close = () => {
     wizardOpen.value = false;
   };
 
-  // Saves from the decision-model step: the success screen shows only once every save landed, and a
+  // Saves from the executor-model step: the success screen shows only once every save landed, and a
   // failure leaves the step editable with the reason.
   const handleFinish = async () => {
     setSaving(true);
@@ -480,20 +350,13 @@ export function Wizard() {
       }
       await patchSettings('vendors', vendors);
 
-      // A subscription worker with Claude decisions stays subscription-only; any other choice opts in to API tokens.
-      const subscription =
-        isSubscriptionWorker(defaultProvider, registry.providers) &&
-        decisionProvider === 'claude-code';
-      await patchSettings('apiTokens', { enabled: !subscription });
-      if (subscription) await patchSettings('subscriptionOnly', { model: decisionModel });
+      // A subscription worker stays subscription-only; any other worker opts in to API tokens.
+      await patchSettings('apiTokens', {
+        enabled: !isSubscriptionWorker(defaultProvider, registry.providers),
+      });
 
       // Update defaults — executor model is the global default
-      await patchSettings('defaults', {
-        provider: defaultProvider,
-        model: executorModel,
-        decisionProvider: subscription ? 'subscription-decisions' : decisionProvider,
-        decisionModel,
-      });
+      await patchSettings('defaults', { provider: defaultProvider, model: executorModel });
 
       // Mark setup complete
       const complete = await fetch('/api/setup/complete', {
@@ -503,7 +366,7 @@ export function Wizard() {
       if (!complete.ok) throw new Error('Marking setup complete failed');
 
       setSaving(false);
-      setStep(5);
+      setStep(4);
       showToast('Setup complete. Add a project to get started', 'ok');
 
       // Close wizard after a brief pause
@@ -515,7 +378,7 @@ export function Wizard() {
     }
   };
 
-  const totalSteps = 6;
+  const totalSteps = 5;
 
   return html`
     <${Modal} title="Setup" onClose=${close} dismissOnBackdrop=${false} class="wizard-panel">
@@ -564,24 +427,8 @@ export function Wizard() {
             provider=${defaultProvider}
             selected=${executorModel}
             onSelect=${setExecutorModel}
-            onNext=${handleExecutorNext}
-            onBack=${() => (enabledProviders.length === 1 ? setStep(1) : setStep(2))}
-          />
-        `
-            : null
-        }
-        ${
-          step === 4
-            ? html`
-          <${DecisionModelStep}
-            providers=${providers}
-            enabledProviders=${enabledProviders}
-            provider=${decisionProvider}
-            selected=${decisionModel}
-            onSelect=${setDecisionModel}
-            onSelectProvider=${handleDecisionProviderChange}
             onNext=${handleFinish}
-            onBack=${() => setStep(3)}
+            onBack=${() => (enabledProviders.length === 1 ? setStep(1) : setStep(2))}
             saving=${saving}
             error=${error}
             claudeLoginMissing=${
@@ -595,15 +442,13 @@ export function Wizard() {
             : null
         }
         ${
-          step === 5
+          step === 4
             ? html`
           <${DoneStep}
             providers=${providers}
             enabledProviders=${enabledProviders}
             provider=${defaultProvider}
             executorModel=${executorModel}
-            decisionProvider=${decisionProvider}
-            decisionModel=${decisionModel}
           />
         `
             : null

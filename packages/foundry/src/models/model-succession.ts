@@ -256,16 +256,10 @@ export class ModelSuccession {
   }
 }
 
-const isModelKey = (key: string) => key === 'model' || /[a-z]Model$/.test(key);
-
-/** The provider key paired with a model key: `decisionModel` → `decisionProvider`. */
-const pairedProviderKey = (key: string) =>
-  key === 'model' ? undefined : `${key.slice(0, -'Model'.length)}Provider`;
-
 /**
- * The settings naming a retired model, walked over the whole config: each string under a model key
- * is read against its paired provider key (`decisionModel` against `decisionProvider`), else
- * its object's `provider` (or `worker`), else the nearest one above, else `defaults.provider`. A
+ * The settings naming a retired model, walked over the whole config: each string under a `model` key
+ * is read against its object's `provider` (or `worker`), else the nearest one above, else
+ * `defaults.provider`. A
  * model that provider does not list is read against the one provider that lists it; listed by
  * several or none, it is left as it is. With `apply`, each one with a successor is replaced in
  * place.
@@ -297,10 +291,8 @@ export function settingSuccessions(
     const scope = scopeOf(record, above);
     for (const [key, value] of Object.entries(record)) {
       const at = path ? `${path}.${key}` : key;
-      if (typeof value === 'string' && isModelKey(key)) {
-        const paired = pairedProviderKey(key);
-        const own = paired ? record[paired] : undefined;
-        const provider = providerOf(value, typeof own === 'string' ? own : scope);
+      if (typeof value === 'string' && key === 'model') {
+        const provider = providerOf(value, scope);
         if (!provider) continue;
         const retirement = readModelRetirement(provider, value, registry);
         if (!retirement.retired) continue;

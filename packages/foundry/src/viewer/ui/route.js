@@ -48,7 +48,7 @@ export const FOUNDRY_SETTINGS = [
     'Providers',
     null,
     false,
-    ['vendors', 'apiTokens', 'defaults', 'subscriptionOnly', 'nativeAuthentication'],
+    ['vendors', 'apiTokens', 'defaults', 'nativeAuthentication'],
   ],
   [
     'kingdom',

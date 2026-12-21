@@ -5,10 +5,10 @@
  */
 import type { Hono } from 'hono';
 import type { ChorusHostState, ProjectChorusStatus } from '../../providers/chorus-remotes';
+import { chorusHostsHealth } from '../chorus-hosts-health';
 import type { ConfigStore } from '../config';
-import { wardenHostHealth } from '../warden-host-health';
 
-export interface WardenHostHealthRouteDeps {
+export interface ChorusHostsHealthRouteDeps {
   readonly configStore: ConfigStore;
   /** Whether a project's threads have Wardens, and why not, read live. */
   readonly status: (projectId: string) => ProjectChorusStatus;
@@ -19,13 +19,13 @@ export interface WardenHostHealthRouteDeps {
 }
 
 /**
- * `GET /api/warden-hosts/health[?project=<id>][&fresh=1]`: every project's hosted Chorus health
- * (`viewer/warden-host-health.ts`). `fresh=1` asks each hosted Chorus first instead of the last poll's
+ * `GET /api/chorus-hosts/health[?project=<id>][&fresh=1]`: every project's hosted Chorus health
+ * (`viewer/chorus-hosts-health.ts`). `fresh=1` asks each hosted Chorus first instead of the last poll's
  * answer. 200 with `ok` saying whether every chorus is healthy (`foundry doctor --chorus`); 404 for
  * a `project` this Foundry does not have.
  */
-export function registerWardenHostHealthRoutes(app: Hono, deps: WardenHostHealthRouteDeps) {
-  app.get('/api/warden-hosts/health', async (c) => {
+export function registerChorusHostsHealthRoutes(app: Hono, deps: ChorusHostsHealthRouteDeps) {
+  app.get('/api/chorus-hosts/health', async (c) => {
     await deps.configStore.load();
     const config = deps.configStore.config;
     const only = c.req.query('project');
@@ -42,6 +42,6 @@ export function registerWardenHostHealthRoutes(app: Hono, deps: WardenHostHealth
         projects.filter((p) => p.status.on).map((project) => check(project.projectId)),
       );
     }
-    return c.json(wardenHostHealth(projects, deps.hosts?.()));
+    return c.json(chorusHostsHealth(projects, deps.hosts?.()));
   });
 }

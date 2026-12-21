@@ -61,7 +61,7 @@ export interface ChorusRegion {
 }
 
 /** A chorus call of the moment that brought back no result: the Wardens were not heard. */
-export interface UnansweredCall {
+export interface UnansweredCallLine {
   readonly operation: string;
   readonly kind: string;
   readonly reason: string;
@@ -88,7 +88,7 @@ export type TimelineStep =
       at: number | null;
       trigger: string;
       regions: ChorusRegion[];
-      unanswered: UnansweredCall[];
+      unanswered: UnansweredCallLine[];
     }
   | {
       kind: 'plan';
@@ -139,7 +139,7 @@ export type TimelineStep =
       }[];
       notes: { severity: string; description: string; location?: string }[];
       failed: string[];
-      unanswered: UnansweredCall[];
+      unanswered: UnansweredCallLine[];
     }
   | {
       kind: 'feedback';
@@ -196,7 +196,7 @@ function pointerKey(region: string, said: readonly string[]): string | null {
 }
 
 /** A row's calls that brought back no result, as the strip and the turn view say them. */
-const unansweredCalls = (record: Record<string, unknown>): UnansweredCall[] =>
+const unansweredCalls = (record: Record<string, unknown>): UnansweredCallLine[] =>
   (Array.isArray(record.unanswered) ? record.unanswered.filter(isObject) : []).map((call) => ({
     operation: str(call.operation) ?? '',
     kind: str(call.kind) ?? '',

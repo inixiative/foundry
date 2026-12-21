@@ -5970,10 +5970,6 @@ a.thread-ref:hover {
   background: var(--ok-dim);
   color: var(--ok);
 }
-.model-badge.decision {
-  background: var(--accent-dim);
-  color: var(--accent);
-}
 @media (max-width: 700px) {
   .vendor-models thead {
     display: none;
@@ -9943,8 +9939,7 @@ a.thread-ref:hover {
 .machine-process-open:hover {
   color: var(--accent);
 }
-.machine-status-dot.is-daemon,
-.machine-status-dot.is-warden-host {
+.machine-status-dot.is-daemon {
   background: var(--ok);
 }
 .machine-status-dot.is-thread,

@@ -536,7 +536,7 @@ export function registerRuntimeRoutes(
     const views = items
       .filter((item) => threadId === undefined || item.origin.threadId === threadId)
       .filter((item) => inbox === undefined || item.inbox === inbox)
-      .map((item) => feedbackView(feedback, item))
+      .map((item) => feedbackView(item))
       .filter((view) => !attention || view.attention === attention)
       .sort(attention ? byAttention : newestFirst);
     return c.json({ items: views });
@@ -587,7 +587,7 @@ export function registerRuntimeRoutes(
           surface: typeof body.surface === 'string' ? body.surface.slice(0, 80) : 'viewer',
         },
       });
-      return c.json({ item: feedbackView(feedback, item) }, 201);
+      return c.json({ item: feedbackView(item) }, 201);
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
     }
@@ -606,7 +606,7 @@ export function registerRuntimeRoutes(
       return c.json({ error: 'itemIds lists one or more item ids' }, 400);
     try {
       const changed = feedback.setInbox(ids as string[], body.status, localOperator());
-      return c.json({ items: changed.map((item) => feedbackView(feedback, item)) });
+      return c.json({ items: changed.map((item) => feedbackView(item)) });
     } catch (error) {
       return c.json({ error: (error as Error).message }, 404);
     }
@@ -615,7 +615,7 @@ export function registerRuntimeRoutes(
     const feedback = deps.feedback;
     const item = feedback?.lifecycle.get(c.req.param('itemId'));
     if (!feedback || !item) return c.json({ error: 'feedback item not found' }, 404);
-    return c.json({ item: feedbackView(feedback, item), uses: feedback.uses(item.id) });
+    return c.json({ item: feedbackView(item) });
   });
   // Answer an item's open tuning prompt; validated before it settles (an invalid edit is refused here).
   app.post('/api/feedback/:itemId/answer', async (c) => {
@@ -657,7 +657,7 @@ export function registerRuntimeRoutes(
     if (typeof body.changeId !== 'string') return c.json({ error: 'changeId is required' }, 400);
     try {
       const item = feedback.undo(c.req.param('itemId'), body.changeId);
-      return c.json({ item: feedbackView(feedback, item) });
+      return c.json({ item: feedbackView(item) });
     } catch (error) {
       return c.json({ error: (error as Error).message }, 409);
     }

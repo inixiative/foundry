@@ -51,7 +51,7 @@ A Foundry thread is the root of a tree. Each **node** is one conversation: the m
 | Advice and guard rows carry `segments.{instructions, domainKnowledge, threadKnowledge}` as full text, plus `request.messages`, the exact provider input. | `packages/foundry/src/agents/flow-orchestrator.ts:636-698` | Since 2026-12-21 a row holds the one `chorus.*` request as sent and each Warden's answer; Foundry holds no composed Warden text. |
 | SUBAGENTS.md proposes `handoff` / `handoff-return` phase rows and `ThreadMeta.{parentTurnId, spawn, depth}`. | Oracle `docs/foundry/reference/SUBAGENTS.md` §4 | Reused unchanged. This spec only says how they reach Archive. |
 | **Prerequisite.** agent-session's main-session path ignores `task_started` and `parent_tool_use_id`: only `as/claude-subagents.ts:1049` reads task frames. Codex collab items become `unsupported` (`as/codex-session.ts:1803`). | agent-session | SUBAGENTS.md §8 step 1, plus Codex `collabAgentToolCall` support, land first. |
-| FEEDBACK-LOOP L5 exposure searches the text in advice and guard rows (`phasesContaining`). | Foundry | A Warden's context is the hosted Chorus's, so its calls no longer expose a feedback line here; how exposure is counted now is open. |
+| FEEDBACK-LOOP L5 exposure searched the text in advice and guard rows. | Foundry | Removed 2026-12-21: a Warden's context is the hosted Chorus's, so Foundry counts no exposure. |
 | Archive RETENTION.md §3.3 proposes `lineage {kind: subagent \| handoff \| fork, parentKey, …}`. The shipped schema uses `parentSessionId`. | `archive/docs/RETENTION.md` | Amend RETENTION to the shape below. Keep the shipped `parentSessionId` (receivers ≥0.14 already parse it); `handoff` is A.7 question 6. |
 
 ## A.3 Record shapes
@@ -118,7 +118,7 @@ Real `LocalSessionStore`, a real local Archive (Compose test DB), cassettes for 
 
 1. **Depth.** Main thread → subagent A → sub-subagent B. Three snapshots. B's `parentSessionId` is A's, not the root's. All three carry the root's `rootSessionId`. `tree(root)` returns root, A, B in spawn order.
 2. **Reduced entry.** A turn with 6 Wardens (4 `NO_COMMENT`, 2 contribute). After the turn ends, the node's snapshot has 6 `mw:` entries. None contains a `messages` key. Each is under 2 KB. The 2 contributions carry their result text.
-3. **NO_COMMENT is recorded.** A `no-comment` entry is present with `result: null`. Oracle's exposure count (FEEDBACK-LOOP L5) needs the denominator.
+3. **NO_COMMENT is recorded.** A `no-comment` entry is present with `result: null`. The silence rate needs the denominator.
 4. **Compaction timing.**
    - Before the turn ends, there is no `middleware-reduced` row, and capture holds no `mw:` entry for the turn.
    - After it ends, there is one reduced row per call, every raw row still passes its checksum, and the turn detail route shows both.
@@ -165,7 +165,6 @@ Also: *"I think the Foundry needs to tie those things together somehow. If it's 
 - Raw rows are immutable, and their checksums still verify.
 - On start, `compactClosedTurns` reduces every closed turn that has middleware rows newer than its reduced rows, `interrupted` turns included. That covers a late guard outcome too.
 - `journal.rawMiddlewareDays` (default 30, a setting) controls `pruneRawMiddleware`. It deletes raw rows of closed, reduced turns once they are older than the window, then sweeps journal content nothing references. It runs on start and every 6 hours.
-- Exposure (FEEDBACK-LOOP L5) is counted from raw rows that hold the line's text; Wardens' context is no longer among them.
 - Gate rows stay raw: they are small and carry no composed input.
 
 **Capture:**

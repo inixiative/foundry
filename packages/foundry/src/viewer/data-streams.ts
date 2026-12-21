@@ -390,23 +390,18 @@ export function createViewerStreams(deps: {
       const sent = new Map<string, string>();
       const send = (item: FeedbackItem) => {
         if (!service || !inScope(item)) return;
-        const view = feedbackView(service, item);
+        const view = feedbackView(item);
         const text = JSON.stringify(view);
         if (sent.get(item.id) === text) return;
         sent.set(item.id, text);
         append({ item: view });
       };
       feedbackSinks.add(send);
-      // A journalled turn may carry a Warden call with an applied rule in front of it: re-count uses.
-      const unsubscribe = eventStream.subscribe((event) => {
-        if (event.kind !== 'journal' || !service) return;
-        for (const item of service.lifecycle.items) if (item.changes.length) send(item);
-      });
       return {
         snapshot() {
           if (!service) return { projectId, items: [] };
           const items = service.lifecycle.items.filter(inScope).map((item) => {
-            const view = feedbackView(service, item);
+            const view = feedbackView(item);
             sent.set(item.id, JSON.stringify(view));
             return view;
           });
@@ -414,7 +409,6 @@ export function createViewerStreams(deps: {
         },
         stop() {
           feedbackSinks.delete(send);
-          unsubscribe();
         },
       };
     },

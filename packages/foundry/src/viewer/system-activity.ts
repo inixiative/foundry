@@ -16,8 +16,8 @@ export function chorusHostActivity(
   state: ChorusHostState,
 ): SystemActivity {
   const base = {
-    key: `project-wardens:${projectId}`,
-    source: 'project-wardens',
+    key: `chorus-host:${projectId}`,
+    source: 'chorus-host',
     projectId,
     progress: { done: state.held, total: state.expected },
   };

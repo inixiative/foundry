@@ -1,12 +1,12 @@
 /**
  * @atlas
  * @kind service
- * @partOf feature:viewer, feature:wardens
+ * @partOf feature:viewer
  */
 /**
  * The machine's process table, read once from `ps`: every process with its parent, resident memory,
- * CPU, age and command line. The project Warden hosts read their memory from it and the Status
- * view's process list (`viewer/machine-processes.ts`) reads the daemon's tree from it.
+ * CPU, age and command line. The Status view's process list (`viewer/machine-processes.ts`) reads the
+ * daemon's tree from it.
  */
 
 export interface ProcessRow {
@@ -74,21 +74,4 @@ export function childrenByParent(table: readonly ProcessRow[]): Map<number, Proc
     else children.set(row.ppid, [row]);
   }
   return children;
-}
-
-/** `pid` and every process below it. */
-export function processTree(table: readonly ProcessRow[], pid: number): ProcessRow[] {
-  const children = childrenByParent(table);
-  const root = table.find((row) => row.pid === pid);
-  if (!root) return [];
-  const seen = new Set<number>();
-  const out: ProcessRow[] = [];
-  const walk = (row: ProcessRow) => {
-    if (seen.has(row.pid)) return;
-    seen.add(row.pid);
-    out.push(row);
-    for (const child of children.get(row.pid) ?? []) walk(child);
-  };
-  walk(root);
-  return out;
 }

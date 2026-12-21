@@ -328,6 +328,35 @@ test('a restart pauses a dispatched native turn: stopped, its continuation held 
   }
 });
 
+test('a restart pause that reaches a turn already finishing cancels its continuation once, and the turn ends on its own', async () => {
+  const dir = await mkdtemp(resolve('.foundry/qa/turn-pause-'));
+  const f = await liveWatchFixture(dir);
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const first = f.send('native-finishing');
+    expect((await first.response).status).toBe(202);
+    await until(
+      () => f.attempts.length === 1 && f.attempts[0].native.dispatch === 'attempted',
+      'dispatched',
+    );
+    // The native answer has arrived, so the runtime has nothing left to stop.
+    f.attempts[0].observeTerminal(false);
+    f.sessions[0].interruptNative = async () => 'no-turn';
+    f.viewer.restartRoll.offerUpdate({ candidate: 'cand', pauseAfterMs: 0, restart: () => {} });
+    await until(() => f.viewer.localStore!.heldForRestart().length === 0, 'continuation cancelled');
+    f.attempts[0].finish();
+    expect(await first.done).toMatchObject({ type: 'done' });
+    // The finished turn stops its continuation again; one already cancelled needs no stop.
+    await Bun.sleep(20);
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await f.close();
+  }
+});
+
 test('a runtime that cannot stop a turn is not paused: nothing is queued, it runs on', async () => {
   const dir = await mkdtemp(resolve('.foundry/qa/turn-pause-'));
   const f = await liveWatchFixture(dir, { interruptible: false });

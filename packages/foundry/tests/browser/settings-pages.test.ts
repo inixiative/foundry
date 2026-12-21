@@ -154,7 +154,6 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
     expect(await xai.locator('.mode-chip').first().textContent()).toBe('Subscription: coming soon');
     const google = page.locator('.vendor-row[data-vendor="google"]');
     expect(await google.locator('.mode-chip').first().textContent()).toBe('Subscription: off');
-    expect(await page.locator('.decision-hint').textContent()).toContain('Wardens');
 
     // Expanding a vendor shows each mode's models; a model becomes the default in one click.
     const openai = page.locator('.vendor-row[data-vendor="openai"]');
@@ -168,11 +167,6 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
     await astra.locator('.model-badge.default').waitFor();
     const settings = await (await fetch(`${origin}/api/settings`)).json();
     expect(settings.defaults).toMatchObject({ provider: 'codex', model: 'gpt-6-astra' });
-    // API decisions need API keys on; the button says so instead of failing.
-    const apiLuna = openai
-      .locator('.vendor-mode[data-mode="api"] .vendor-model', { hasText: 'gpt-6-luna' })
-      .getByRole('button', { name: 'Set as decision model' });
-    expect(await apiLuna.isDisabled()).toBe(true);
 
     // A vendor's switch turns all its modes off; the setting is saved per vendor, and the vendor
     // moves under "Add a provider".

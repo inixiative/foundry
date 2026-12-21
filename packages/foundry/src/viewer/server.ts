@@ -93,7 +93,8 @@ import { ConfigStore, DEFAULT_RAW_MIDDLEWARE_DAYS, threadOnMerge } from './confi
 import { threadRoleOf } from './config-resolve';
 import { createViewerStreams } from './data-streams';
 import { directLoopback, sameOrigin } from './request-auth';
-import { RequestRefusedError } from './request-refused-error';
+import { respondToRouteError } from './respond-to-route-error';
+import { registerChorusHostsHealthRoutes } from './routes/chorus-hosts-health';
 import { registerControlRoutes } from './routes/control';
 import { registerConversationRoutes } from './routes/conversations';
 import { registerDaemonUpdateRoutes } from './routes/daemon-update';
@@ -107,7 +108,6 @@ import { registerModelRoutes } from './routes/models';
 import { registerProfileRoutes } from './routes/profile';
 import { registerRuntimeRoutes, type WorkerSessions } from './routes/runtime';
 import { registerScheduleRoutes } from './routes/schedules';
-import { registerWardenHostHealthRoutes } from './routes/warden-host-health';
 import {
   CUSTOM_UI_PATH_PREFIX,
   customThemeCss,
@@ -139,7 +139,7 @@ export interface ViewerConfig {
   chorusHosts?: () => Record<string, ChorusHostState>;
   /** Whether a project's threads have Wardens, and why not (`projectChorusStatus`), read live. */
   chorusStatus?: (projectId: string) => ProjectChorusStatus;
-  /** Ask a project's hosted Chorus how it stands now (`chorusRemotes.check`), for `/api/warden-hosts/health?fresh=1`. */
+  /** Ask a project's hosted Chorus how it stands now (`chorusRemotes.check`), for `/api/chorus-hosts/health?fresh=1`. */
   chorusCheck?: (projectId: string) => Promise<void>;
   /** Every native session binding (`FileExternalSessionStore.all`), for Status → Processes. */
   sessionBindings?: () => Promise<ReadonlyArray<{ threadId: string; externalSessionId: string }>>;
@@ -198,11 +198,7 @@ export interface ViewerConfig {
 export function createViewer(config: ViewerConfig) {
   const { harness, eventStream, interventions, port = 4500 } = config;
   const app = new Hono();
-  app.onError((error, c) => {
-    if (error instanceof RequestRefusedError) return c.json({ error: error.message }, error.status);
-    console.error(`[Viewer] ${c.req.method} ${c.req.path} failed: ${error.message}`);
-    return c.json({ error: error.message }, 500);
-  });
+  app.onError(respondToRouteError);
   const configDir = resolve(config.configDir ?? config.configStore?.directory ?? '.foundry');
   const kingdom = new KingdomInstallationConnections(config.kingdomIntegrations ?? [], {
     configDir,
@@ -1011,7 +1007,7 @@ export function createViewer(config: ViewerConfig) {
       projectChorusStatus(configStore.config.projects[projectId]?.chorus?.enabled === true, {
         reason: 'this viewer is not connected to a running Foundry',
       }));
-  registerWardenHostHealthRoutes(app, {
+  registerChorusHostsHealthRoutes(app, {
     configStore,
     status: chorusStatus,
     ...(config.chorusHosts ? { hosts: config.chorusHosts } : {}),

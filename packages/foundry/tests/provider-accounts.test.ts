@@ -42,7 +42,7 @@ const enable = (config: ReturnType<typeof defaultConfig>, ...ids: string[]) => {
   }
 };
 
-test('subscription mode reports the main-thread and decision profiles where they live', () => {
+test('subscription mode reports each main-thread login where it lives', () => {
   const config = defaultConfig();
   const worker = privateProfile();
   config.nativeAuthentication = [
@@ -70,9 +70,9 @@ test('subscription mode reports the main-thread and decision profiles where they
     source: 'profile',
     detail: worker,
     ready: true,
-    uses: ['main thread', 'decisions'],
+    uses: ['main thread'],
   });
-  // Codex is on with a login: a thread may run on it; its Wardens decide on the Claude login.
+  // Codex is on with a login: a thread may run on it.
   expect(accounts.codex).toMatchObject({ source: 'login', uses: ['main thread'] });
   expect(accounts.anthropic).toMatchObject({
     source: 'none',
@@ -81,7 +81,7 @@ test('subscription mode reports the main-thread and decision profiles where they
   });
 });
 
-test('by default the Claude login runs both the main thread and the decisions', () => {
+test('a worker with a login here runs main threads', () => {
   const config = defaultConfig();
   enable(config, 'claude-code', 'codex');
   const accounts = () =>
@@ -89,7 +89,7 @@ test('by default the Claude login runs both the main thread and the decisions', 
       providerAccounts(config, { which: onPath, environment: {} }).map((a) => [a.provider, a]),
     );
   homeWithLogins('.claude', '.codex');
-  expect(accounts()['claude-code']!.uses).toEqual(['main thread', 'decisions']);
+  expect(accounts()['claude-code']!.uses).toEqual(['main thread']);
   // Codex is on with its login here: any thread may choose it as its worker.
   expect(accounts().codex!.uses).toEqual(['main thread']);
   // On without a login here, it runs no main thread.
@@ -151,42 +151,4 @@ test('a missing CLI makes a login unready', () => {
     (a) => a.provider === 'claude-code',
   );
   expect(account).toMatchObject({ ready: false, issue: 'The claude CLI is not on PATH' });
-});
-
-test('a broken decision profile on the main runtime is never reported ready', () => {
-  const config = defaultConfig();
-  const worker = privateProfile();
-  const id = () => Bun.randomUUIDv7();
-  config.nativeAuthentication = [
-    {
-      id: id(),
-      integrationId: id(),
-      runtime: 'claude',
-      mode: 'native-profile',
-      profileDirectory: worker,
-    },
-    {
-      id: id(),
-      integrationId: id(),
-      runtime: 'claude',
-      mode: 'native-profile',
-      profileDirectory: join(worker, '..', 'missing-decision-profile'),
-    },
-  ];
-  config.defaults = {
-    ...config.defaults,
-    provider: 'claude-code',
-    nativeAuthenticationId: config.nativeAuthentication[0]!.id,
-  };
-  config.subscriptionOnly = {
-    decisionSourceId: config.nativeAuthentication[1]!.id,
-    model: 'sonnet',
-  };
-  enable(config, 'claude-code');
-
-  const account = providerAccounts(config, { which: onPath }).find(
-    (a) => a.provider === 'claude-code',
-  );
-  expect(account?.ready).toBe(false);
-  expect(account?.issue).toBeTruthy();
 });

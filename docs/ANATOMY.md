@@ -120,12 +120,6 @@ One sheet naming every part of Foundry, so people and agents use the same words.
 | call outcomes | How one Warden's answer ended: `answered`, `failed` or `not-sent`, with why. | `CallOutcome`, `packages/core/src/call-outcome.ts` | live |
 | Herald | A region role for live data (what other agents and teammates are doing), beside Wardens' static knowledge. The socket exists (`chorus.heralds`); nothing reads it. | The Herald class moved to the private chorus repo, packages/heralds/reference/ (2026-11-18, R-2026-11-18-27), and was deleted there on 2026-12-21; the `chorus.heralds` settings, `ask_herald` and the heralds skill stay as placeholders | proposed |
 
-## The decision profile
-
-| Term | What and why | Where | Status |
-|---|---|---|---|
-| decision model | The recorded model for tool-less decision calls (`claude-haiku-5-5`). Since the Wardens left on 2026-12-21 nothing in Foundry runs on it. | `defaults.decisionModel`, `subscriptionOnly.model`; [subscription-decisions.md](subscription-decisions.md) | off (no caller) |
-
 ## Other roles in code
 
 | Term | What and why | Where | Status |
@@ -225,6 +219,8 @@ Oracle is the test harness: it replays real work against Foundry and measures wh
 |---|---|---|
 | Foundry's own Wardens: the `Warden` class, `@inixiative/foundry/classify`, the charters, region rosters and the Chorus working copy, project Warden hosts, the decision login host, the post-work review and thread knowledge, composition versions | One `chorus.*` call per moment to the project's hosted Chorus (R-2026-12-21-03, R-2026-12-21-06) | 2026-12-21 |
 | Dev mode's direct Chorus and Oracle (`__devMode`, `__chorus`, `__oracle`) | Kingdom's relay, the only path | 2026-12-21 |
+| The decision profile (`subscriptionOnly`, `defaults.decisionProvider`, `defaults.decisionModel`, the setup wizard's decision step, "Set as decision model") | Nothing: Foundry makes no decision call; Wardens choose their models on the hosted Chorus | 2026-12-21 |
+| Feedback exposure (the `in use` and `holding` stages, the confidence figure, "N Warden calls had it") | Nothing: a Warden's context is the hosted Chorus's, so Foundry cannot count it | 2026-12-21 |
 | The hand-named Warden roster (Docs, Convention, Security, Architecture, Memory, …) and its advise-style charter | Region Wardens, one per region, under the point charter. Settings declare only executors. | 2026-10-17 |
 | `chorus.source: "regions"` | `chorus.enabled: true` | 2026-10-17 |
 | The primed pool (`createPrimedPool`, `primedSessions`, `subscriptionOnly.decisionRuntime` `claude` / `codex` / `claude-project`, Codex decisions, `hedgeAfterMs`), `foundry repeats` and `foundry-acp repeats` (with `foundry-acp setup`'s report step and the `foundry` command), and the charter eval that ran on the pool (`scripts/evals/warden-*`, `feedback/charter-eval.ts`) | Every Warden call on its project's Warden host, on the Claude decision login; the eval code was parked in Oracle `migration/foundry-pool-evals/` (R-2026-11-21-15) and deleted there on 2026-12-21; `oracle slices run` measures Wardens on a Chorus | 2026-11-21 |

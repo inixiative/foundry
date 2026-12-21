@@ -4,7 +4,7 @@
  * @partOf feature:viewer, feature:wardens
  */
 /**
- * A project's chorus as the viewer knows it: its hosted Chorus host (`project-wardens:<id>`), pushed
+ * A project's chorus as the viewer knows it: its hosted Chorus host (`chorus-host:<id>`), pushed
  * live over /ws as an activity event on every host state change (`eventStream.pushActivity` in
  * start.ts), its Wardens held of expected (`progress`), the state (Ready once one Warden is held and
  * nothing is paused, else the host's), and whether the chorus is on and who serves it from
@@ -16,7 +16,7 @@ import { useEffect, useState } from './lib.js';
 import { authFetch, connected, projects, systemActivity } from './store.js';
 import { RANK } from './system-strip.js';
 
-const isProjectHost = (activity, projectId) => activity.key === `project-wardens:${projectId}`;
+const isChorusHost = (activity, projectId) => activity.key === `chorus-host:${projectId}`;
 
 /** The worst state of the hosts; none open, or all resting, is idle. */
 const worstState = (hosts) => {
@@ -30,7 +30,7 @@ const worstState = (hosts) => {
 
 export function useChorusStatus(projectId) {
   const hosts = projectId
-    ? systemActivity.value.filter((activity) => isProjectHost(activity, projectId))
+    ? systemActivity.value.filter((activity) => isChorusHost(activity, projectId))
     : [];
   const revision = hosts.map((host) => `${host.key}=${host.state}`).join('|');
   // One held Warden answers, so the pill reads Ready from the first.

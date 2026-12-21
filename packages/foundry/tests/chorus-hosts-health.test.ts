@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import type { ChorusHostState, ProjectChorusStatus } from '../src/providers/chorus-remotes';
+import { type ChorusHostsHealth, chorusHostsHealth } from '../src/viewer/chorus-hosts-health';
 import { ConfigStore, starterConfig } from '../src/viewer/config';
-import { registerWardenHostHealthRoutes } from '../src/viewer/routes/warden-host-health';
-import { type WardenHostHealth, wardenHostHealth } from '../src/viewer/warden-host-health';
+import { registerChorusHostsHealthRoutes } from '../src/viewer/routes/chorus-hosts-health';
 
 const host = (over: Partial<ChorusHostState> = {}): ChorusHostState =>
   ({
@@ -23,9 +23,9 @@ const on: ProjectChorusStatus = { on: true, enabled: true, remote: 'kingdom:k.ex
 const project = (status: ProjectChorusStatus = on) => ({ projectId: 'p', label: 'P', status });
 const now = new Date('2026-11-26T12:00:00Z');
 
-describe('wardenHostHealth', () => {
+describe('chorusHostsHealth', () => {
   test("a serving host is ready; one naming Wardens down is degraded and not healthy; another project's host is never this one's", () => {
-    const ready = wardenHostHealth([project()], { p: host(), q: host({ status: 'failed' }) }, now);
+    const ready = chorusHostsHealth([project()], { p: host(), q: host({ status: 'failed' }) }, now);
     expect(ready.projects[0]).toMatchObject({
       state: 'ready',
       ok: true,
@@ -34,7 +34,7 @@ describe('wardenHostHealth', () => {
     });
     expect(ready.ok).toBe(true);
     expect(ready.checkedAt).toBe(now.toISOString());
-    const degraded = wardenHostHealth(
+    const degraded = chorusHostsHealth(
       [project()],
       { p: host({ held: 2, wardensDown: ['security'], rosterRevision: 'r7' }) },
       now,
@@ -48,10 +48,10 @@ describe('wardenHostHealth', () => {
   });
 
   test('a host not open yet rests, and resting or starting is healthy', () => {
-    const resting = wardenHostHealth([project()], {}, now).projects[0];
+    const resting = chorusHostsHealth([project()], {}, now).projects[0];
     expect(resting?.host).toMatchObject({ state: 'idle', status: 'not-open', held: 0 });
     expect(resting?.ok).toBe(true);
-    const starting = wardenHostHealth(
+    const starting = chorusHostsHealth(
       [project()],
       { p: host({ status: 'starting', held: 0, reason: 'start' }) },
       now,
@@ -61,7 +61,7 @@ describe('wardenHostHealth', () => {
   });
 
   test('a failed host is failed, its reason kept', () => {
-    const health = wardenHostHealth(
+    const health = chorusHostsHealth(
       [project()],
       { p: host({ status: 'failed', held: 0, failures: 2, reason: 'ECONNREFUSED' }) },
       now,
@@ -74,7 +74,7 @@ describe('wardenHostHealth', () => {
   });
 
   test('a project with no Wardens is healthy with no host, its reason kept', () => {
-    const health = wardenHostHealth(
+    const health = chorusHostsHealth(
       [
         project({
           on: false,
@@ -97,9 +97,9 @@ describe('wardenHostHealth', () => {
   });
 });
 
-describe('GET /api/warden-hosts/health', () => {
+describe('GET /api/chorus-hosts/health', () => {
   test('reads each project from settings, asks its hosted Chorus only on fresh=1 and only for a project with Wardens', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'foundry-warden-host-health-'));
+    const dir = await mkdtemp(join(tmpdir(), 'foundry-chorus-hosts-health-'));
     try {
       const config = starterConfig('controlled', 'controlled');
       config.projects = {
@@ -110,7 +110,7 @@ describe('GET /api/warden-hosts/health', () => {
       await configStore.save(config);
       const checked: string[] = [];
       const app = new Hono();
-      registerWardenHostHealthRoutes(app, {
+      registerChorusHostsHealthRoutes(app, {
         configStore,
         status: (id) =>
           id === 'on' ? on : { on: false, enabled: false, reason: 'the chorus is not enabled' },
@@ -120,7 +120,7 @@ describe('GET /api/warden-hosts/health', () => {
         },
       });
       const read = async (query: string) =>
-        (await (await app.request(`/api/warden-hosts/health${query}`)).json()) as WardenHostHealth;
+        (await (await app.request(`/api/chorus-hosts/health${query}`)).json()) as ChorusHostsHealth;
 
       const all = await read('');
       expect(checked).toEqual([]);
@@ -140,7 +140,7 @@ describe('GET /api/warden-hosts/health', () => {
       expect(one.projects.map((p) => p.projectId)).toEqual(['off']);
       expect(checked).toEqual(['on']);
 
-      const missing = await app.request('/api/warden-hosts/health?project=nope');
+      const missing = await app.request('/api/chorus-hosts/health?project=nope');
       expect(missing.status).toBe(404);
     } finally {
       await rm(dir, { recursive: true, force: true });

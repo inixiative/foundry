@@ -1,10 +1,9 @@
 /**
  * @atlas
  * @kind config
- * @partOf primitive:decisions
+ * @partOf feature:nativeAuth
  */
 import {
-  DECISION_MODEL,
   MODEL_REGISTRY,
   registryModel,
   SUBSCRIPTION_WORKER_MODELS,
@@ -28,16 +27,7 @@ import { defaultProfileSource, type NativeProfileSource } from './default-profil
 import type { NativeRuntime } from './native-authentication';
 import { assertProfile } from './private-profile';
 
-export const SUBSCRIPTION_DECISIONS = 'subscription-decisions';
 const model = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/);
-/** Optional overrides of subscription mode. Every field has a default. */
-export const subscriptionSettingsSchema = z
-  .object({
-    decisionSourceId: z.string().uuid().optional(),
-    model: model.optional(),
-  })
-  .strict();
-export type SubscriptionSettings = z.infer<typeof subscriptionSettingsSchema>;
 /** Every registered main thread (the global default worker and each enabled executor, globally and in project
  * overrides) runs on a main-thread lab. Whether it runs here is the mode's concern: `resolveSubscriptionPolicy`. */
 export function assertMainThreadLabs(config: FoundryConfig): void {
@@ -78,12 +68,7 @@ export function workerModelRequirement(
   return `${modelId} is not a ${worker} model; choose one of ${known.join(', ')}`;
 }
 
-export interface SubscriptionPolicy {
-  model: string;
-}
-
 export interface SubscriptionResolution {
-  policy: SubscriptionPolicy;
   /** Each usable subscription worker's login: its vendor's subscription mode is on and (at startup) the login exists. */
   workers: Partial<Record<SubscriptionWorker, NativeProfileSource>>;
   /** Each usable worker's logins, its primary (`workers`) among them: several are balanced (login-pool.ts). */
@@ -93,15 +78,7 @@ export interface SubscriptionResolution {
   /** Every worker a thread may name: its vendor's subscription mode is on, or a project defaults to it.
    * Each gets an adapter; one without a login runs only a Kingdom-capacity project's threads. */
   offered: SubscriptionWorker[];
-  decision: DecisionProfileSource;
-  /** Effective configuration: the decision defaults are the subscription decision profile. */
-  config: FoundryConfig;
 }
-
-/** The login decisions run on: Claude's (the project Warden hosts); never Codex's or Muse Code's. */
-export type DecisionProfileSource = NativeProfileSource & { runtime: 'claude' };
-const isDecisionSource = (source: NativeProfileSource): source is DecisionProfileSource =>
-  source.runtime === 'claude';
 
 /** The subscription worker each main thread runs on by default: the global default and every enabled project's. */
 export function defaultWorkers(
@@ -188,8 +165,7 @@ export function loginPoolSettings(
 
 /**
  * Every login of a runtime, in the order they were added: each configured native profile of that
- * runtime (not the decision login when it is the only one), else the runtime's default profile
- * location. The first is the primary login: `defaults.nativeAuthenticationId` when it names one of
+ * runtime, else the runtime's default profile location. The first is the primary login: `defaults.nativeAuthenticationId` when it names one of
  * them, else the first. Several logins are a pool (Aron, 2026-11-02: "I have 3 subs").
  */
 export function runtimeLogins(
@@ -205,15 +181,10 @@ export function runtimeLogins(
     throw Error('Subscription-only execution requires native profile sources');
   if (named?.runtime === runtime && named.mode !== 'native-profile')
     throw Error('Subscription-only execution requires native profile sources');
-  // The decision login is the Wardens', never a main thread's, unless it is also the named primary.
-  const decisionId = config.subscriptionOnly?.decisionSourceId;
   const configured = (config.nativeAuthentication ?? []).filter(
     (item): item is NativeProfileSource =>
-      item.runtime === runtime &&
-      item.mode === 'native-profile' &&
-      (item.id !== decisionId || item.id === config.defaults.nativeAuthenticationId),
+      item.runtime === runtime && item.mode === 'native-profile',
   );
-  // A runtime whose only configured sources are the decision login runs main threads on its default profile.
   if (!configured.length) {
     const fallback = defaultProfileSource(runtime);
     return { primary: fallback, logins: [fallback] };
@@ -262,8 +233,8 @@ export function usableLogins(
 /**
  * Subscription-only is the default. `apiTokens: true` is the only way to construct API
  * providers. Without it every main thread runs on a subscription worker (Claude Code, Codex or Muse Code, its
- * project's default or the one chosen for the thread) and the decision profile (a Claude login) on
- * subscription logins, referenced in place, with no paid fallback.
+ * project's default or the one chosen for the thread) on subscription logins, referenced in place,
+ * with no paid fallback.
  *
  * `startup` also checks the default login locations; configuration saves validate structure and
  * explicit profiles only.
@@ -274,19 +245,7 @@ export function resolveSubscriptionPolicy(
 ): SubscriptionResolution | undefined {
   if (config.apiTokens !== undefined && typeof config.apiTokens !== 'boolean')
     throw Error('apiTokens must be true or false');
-  if (config.apiTokens) {
-    if (config.subscriptionOnly !== undefined)
-      throw Error('apiTokens and subscriptionOnly are exclusive; remove one of them');
-    return undefined;
-  }
-  const parsed = subscriptionSettingsSchema.safeParse(config.subscriptionOnly ?? {});
-  if (!parsed.success)
-    throw Error(
-      parsed.error.issues
-        .map((issue) => `${['subscriptionOnly', ...issue.path].join('.')}: ${issue.message}`)
-        .join('; '),
-    );
-  const settings = parsed.data;
+  if (config.apiTokens) return undefined;
   if (
     config.kingdomInference?.length ||
     config.defaults.kingdomOwnerKey ||
@@ -302,13 +261,6 @@ export function resolveSubscriptionPolicy(
     if (requirement || !subscriptionWorker(provider))
       throw Error(`Subscription-only mode: ${requirement}`);
   }
-  const explicit = (id: string) => {
-    const found = config.nativeAuthentication?.find((item) => item.id === id);
-    if (!found || found.mode !== 'native-profile')
-      throw Error('Subscription-only execution requires native profile sources');
-    assertProfile(found.profileDirectory, found.runtime);
-    return found;
-  };
   // Every worker whose vendor's subscription mode is on (or a project's default) is offered, and
   // runs threads on its runtime's one login. A default worker of a thread that runs on this machine
   // must have that login; a Kingdom-capacity project's threads run on its pool, never on it.
@@ -346,37 +298,9 @@ export function resolveSubscriptionPolicy(
       unavailable[worker] = (error as Error).message;
     }
   }
-  const source = settings.decisionSourceId
-    ? explicit(settings.decisionSourceId)
-    : defaultProfileSource('claude');
-  // Decisions run in the project Warden hosts, on a Claude login; other native harnesses run main threads only.
-  if (!isDecisionSource(source))
-    throw Error(
-      source.runtime === 'codex' || source.runtime === 'muse'
-        ? 'subscriptionOnly.decisionSourceId must be a Claude login; Codex and Muse Code run main threads only'
-        : `subscriptionOnly.decisionSourceId must be a Claude login; ${source.runtime} runs main threads only`,
-    );
-  const decision = source;
-  const policy: SubscriptionPolicy = {
-    // The setup wizard records the decision model as the subscription decision default.
-    model:
-      settings.model ??
-      (config.defaults.decisionProvider === SUBSCRIPTION_DECISIONS
-        ? config.defaults.decisionModel
-        : undefined) ??
-      DECISION_MODEL,
-  };
-  // A model registered only on Codex cannot decide, e.g. a Codex model recorded as the decision model.
-  if (registryModel('codex', policy.model) && !registryModel('claude-code', policy.model))
-    throw Error(
-      `Decision model ${policy.model} is a codex model; decisions run on Claude: set subscriptionOnly.model or defaults.decisionModel to a Claude model`,
-    );
-  // Workers and decisions are shared holders of their logins, like interactive sessions on them.
   const logins = new Set(
     Object.values(pools).flatMap((pool) => (pool ?? []).map((login) => login.id)),
   );
-
-  const effective = withSubscriptionDecisionDefaults(config, policy.model);
   // Each view is checked against its own worker: the global defaults, then every project's.
   const check = (view: FoundryConfig, pooled = false) => {
     const worker = view.defaults.provider;
@@ -387,13 +311,9 @@ export function resolveSubscriptionPolicy(
     if (
       (view.defaults.nativeAuthenticationId !== undefined &&
         !logins.has(view.defaults.nativeAuthenticationId)) ||
-      view.defaults.kingdomOwnerKey ||
-      view.defaults.decisionProvider !== SUBSCRIPTION_DECISIONS ||
-      view.defaults.decisionModel !== policy.model
+      view.defaults.kingdomOwnerKey
     )
-      throw Error(
-        'Subscription-only defaults require a configured worker login and the subscription decision model',
-      );
+      throw Error('Subscription-only defaults require a configured worker login');
     model.parse(view.defaults.model);
     // A main-thread model other than the global default must be one the worker runs.
     const workerModel = (chosen: string) => {
@@ -411,21 +331,13 @@ export function resolveSubscriptionPolicy(
       workerModel(agent.model ?? view.defaults.model);
     }
   };
-  check(effective);
-  for (const [id, project] of Object.entries(effective.projects))
+  check(config);
+  for (const [id, project] of Object.entries(config.projects))
     check(
-      resolveProjectView(effective, id, { repository: false })!.config,
+      resolveProjectView(config, id, { repository: false })!.config,
       project.capacity === 'kingdom',
     );
-  return structuredClone({
-    policy,
-    workers,
-    pools,
-    unavailable,
-    offered,
-    decision,
-    config: effective,
-  });
+  return structuredClone({ workers, pools, unavailable, offered });
 }
 
 /**
@@ -454,28 +366,4 @@ export function threadWorkerRequirement(
   if (!resolution.workers[worker])
     return `The ${worker} worker has no usable login${resolution.unavailable[worker] ? ` (${resolution.unavailable[worker]})` : ''}; log in with its CLI and restart Foundry`;
   return undefined;
-}
-
-/** The global and project decision defaults as the subscription decision profile. */
-function withSubscriptionDecisionDefaults(
-  config: FoundryConfig,
-  decisionModel: string,
-): FoundryConfig {
-  const effective = structuredClone(config);
-  effective.defaults = {
-    ...effective.defaults,
-    decisionProvider: SUBSCRIPTION_DECISIONS,
-    decisionModel,
-  };
-  for (const project of Object.values(effective.projects))
-    if (
-      project.defaults &&
-      ('decisionProvider' in project.defaults || 'decisionModel' in project.defaults)
-    )
-      project.defaults = {
-        ...project.defaults,
-        decisionProvider: SUBSCRIPTION_DECISIONS,
-        decisionModel,
-      };
-  return effective;
 }

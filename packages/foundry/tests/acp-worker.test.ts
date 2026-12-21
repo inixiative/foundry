@@ -297,7 +297,7 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
     expect(threadWorkerRequirement(resolution, config, 'agy')).toBeUndefined();
     expect(threadWorkerRequirement(resolution, config, 'gemini-cli')).toBeUndefined();
 
-    // Model routes allow setting agy / gemini-cli as default, and refuse them as decision models.
+    // Model routes allow setting agy / gemini-cli as default.
     const configPath = join(root, 'settings.json');
     const store = new ConfigStore(configPath);
     await store.load();
@@ -321,24 +321,6 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
       provider: 'agy',
       model: 'gemini-4-neon',
     });
-    const setDecisionAgy = await app.request('/api/models/decision', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'agy', model: 'gemini-4-hydrogen' }),
-    });
-    expect(setDecisionAgy.status).toBe(400);
-    expect(((await setDecisionAgy.json()) as { error: string }).error).toContain(
-      'Antigravity runs main threads only',
-    );
-    const setDecisionGemini = await app.request('/api/models/decision', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'gemini-cli', model: 'gemini-3.5-flash-lite' }),
-    });
-    expect(setDecisionGemini.status).toBe(400);
-    expect(((await setDecisionGemini.json()) as { error: string }).error).toContain(
-      'Gemini CLI runs main threads only',
-    );
 
     // machineProcesses recognizes agy and gemini ACP subprocesses.
     const tree = machineProcesses(
@@ -383,14 +365,6 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
       },
     });
     expect(captureThread(journal, Bun.randomUUIDv7(), 't-agy').runtime).toBeUndefined();
-
-    // validateConfig refuses non-decision subscription workers as decisionProvider even with apiTokens: true.
-    for (const provider of ['agy', 'gemini-cli', 'muse'] as const) {
-      const apiCfg = defaultConfig();
-      apiCfg.apiTokens = true;
-      apiCfg.defaults.decisionProvider = provider;
-      expect(() => validateConfig(apiCfg)).toThrow('runs main threads only');
-    }
 
     // validateConfig refuses Kingdom capacity on projects defaulting to agy or gemini-cli.
     for (const worker of ['agy', 'gemini-cli'] as const) {

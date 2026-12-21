@@ -20,7 +20,6 @@ import {
   withoutCompetingCredentials,
 } from '../src/providers/native-authentication';
 import { boundLaunchEnvironment } from '../src/providers/native-text-environment';
-import { museSubscriptionStatus } from '../src/providers/native-text-provider';
 import {
   InMemoryExternalSessionStore,
   MuseSessionAdapter,
@@ -32,6 +31,7 @@ import {
   resolveSubscriptionPolicy,
   threadWorkerRequirement,
 } from '../src/providers/subscription-policy';
+import { museSubscriptionStatus } from '../src/providers/subscription-status';
 import { inspectNativeClis } from '../src/readiness';
 import { nativeQuestions } from '../src/turns/native-questions';
 import { NativeTurnRecorder } from '../src/turns/native-turns';
@@ -260,23 +260,15 @@ test('policy: muse runs main threads on its login or a Kingdom pool; never decis
     runtime: 'muse',
     profileDirectory: join(root, '.config', 'muse'),
   });
-  const local = resolveThreadView(resolved.config, { projectId: 'local' }).config;
+  const local = resolveThreadView(c, { projectId: 'local' }).config;
   expect(threadWorkerRequirement(resolved, local, 'muse', 'local')).toBeUndefined();
-  const pooled = resolveThreadView(resolved.config, { projectId: 'pooled' }).config;
+  const pooled = resolveThreadView(c, { projectId: 'pooled' }).config;
   // A pooled Muse thread runs on the pool (Kingdom refuses it there if the pool holds no Muse login).
   expect(threadWorkerRequirement(resolved, pooled, 'muse', 'pooled')).toBeUndefined();
   // A Kingdom project may default to Muse, and needs no Muse login on this machine.
   c.projects.pooled!.defaults = { provider: 'muse', model: 'muse-wonder-1.0' };
   rmSync(join(root, '.config', 'muse', 'auth.json'));
   expect(resolveSubscriptionPolicy(c)!.offered).toContain('muse');
-  // Decisions never run on Muse.
-  const decisions = museConfig();
-  const login = { ...defaultProfileSource('muse'), id: Bun.randomUUIDv7() };
-  decisions.nativeAuthentication = [login];
-  decisions.subscriptionOnly = { decisionSourceId: login.id };
-  expect(() => resolveSubscriptionPolicy(decisions)).toThrow(
-    'must be a Claude login; Codex and Muse Code run main threads only',
-  );
 });
 
 test('launch: full access is unrestricted and unsandboxed; the child gets only the bound environment', async () => {

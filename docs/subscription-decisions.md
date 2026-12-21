@@ -10,13 +10,10 @@ No API provider is constructed in this mode. There is no paid fallback, no autom
 
 | Key | Default | Meaning |
 |---|---|---|
-| `apiTokens` | absent (`false`) | `true` opts in to API-key providers (Anthropic, OpenAI, Gemini, gateways, Kingdom bindings). It cannot be combined with `subscriptionOnly`. |
+| `apiTokens` | absent (`false`) | `true` opts in to API-key providers (Anthropic, OpenAI, Gemini, gateways, Kingdom bindings). |
 | `defaults.provider` | `claude-code` | The default main-thread worker (a project's `defaults.provider` overrides it). Without API tokens it is a subscription harness: `claude-code` or `codex`. |
-| `defaults.nativeAuthenticationId` | absent: each runtime's first configured `native-profile` source, else `~/.claude` or `~/.codex` | Names a runtime's primary login. Every configured `native-profile` source of a runtime is a login of its worker, except the decision source (`subscriptionOnly.decisionSourceId`) unless it is also the named primary; several are a pool, balanced (below). With none configured besides the decision source, the worker runs on the default location. Naming a Codex source never moves the Claude worker to `~/.claude`. |
+| `defaults.nativeAuthenticationId` | absent: each runtime's first configured `native-profile` source, else `~/.claude` or `~/.codex` | Names a runtime's primary login. Every configured `native-profile` source of a runtime is a login of its worker; several are a pool, balanced (below). With none configured, the worker runs on the default location. Naming a Codex source never moves the Claude worker to `~/.claude`. |
 | `subscriptionPools.<claude\|codex>` | absent: `quartile-balanced`, balancing on | How a runtime with several logins balances them (below): `routing` (`quartile-balanced`, `owner-first`, `priority-balanced`), `preferredLoginId` (the login `owner-first` prefers and pinning runs on) and `pinned` (`true` is balancing off: every launch runs on the preferred login; the routing is kept for when it is turned back on). A project's `projects[id].subscriptionPools` overrides it for that project's threads. |
-| `defaults.decisionProvider` / `decisionModel` | `subscription-decisions` / `claude-haiku-5-5` | The recorded decision profile. Nothing in Foundry runs on it since the Wardens left; it is still validated, shown in Settings and named in Forge Master's brief. |
-| `subscriptionOnly.decisionSourceId` | absent: the default Claude login | The decision profile's `native-profile` Claude source; a Codex or Muse Code source is refused. A source named here is left out of the workers' login pool. |
-| `subscriptionOnly.model` | `claude-haiku-5-5` | The decision profile's model; overrides `decisionModel`. |
 
 Explicit profile sources are credential references in `nativeAuthentication`, never tokens:
 
@@ -24,9 +21,8 @@ Explicit profile sources are credential references in `nativeAuthentication`, ne
 {
   "nativeAuthentication": [
     { "id": "22222222-2222-4222-8222-222222222222", "integrationId": "44444444-4444-4444-8444-444444444444",
-      "runtime": "codex", "mode": "native-profile", "profileDirectory": "/private/path/decisions" }
-  ],
-  "subscriptionOnly": { "decisionSourceId": "22222222-2222-4222-8222-222222222222" }
+      "runtime": "codex", "mode": "native-profile", "profileDirectory": "/private/path/codex-work" }
+  ]
 }
 ```
 
@@ -94,14 +90,14 @@ The thread record holds the exact model it runs on (`ThreadMeta.model`: `{ id, a
 - **Aliases are pinned.** A thread created from `opus` (or a default naming it) stores the id the alias points to now (`claude-opus-5-5`) with the alias beside it (`defaultThreadModel`, `packages/foundry/src/agents/thread-factory.ts`). The pickers offer only real ids (`choosableThreadModels`: no aliases, nothing retired).
 - **One writer.** After creation only `changeThreadModel` (`packages/foundry/src/turns/thread-model.ts`) changes it: a person's choice (`PATCH /api/threads/:id/launch`, refused while a turn runs or waits), a revival's answer, or succession. After the first turn it writes a "Switched to <model> from here" marker first (a `worker-switch` row with `from === to`, which is not a seed boundary), and the store refuses a model change after the first turn without one. It bumps the launch revision, so the warm session relaunches on the new model, resuming the same native binding. A worker switch writes one marker naming both changes ("Continued on <worker> with <model> from here").
 - **Retired models (Aron, 2026-11-15).** The registry marks a model `retired: { at, successor? }` and keeps the entry; `readModelRetirement` follows the successor chain within the family on the same provider. Only open threads move, to the newest model of their family on their own worker; the worker never changes; a newer release never moves a model that is still served (`packages/foundry/src/models/model-succession.ts`):
-  - At boot, every setting naming a retired model (any `model` or `…Model` key, read against the provider in scope: defaults, project defaults, `subscriptionOnly.model`, agents, schedules) moves to its successor in one settings update audited as `foundry:model-succession`, and each idle open thread moves behind a marker with cause `retired`. A committed `.foundry/project.json` is the repository's and is not rewritten.
+  - At boot, every setting naming a retired model (any `model` or `…Model` key, read against the provider in scope: defaults, project defaults, agents, schedules) moves to its successor in one settings update audited as `foundry:model-succession`, and each idle open thread moves behind a marker with cause `retired`. A committed `.foundry/project.json` is the repository's and is not rewritten.
   - At the front of a thread's queue, before its turn starts, a thread still on a retired model moves the same way; with no successor the turn is refused with the reason.
   - A thread revived from archive on a retired model asks its person instead: a structural choice prompt (successor first) that holds every turn, a member's post included, until answered; a stop withdraws it and refuses the turn. The ask is held on the record (`ThreadMeta.retiredModelChoice`), so it survives a restart and the boot sweep leaves that thread alone.
   - A CLI that says the model does not exist (agent-session's `NativeModelMissingError`, read with `nativeModelMissing`) is retirement the registry has not caught up with. The failed turn moves the thread, behind the same marker, to the newest model of its family on its worker that is newer than it, and its error says so and asks to send again; with none newer it asks the person to choose a model and nothing moves (`ModelSuccession.modelMissing`, from the turn's failure in `TurnService`). Only the thread's own model counts: a missing model reported for another executor, a cancelled turn, or a failure in the move itself leaves the thread and its error as they were. Why: never down a family, and a plan limit or any other failure is not retirement, so only that error moves anything.
 
 ## Existing settings
 
-Subscription mode sets the decision profile (`defaults.decisionProvider`, `defaults.decisionModel`). The saved settings file is not rewritten. Settings that cannot be enforced are refused: a worker that is not a subscription harness, an executor on another provider, and a main-thread model the worker does not run.
+There is no decision login and no decision model setting (removed 2026-12-21 with Foundry's Wardens: `subscriptionOnly`, `defaults.decisionProvider` and `defaults.decisionModel` are not settings; nothing in Foundry ran on them). The saved settings file is not rewritten. Settings that cannot be enforced are refused: a worker that is not a subscription harness, an executor on another provider, and a main-thread model the worker does not run.
 
 The default model is only the default. An executor (`agents[id].model`), a project (`projects[id].defaults.model`) and a thread (the launch settings a host or the viewer chooses) may each run any model its subscription worker runs, as its registry entry lists them (`workerModelRequirement`); a model of another provider is refused.
 

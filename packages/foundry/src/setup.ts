@@ -403,7 +403,7 @@ const agentEditor: ItemEditor<AgentSettingsConfig> = {
     if (!id) return null;
 
     // An executor does the real work (code, tools, full model). No Warden kind: a project's Wardens
-    // are generated from its regions, never written here.
+    // run on its hosted Chorus, never written here.
     const kind = 'executor' as const;
 
     // Role description

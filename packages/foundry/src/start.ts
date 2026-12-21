@@ -206,7 +206,6 @@ if (!existsSync(`${FOUNDRY_DIR}/settings.json`)) {
 // Subscription-only unless settings opt in with apiTokens: true. Only the opt-in constructs API providers.
 const subscription = resolveSubscriptionPolicy(config, { startup: true });
 if (subscription) {
-  config = subscription.config;
   console.log(
     `Subscription-only: workers ${Object.entries(subscription.workers)
       .map(([worker, login]) => `${worker} (${login!.profileDirectory})`)
@@ -740,9 +739,8 @@ const factory = new ThreadFactory({
 
 // Settings edits reach live threads on their next turn.
 configStore.onChange(async (next) => {
-  const effective = (subscription ? resolveSubscriptionPolicy(next)?.config : undefined) ?? next;
-  liveConfig = effective;
-  for (const change of await factory.reconfigure(effective)) console.log(`[settings] ${change}`);
+  liveConfig = next;
+  for (const change of await factory.reconfigure(next)) console.log(`[settings] ${change}`);
 });
 configStore.watch();
 

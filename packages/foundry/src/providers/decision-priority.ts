@@ -1,7 +1,7 @@
 /**
  * @atlas
  * @kind helper
- * @partOf primitive:decisions
+ * @partOf feature:feedback
  */
 /** CompletionOpts.priority for feedback's decisions. One a turn waits on outranks one asked in the
  * background. */

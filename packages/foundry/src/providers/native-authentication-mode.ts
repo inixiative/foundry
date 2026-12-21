@@ -11,7 +11,6 @@ type AuthenticationConfig = Pick<
   | 'kingdomInferenceAssignments'
   | 'nativeAuthenticationSelections'
   | 'projects'
-  | 'subscriptionOnly'
   | 'apiTokens'
 >;
 

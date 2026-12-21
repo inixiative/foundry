@@ -115,7 +115,7 @@ function fixture() {
       stack: new ContextStack(),
       agents: new Map(),
       configuration: {
-        config: resolved?.config ?? saved,
+        config: saved,
         layers: { sourceResolver: () => null },
         agents: { provider: claude.provider, providers },
       },
@@ -151,7 +151,7 @@ test("a thread keeps its worker across restart, reopen and an edit of its projec
   const factory = f.factory();
   const main = factory.create('main', { projectId: 'claude' });
   const registry = new ProjectRegistry();
-  registry.loadFromConfigs(f.resolution.config.projects);
+  registry.loadFromConfigs(f.saved.projects);
   registry.get('claude')!.addThread(main);
   const directory = new ViewerThreadDirectory(main, registry, factory);
   const meta = (worker?: string): ThreadMeta => ({
@@ -186,7 +186,7 @@ test("a thread keeps its worker across restart, reopen and an edit of its projec
   const claudeThread = factory.create('claude-thread', { projectId: 'claude' });
   const edited = structuredClone(f.saved);
   edited.projects.claude!.defaults = { provider: 'codex', model: 'gpt-6.2-astra' };
-  await factory.reconfigure(resolveSubscriptionPolicy(edited)!.config);
+  await factory.reconfigure(edited);
   expect(claudeThread.meta.worker).toBe('claude-code');
   await answer(claudeThread);
   expect(f.claude.models.at(-1)).toBe('claude-fable-5-2');
@@ -221,7 +221,7 @@ test('a changed worker is refused on save once the thread has run a turn; removi
 
 test('no login, its vendor off, or apiTokens: the thread is refused with the reason, never another worker', () => {
   const f = fixture();
-  const view = resolveThreadView(f.resolution.config, { projectId: 'claude' }).config;
+  const view = resolveThreadView(f.saved, { projectId: 'claude' }).config;
   expect(threadWorkerRequirement(f.resolution, view, 'codex')).toBeUndefined();
   // Vendor off.
   const off = { ...view, vendors: { ...view.vendors, openai: { enabled: false } } };
@@ -249,7 +249,7 @@ test('no login, its vendor off, or apiTokens: the thread is refused with the rea
 
 test("an executor model the thread's worker does not run gives way, and the view says so", () => {
   const f = fixture();
-  const config = structuredClone(f.resolution.config);
+  const config = structuredClone(f.saved);
   config.agents.executor!.model = 'opus';
   const claude = resolveThreadView(config, { projectId: 'claude', worker: 'claude-code' });
   expect(claude.config.agents.executor!.model).toBe('opus');
@@ -271,7 +271,7 @@ async function viewer(
   await store.save(f.saved);
   const factory = f.factory();
   const registry = new ProjectRegistry();
-  registry.loadFromConfigs(f.resolution.config.projects);
+  registry.loadFromConfigs(f.saved.projects);
   const main = factory.create('main', {
     projectId: 'claude',
     ...(mainWorker ? { worker: mainWorker } : {}),
@@ -462,12 +462,10 @@ test("a Kingdom project's default worker needs no login on this machine; its thr
     const resolved = resolveSubscriptionPolicy(c, { startup: true })!;
     expect(resolved.workers.codex).toBeUndefined();
     expect(resolved.offered).toContain('codex');
-    const view = resolveThreadView(resolved.config, { projectId: 'pooled' }).config;
+    const view = resolveThreadView(c, { projectId: 'pooled' }).config;
     expect(threadWorkerRequirement(resolved, view, 'codex', 'pooled')).toBeUndefined();
     // A thread run on this machine still needs the login.
-    expect(threadWorkerRequirement(resolved, resolved.config, 'codex')).toContain(
-      'has no usable login',
-    );
+    expect(threadWorkerRequirement(resolved, c, 'codex')).toContain('has no usable login');
   } finally {
     process.env.HOME = home;
   }

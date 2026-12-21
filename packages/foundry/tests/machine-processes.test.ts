@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Hono } from 'hono';
-import { elapsedSeconds, parseProcessTable, processTree } from '../src/providers/process-table';
+import { elapsedSeconds, parseProcessTable } from '../src/providers/process-table';
 import { machineProcesses } from '../src/viewer/machine-processes';
 import { registerMachineProcessRoutes } from '../src/viewer/routes/machine-processes';
 
@@ -30,11 +30,6 @@ describe('the process table', () => {
     expect(table).toHaveLength(11);
     expect(table[3]).toMatchObject({ pid: 103, ppid: 100, cpu: 1.1, ageSeconds: 93_784 });
     expect(table[3]?.command).toEndWith('--resume sess-abc');
-  });
-
-  test('a tree is the process and everything below it, nothing beside it', () => {
-    const pids = processTree(parseProcessTable(PS), 103).map((row) => row.pid);
-    expect(pids.sort()).toEqual([103, 104, 105, 106]);
   });
 });
 

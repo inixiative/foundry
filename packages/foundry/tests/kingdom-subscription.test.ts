@@ -30,7 +30,7 @@ import {
   setKingdomProject,
   setProjectCapacity,
 } from '../src/providers/kingdom-subscription-login';
-import { subscriptionStatus } from '../src/providers/native-text-provider';
+import { subscriptionStatus } from '../src/providers/subscription-status';
 import { ConfigStore, capacityKingdomProject, starterConfig } from '../src/viewer/config';
 import { heldSignet, mockKingdom, ownerOf } from './helpers/kingdom-installation';
 
