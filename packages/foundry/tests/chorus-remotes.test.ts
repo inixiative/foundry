@@ -193,7 +193,7 @@ describe('chorusRemotes', () => {
   });
 });
 
-test('a project has Wardens only when its chorus is enabled here and a hosted Chorus serves it', () => {
+test('a project the Chorus serves is on; one it does not is off with the reason', () => {
   const remote = chorusRemotes({ hostedProject: () => kingdom().target }).remote('p1')!;
   expect(projectChorusStatus(true, { remote })).toEqual({
     on: true,
@@ -201,9 +201,17 @@ test('a project has Wardens only when its chorus is enabled here and a hosted Ch
     remote: 'kingdom:k1.test',
   });
   expect(projectChorusStatus(true, unlinked)).toEqual({ on: false, enabled: true, ...unlinked });
-  expect(projectChorusStatus(false, { remote })).toMatchObject({
-    on: false,
-    enabled: false,
-    reason: 'the chorus is not enabled for this project',
-  });
+});
+
+test('a project that stops being served is no longer asked, polled or shown', async () => {
+  const k = kingdom();
+  let served = true;
+  const remotes = chorusRemotes({ hostedProject: () => (served ? k.target : unlinked) });
+  await remotes.activate('p1');
+  expect(Object.keys(remotes.snapshot())).toEqual(['p1']);
+  served = false;
+  await remotes.check('p1');
+  await remotes.check('p1', true);
+  expect(k.activities()).toEqual(['touch']);
+  expect(remotes.snapshot()).toEqual({});
 });

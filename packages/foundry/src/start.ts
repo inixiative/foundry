@@ -632,9 +632,10 @@ const providers = new Map<string, LLMProvider>(
 
 const eventStream = new EventStream();
 
-// A project's Wardens run on its hosted Chorus: a project linked to a paired Kingdom, whose
-// connection holds the Chorus grant, is asked through Kingdom's InstallationSocket relay. Read live,
-// so enabling a project's chorus or granting or revoking Chorus applies at the next moment.
+// A project's Wardens run on its hosted Chorus: a project whose chorus is enabled on this machine,
+// linked to a paired Kingdom whose connection holds the Chorus grant, is asked through Kingdom's
+// InstallationSocket relay. Read live, so enabling a project's chorus or granting or revoking Chorus
+// applies at the next moment.
 let kingdomConnections: KingdomInstallationConnections | undefined;
 const fetchKingdomSignetClients = makeFetchKingdomSignetClients({
   configDir: FOUNDRY_DIR,
@@ -642,6 +643,8 @@ const fetchKingdomSignetClients = makeFetchKingdomSignetClients({
 });
 const remotes = chorusRemotes({
   hostedProject: (projectId) => {
+    if (liveConfig.projects?.[projectId]?.chorus?.enabled !== true)
+      return { reason: 'the chorus is not enabled for this project' };
     const link = liveConfig.projects?.[projectId]?.kingdomProject;
     if (!link) return { reason: 'the project is not linked to a Kingdom project' };
     const paired = (() => {
@@ -678,15 +681,12 @@ const remotes = chorusRemotes({
 // A host's state is read every 30 s (`status`, never warming it), so a dropped Kingdom relay or a
 // failed host shows within a poll.
 remotes.poll(30_000);
-/** Whether a project's threads have Wardens: its chorus enabled on this machine, a hosted Chorus serving it. */
+/** Whether a project's threads have Wardens, and why not. */
 const chorusStatus = (projectId: string) =>
   projectChorusStatus(
     liveConfig.projects?.[projectId]?.chorus?.enabled === true,
     remotes.serving(projectId),
   );
-/** The project's hosted Chorus while its chorus is on; otherwise it has no Wardens. */
-const projectChorus = (projectId: string) =>
-  chorusStatus(projectId).on ? remotes.remote(projectId) : undefined;
 
 // Every factory-created thread (main included) gets its own Librarian, FlowOrchestrator, event
 // bridges and persistence sinks; archiving the thread disposes them.
@@ -694,9 +694,9 @@ const runtimeManager = new ThreadRuntimeManager({
   config,
   // A turn touches its project's hosted Chorus; it never waits for it.
   activateChorus: (projectId: string) => {
-    if (projectChorus(projectId)) void remotes.activate(projectId);
+    void remotes.activate(projectId);
   },
-  chorusRemote: projectChorus,
+  chorusRemote: remotes.remote,
   eventStream,
   // Foundry's own signals feed the memory store only while a configured "file" source reads it as
   // working memory. With none (a fresh install), nothing Foundry logs lands where a source reads it back.
@@ -948,7 +948,7 @@ const viewer = await startViewer({
   configDir: FOUNDRY_DIR,
   // Opening a thread of a project touches its hosted Chorus, so it is warm by the first turn.
   projectActive: (projectId) => {
-    if (projectChorus(projectId)) void remotes.activate(projectId);
+    void remotes.activate(projectId);
   },
   chorusCheck: (projectId) => remotes.check(projectId, true),
   chorusStatus,

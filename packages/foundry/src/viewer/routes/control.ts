@@ -129,7 +129,7 @@ export interface ControlRoutesDeps {
   projectRegistry?: ProjectRegistry;
   actionQueue: ActionQueue | null;
   /** Whether a project's threads have Wardens, and why not (`projectChorusStatus`), read live. */
-  chorusStatus?: (projectId: string) => ProjectChorusStatus;
+  chorusStatus: (projectId: string) => ProjectChorusStatus;
   /** Each project's hosted Chorus host as last reported. */
   chorusHosts?: () => Record<string, ChorusHostState>;
   /** Thread-list streams re-check membership (a removed project's threads become unowned). */
@@ -701,11 +701,7 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
     const id = c.req.param('id');
     await configStore.load();
     if (!configStore.config.projects[id]) return c.json({ error: 'project not found' }, 404);
-    const chorus = deps.chorusStatus?.(id) ?? {
-      on: false,
-      enabled: configStore.config.projects[id]?.chorus?.enabled === true,
-      reason: 'this viewer is not connected to a running Foundry',
-    };
+    const chorus = deps.chorusStatus(id);
     const host = deps.chorusHosts?.()[id];
     return c.json({ projectId: id, chorus, ...(host ? { host } : {}) });
   });

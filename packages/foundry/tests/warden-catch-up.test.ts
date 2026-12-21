@@ -108,8 +108,22 @@ test('a duplicate prepare of one message keeps its number; a Retry that answers 
   const m2 = c.message('two', 'msg-2');
   expect(c.message('two', 'msg-2')).toBe(m2);
   c.answered(m2, [{ domain: 'a', outcome: { status: 'failed', cause: 'timeout' } }], whole);
-  c.answeredMoment('two', quiet(), named);
+  c.answeredMoment('msg-2', quiet(), named);
   expect(c.missedBy('a', c.message('three', 'msg-3'))).toBeUndefined();
+});
+
+test('a Retry answers the message of its own turn, not a later one with the same words', () => {
+  const c = new WardenCatchUp();
+  c.answered(c.message('continue', 'msg-1'), quiet(), whole);
+  const failed = [{ domain: 'a', outcome: { status: 'failed', cause: 'timeout' } }] as const;
+  c.answered(c.message('continue', 'msg-2'), failed, whole);
+  c.answered(c.message('continue', 'msg-3'), failed, whole);
+  c.answeredMoment('msg-2', quiet(), named);
+  // Message 3 is still unheard by `a`: the next call carries it.
+  expect(c.missedBy('a', c.message('four', 'msg-4'))).toEqual({
+    messages: ['continue'],
+    dropped: 0,
+  });
 });
 
 test('restore rebuilds messages and cursors from the journalled advice rows', () => {
@@ -246,23 +260,40 @@ test('a first call refused while the chorus warms is one unanswered call; the ne
   expect(o.advise()[2]!.input.earlier).toBeUndefined();
 });
 
-test('Wardens that missed different messages are asked in one call per group, each naming its Wardens', async () => {
-  const o = orchestrator(['schema', 'locks']);
+test('Wardens that missed different messages: the largest group is the whole-chorus call, each other group one call naming its Wardens', async () => {
+  const o = orchestrator(['schema', 'queues', 'locks']);
   await o.flow.preMessage('one');
   o.chorus.speak.locks = { outcome: 'failed', reason: 'stage error' };
   await o.flow.preMessage('two');
   delete o.chorus.speak.locks;
-  await o.flow.preMessage('three');
-  const third = o.advise().slice(2);
-  expect(third).toHaveLength(2);
-  const byDomain = new Map(
-    third.map((call) => [(call.input.domains as string[]).join(','), call.input]),
-  );
-  expect(byDomain.get('schema')?.earlier).toBeUndefined();
-  expect(byDomain.get('locks')?.earlier).toEqual({ messages: ['two'], dropped: 0 });
+  const plan = await o.flow.preMessage('three');
+  const [whole, named] = o.advise().slice(2);
+  expect(o.advise()).toHaveLength(4);
+  expect(whole!.input.domains).toBeUndefined();
+  expect(whole!.input.earlier).toBeUndefined();
+  expect(named!.input.domains).toEqual(['locks']);
+  expect(named!.input.earlier).toEqual({ messages: ['two'], dropped: 0 });
+  // The named Warden is read from its own call, once, with what it was caught up on.
+  expect(plan.contributions.map((c) => [c.domain, c.earlier])).toEqual([
+    ['schema', undefined],
+    ['queues', undefined],
+    ['locks', { count: 1, dropped: 0 }],
+  ]);
   // Caught up, the next message is one call to the whole chorus again.
   await o.flow.preMessage('four');
+  expect(o.advise()).toHaveLength(5);
   expect(o.advise()[4]!.input.domains).toBeUndefined();
+});
+
+test('a region added while a Warden lags is heard on the next message', async () => {
+  const o = orchestrator(['schema', 'locks']);
+  await o.flow.preMessage('one');
+  o.chorus.speak.locks = { outcome: 'failed', reason: 'stage error' };
+  await o.flow.preMessage('two');
+  o.chorus.roster = ['schema', 'locks', 'queues'];
+  const plan = await o.flow.preMessage('three');
+  expect(plan.contributions.map((c) => c.domain).sort()).toEqual(['locks', 'queues', 'schema']);
+  expect([...o.flow.catchUp.known.keys()].sort()).toEqual(['locks', 'queues', 'schema']);
 });
 
 test('a Warden that left the roster is forgotten, with no error row; one added appears in the next whole-chorus call', async () => {
@@ -329,4 +360,26 @@ test('a guard call refused is one unanswered call; asked again, it is sent exact
   expect(guards).toHaveLength(2);
   expect(guards[1]!.input).toEqual(guards[0]!.input);
   expect(again.wardensChecked).toEqual(['schema']);
+});
+
+test('a guard whose request the caller refuses is never sent, first time or asked again: one unanswered call', async () => {
+  const o = orchestrator(['schema']);
+  const onRequest = () => {
+    throw Error('the journal is closed');
+  };
+  const first = await o.flow.postAction(
+    { turnId: 't', observations: [{ tool: 'Bash', input: { command: 'bun test' } }] },
+    { onRequest },
+  );
+  expect(first.unanswered).toEqual([
+    {
+      operation: 'chorus.guard',
+      kind: 'not-sent',
+      reason: 'the journal is closed',
+      request: first.request!,
+    },
+  ]);
+  const again = await o.flow.resendGuard(first.unanswered[0]!, { onRequest });
+  expect(again.unanswered).toEqual(first.unanswered);
+  expect(o.chorus.sent.filter((s) => s.operation === 'chorus.guard')).toHaveLength(0);
 });

@@ -119,6 +119,8 @@ export type ChorusRetry =
       /** The row's trigger point; `agent-action` for a guard call. */
       readonly trigger: AdviceTrigger | 'agent-action';
       readonly call: UnansweredChorusCall;
+      /** A guard call's tool activity as the journal holds it, so the retry's rows name the same calls. */
+      readonly observations?: readonly ToolObservation[];
     }
   | {
       readonly kind: 'advice';
@@ -148,6 +150,12 @@ export interface ChorusRow {
   readonly of?: readonly string[];
 }
 
+/** Unanswered calls as the strip and a live turn say them: without the request. */
+export const unheardCalls = (
+  calls: readonly UnansweredChorusCall[] = [],
+): Pick<UnansweredChorusCall, 'operation' | 'kind' | 'reason'>[] =>
+  calls.map(({ operation, kind, reason }) => ({ operation, kind, reason }));
+
 /** One row's degraded Wardens and unanswered calls, and whether it was asked again. */
 export interface ChorusNotice {
   readonly rowId: string;
@@ -155,7 +163,7 @@ export interface ChorusNotice {
   readonly trigger: string;
   readonly degraded: readonly DegradedWarden[];
   /** The row's calls that brought back no result: one line each ("the Wardens were not heard"). */
-  readonly unanswered: readonly Pick<UnansweredChorusCall, 'operation' | 'kind' | 'reason'>[];
+  readonly unanswered: ReturnType<typeof unheardCalls>;
   /** The row that asked again, when one did. */
   readonly retriedBy: string | null;
 }
@@ -185,11 +193,7 @@ export function turnChorus(rows: readonly ChorusRow[]): TurnChorus | undefined {
       rowId: row.id,
       trigger: row.trigger ?? (row.phase === 'guard-outcome' ? 'agent-action' : 'user-message'),
       degraded: row.degraded ?? [],
-      unanswered: (row.unanswered ?? []).map(({ operation, kind, reason }) => ({
-        operation,
-        kind,
-        reason,
-      })),
+      unanswered: unheardCalls(row.unanswered),
       retriedBy: retriedBy.get(row.id) ?? null,
     }));
   if (!notices.length) return undefined;
@@ -291,21 +295,26 @@ export function chorusRetries(source: RetrySource): {
     const notice = health!.notices.find((n) => n.rowId === rowId)!;
     const record = source.phases.find((p) => p.id === rowId)!.record;
     const trigger = notice.trigger as AdviceTrigger | 'agent-action';
+    // A guard row's moment is the turn's calls, rebuilt from the journal.
+    const activity =
+      trigger === 'agent-action' ? journalActivity(record, source.nativeHistory) : undefined;
+    const observations = activity && 'observations' in activity ? activity.observations : undefined;
     for (const call of (record.unanswered ?? []) as UnansweredChorusCall[])
-      retries.push({ kind: 'resend', of: rowId, turnId: source.turnId, trigger, call });
+      retries.push({
+        kind: 'resend',
+        of: rowId,
+        turnId: source.turnId,
+        trigger,
+        call,
+        ...(observations ? { observations } : {}),
+      });
     const domains = [...new Set(notice.degraded.map((d) => d.domain))];
     if (!domains.length) continue;
     if (trigger === 'agent-action') {
-      const rebuilt = journalActivity(record, source.nativeHistory);
-      if ('unavailable' in rebuilt) unavailable.push({ rowId, reason: rebuilt.unavailable });
-      else
-        retries.push({
-          kind: 'guard',
-          of: rowId,
-          turnId: source.turnId,
-          observations: rebuilt.observations,
-          domains,
-        });
+      if (observations)
+        retries.push({ kind: 'guard', of: rowId, turnId: source.turnId, observations, domains });
+      else if (activity && 'unavailable' in activity)
+        unavailable.push({ rowId, reason: activity.unavailable });
       continue;
     }
     const moment = typeof record.moment === 'string' ? record.moment : undefined;

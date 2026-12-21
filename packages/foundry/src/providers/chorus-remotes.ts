@@ -9,6 +9,7 @@ import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/cho
 import { createChorusRemote } from '@inixiative/integrations/providers/chorus/services/createChorusRemote';
 import { makeKingdomChorusTransport } from '@inixiative/integrations/providers/chorus/services/makeKingdomChorusTransport';
 import { makeUnrefInterval } from '../ws/unref-interval';
+import { chorusFailureReason } from './chorus-failure-reason';
 
 /** A project's hosted Chorus host as `chorus.projectActivity` last reported it. */
 export interface ChorusHostState {
@@ -30,12 +31,12 @@ export interface ChorusHostState {
   readonly remote: string;
 }
 
-/** Whether a hosted Chorus serves a project, and if not, why in plain words. */
+/** Whether a project has Wardens (its chorus enabled here, a hosted Chorus serving it), and if not, why in plain words. */
 export type ChorusServing =
   | { readonly remote: ChorusRemote }
   | { readonly reason: string; readonly remote?: undefined };
 
-/** Whether a project's threads have Wardens: its chorus is enabled here and a hosted Chorus serves it. */
+/** `ChorusServing` as the viewer and the doctor show it. */
 export interface ProjectChorusStatus {
   readonly on: boolean;
   /** `chorus.enabled` in this machine's project settings. */
@@ -46,22 +47,11 @@ export interface ProjectChorusStatus {
   readonly remote?: string;
 }
 
-/** A project's chorus status from its setting and whether a hosted Chorus serves it. */
+/** A project's chorus status: whether it is served, beside its setting. */
 export function projectChorusStatus(enabled: boolean, serving: ChorusServing): ProjectChorusStatus {
-  if (!enabled) return { on: false, enabled, reason: 'the chorus is not enabled for this project' };
   if (!serving.remote) return { on: false, enabled, reason: serving.reason };
   return { on: true, enabled, remote: serving.remote.endpoint };
 }
-
-/** A failed call in words, keeping a refusal's code (`unknown_project: No chorus project p`). */
-const refusalReason = (outcome: {
-  readonly message?: string;
-  readonly refusal?: string;
-}): string => {
-  if (!outcome.refusal) return outcome.message ?? 'failed';
-  if (!outcome.message) return outcome.refusal;
-  return `${outcome.refusal}: ${outcome.message}`;
-};
 
 /** The host state Chorus reports for one project. */
 const hostState = (
@@ -98,12 +88,12 @@ export interface HostedProjectTarget {
 }
 
 /**
- * The hosted Chorus of every project, read from live settings on every ask: a project linked to a
- * paired Kingdom (`projects.<id>.kingdomProject`) whose connection holds the Chorus grant is asked
- * through Kingdom's relay (`makeKingdomChorusTransport`). `hostedProject` says why when none
- * serves. Each project's host state comes from `chorus.projectActivity`: `touch` when a thread of it
- * starts, then `status` on every poll (`poll`) and on demand (`check`), which reads without keeping
- * it warm.
+ * The hosted Chorus of every project, read from live settings on every ask: a project whose chorus is
+ * enabled here, linked to a paired Kingdom (`projects.<id>.kingdomProject`) whose connection holds
+ * the Chorus grant, is asked through Kingdom's relay (`makeKingdomChorusTransport`). `hostedProject`
+ * says why when it has none, so a project switched off is never asked, polled or shown. Each
+ * project's host state comes from `chorus.projectActivity`: `touch` when a thread of it starts, then
+ * `status` on every poll (`poll`) and on demand (`check`), which reads without keeping it warm.
  */
 export function chorusRemotes(options: {
   readonly hostedProject: (projectId: string) => HostedProjectTarget | { readonly reason: string };
@@ -155,7 +145,7 @@ export function chorusRemotes(options: {
       record(projectId, hostState(outcome.result, chorus.endpoint, generation));
       return;
     }
-    const reason = refusalReason(outcome);
+    const reason = chorusFailureReason(outcome);
     if (before?.status !== 'failed' || before.reason !== reason)
       options.log?.(`[Chorus] ${projectId}: projectActivity ${activity} failed: ${reason}`);
     record(projectId, {

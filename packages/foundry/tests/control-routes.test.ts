@@ -56,6 +56,7 @@ describe('control routes', () => {
       aiAssist: null,
       analyticsStore: null,
       actionQueue: null,
+      chorusStatus: () => ({ on: false, enabled: false }),
       threadsChanged: () => {},
     });
   });

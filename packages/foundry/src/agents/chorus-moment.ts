@@ -26,6 +26,7 @@ import {
 import type { ChorusCallOutcome } from '@inixiative/integrations/providers/chorus/chorusCallOutcome';
 import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import { z } from 'zod';
+import { chorusFailureReason } from '../providers/chorus-failure-reason';
 import type { ToolObservation, TurnActivity } from './tool-activity';
 import type { EarlierMessages } from './warden-catch-up';
 import { parseWardenPointer, type WardenPointer } from './warden-pointer';
@@ -202,11 +203,7 @@ function unansweredCall(
       ...named,
       kind: 'not-sent',
       refusal: outcome.refusal,
-      reason:
-        `Chorus refused: ${outcome.refusal}${outcome.message ? ` (${outcome.message})` : ''}`.slice(
-          0,
-          500,
-        ),
+      reason: `Chorus refused: ${chorusFailureReason(outcome)}`.slice(0, 500),
       request,
     };
   const kind =
@@ -215,7 +212,7 @@ function unansweredCall(
       : outcome.failure === 'invalid_response'
         ? 'error'
         : 'not-sent';
-  return { operation, ...named, kind, reason: outcome.message.slice(0, 500), request };
+  return { operation, ...named, kind, reason: chorusFailureReason(outcome).slice(0, 500), request };
 }
 
 const stageTrace = (s: ChorusStageTrace, index: number): ClassifyStageTrace => ({
@@ -346,20 +343,24 @@ function sentInput(call: UnansweredChorusCall): unknown {
   }
 }
 
+/** The moment a journalled call carried (`input.moment`); empty when the journal does not hold it. */
+function sentMoment(call: UnansweredChorusCall): string {
+  const moment = (sentInput(call) as { moment?: unknown } | undefined)?.moment;
+  return typeof moment === 'string' ? moment : '';
+}
+
 /** A call that cannot be asked again: the journal does not hold what it was sent with. */
-const notHeld = (call: UnansweredChorusCall) => ({
-  answered: false as const,
-  unanswered: {
-    ...call,
-    kind: 'not-sent' as const,
-    reason: 'the journal does not hold the call as it was sent',
-  },
+const notHeld = (call: UnansweredChorusCall): UnansweredChorusCall => ({
+  ...call,
+  kind: 'not-sent',
+  reason: 'the journal does not hold the call as it was sent',
 });
 
 /** Ask an advice call that brought back no result again, exactly as it was sent. */
 async function resendAdvice(remote: ChorusRemote, call: UnansweredChorusCall): Promise<AdviceCall> {
   const input = sentInput(call);
-  if (!input || call.operation === 'chorus.guard') return notHeld(call);
+  if (!input || call.operation === 'chorus.guard')
+    return { answered: false, unanswered: notHeld(call) };
   return sendAdvice(
     remote,
     call.operation as AdviceOperation,
@@ -368,15 +369,14 @@ async function resendAdvice(remote: ChorusRemote, call: UnansweredChorusCall): P
   );
 }
 
-/** Ask a guard call that brought back no result again, exactly as it was sent. */
-async function resendGuard(remote: ChorusRemote, call: UnansweredChorusCall): Promise<GuardCall> {
+/** A guard call that brought back no result, as it was sent; undefined when the journal does not hold it. */
+function sentGuardRequest(
+  remote: ChorusRemote,
+  call: UnansweredChorusCall,
+): ReturnType<typeof guardRequest> | undefined {
   const input = sentInput(call) as RelayedOperationInputOf<'chorus.guard'> | undefined;
-  if (!input || call.operation !== 'chorus.guard') return notHeld(call);
-  return guard(
-    remote,
-    { input, request: sentRequest('guard', remote, 'chorus.guard', input) },
-    call.domains,
-  );
+  if (!input || call.operation !== 'chorus.guard') return undefined;
+  return { input, request: sentRequest('guard', remote, 'chorus.guard', input) };
 }
 
 /** One tool call as Chorus's guard reads it, each field within its contract limit. */
@@ -487,4 +487,12 @@ async function guard(
  * read back into what the thread delivers and the journal keeps. Foundry holds no Warden: domain
  * ids are learned only from answers.
  */
-export const chorusMoment = { advice, resendAdvice, guardRequest, guard, resendGuard };
+export const chorusMoment = {
+  advice,
+  resendAdvice,
+  guardRequest,
+  sentGuardRequest,
+  guard,
+  sentMoment,
+  notHeld,
+};

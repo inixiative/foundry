@@ -31,6 +31,7 @@ import { z } from 'zod';
 import type { ThreadRuntimeManager } from '../agents/thread-runtime';
 import { localInventory } from '../devices/local-inventory';
 import { FEEDBACK_ROLE } from '../prompts/instruction-settings';
+import { chorusFailureReason } from '../providers/chorus-failure-reason';
 import { readOperationSchema } from '../providers/kingdom-access-client';
 import { removeScheduleSchema, setScheduleSchema } from '../scheduler/agent-tools';
 import { ConversationTool } from '../tools/conversation';
@@ -424,7 +425,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
 
   // Bind the question to the native admission frozen by guarded(). The agent supplies
   // no project, thread, observation history or list of Wardens.
-  if (config.captureOperation && config.runtime?.get(thread.id)?.chorus()) {
+  if (config.captureOperation) {
     server.tool(
       'foundry_check_in',
       'Find documentation for work your Wardens have not covered. Describe your intent, the relevant project terms and the scope you are unsure of.',
@@ -463,8 +464,6 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
     {
       domain: z
         .string()
-        .min(1)
-        .max(200)
         .describe("The domain (e.g., 'conventions', 'security', 'auth', 'testing')"),
     },
     guarded<{ domain: string }>('foundry_conventions', async ({ domain }) => {
@@ -478,7 +477,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
       if (!outcome.ok)
         return {
           status: 'unavailable',
-          text: `The project's Chorus did not answer: ${'refusal' in outcome ? outcome.refusal : outcome.message}.`,
+          text: `The project's Chorus did not answer: ${chorusFailureReason(outcome)}.`,
         };
       const { found, title, summary } = outcome.result;
       if (!found)

@@ -59,12 +59,13 @@ function fixture(opts: { guard?: FoundryConfig['guard']; brief?: string } = {}) 
   const events = new EventStream();
   const chorus = fakeChorus(['architecture']);
   chorus.speak.architecture = [CHIME];
+  let served = true;
   const manager = new ThreadRuntimeManager({
     config,
     log() {},
     warn() {},
     eventStream: events,
-    chorusRemote: () => chorus.remote,
+    chorusRemote: () => (served ? chorus.remote : undefined),
   });
   const central: string[] = [];
   const factory = new ThreadFactory({
@@ -139,6 +140,10 @@ function fixture(opts: { guard?: FoundryConfig['guard']; brief?: string } = {}) 
     runtime,
     store,
     chorus,
+    /** Kingdom's next snapshot drops the grant: no hosted Chorus serves the project any more. */
+    stopServing: () => {
+      served = false;
+    },
     calls: (operation: string) => chorus.sent.filter((s) => s.operation === operation),
     central,
     turn,
@@ -263,6 +268,79 @@ test('a call that brought nothing back is one entry on the row and one line on t
   // Answered as a whole, the next message carries nothing missed.
   await f.turn('turn-2', 'Carry on');
   expect(f.calls('chorus.advise').at(-1)!.input.earlier).toBeUndefined();
+});
+
+test('Retry while no hosted Chorus serves the project asks nothing and leaves the notice open', async () => {
+  const f = fixture();
+  f.chorus.refuseNext(1, 'unknown_project');
+  await f.turn('turn-1', 'Snapshot the audit rows');
+  const sealed = f.rows('turn-1').find((r) => r.phase === 'advice')!;
+  const detail = f.store.turnDetail(f.thread.id, 'turn-1')!;
+  const { retries } = chorusRetries({
+    turnId: 'turn-1',
+    phases: detail.phases,
+    nativeHistory: detail.nativeHistory,
+  });
+  f.stopServing();
+  expect(f.runtime.retryChorus(retries[0]!)).toBeNull();
+  expect(f.calls('chorus.advise')).toHaveLength(1);
+  expect(f.rows('turn-1').some((r) => r.record.retryOf)).toBe(false);
+  const agent = f.store.messageIndex(f.thread.id).messages.find((m) => m.actor === 'agent')!;
+  expect(agent.chorus).toMatchObject({ open: [sealed.id], notices: [{ retriedBy: null }] });
+});
+
+test('a guard call that brought nothing back is asked again as sent, and the retry row names the same calls', async () => {
+  const f = fixture();
+  f.chorus.before = (operation) =>
+    operation === 'chorus.guard'
+      ? { ok: false, failure: 'unreachable', message: 'CONTROLLED_UNREACHABLE' }
+      : undefined;
+  await f.turn('turn-1', 'Edit the schema', [
+    { tool: 'Edit', input: { file_path: 'schema.prisma', old_string: 'a', new_string: 'b' } },
+  ]);
+  await until(() => f.rows('turn-1').some((r) => r.phase === 'guard-outcome'), 'guard outcome');
+  const outcome = f.rows('turn-1').find((r) => r.phase === 'guard-outcome')!;
+  expect(outcome.record.unanswered).toHaveLength(1);
+  delete f.chorus.before;
+  // The journal holds the turn's calls only once its native history is recorded; a resend without
+  // them still asks, and with them its rows name the calls.
+  const { retries } = chorusRetries({
+    turnId: 'turn-1',
+    phases: f.rows('turn-1'),
+    nativeHistory: [
+      {
+        schema: 1,
+        nativeOutcome: 'completed',
+        kind: 'tool_use',
+        callId: 'call-1',
+        toolName: 'Edit',
+        toolInput: { file_path: 'schema.prisma' },
+      },
+      {
+        schema: 1,
+        nativeOutcome: 'completed',
+        kind: 'tool_result',
+        callId: 'call-1',
+        toolOutput: 'ok',
+      },
+    ],
+  });
+  expect(retries).toHaveLength(1);
+  expect(retries[0]).toMatchObject({
+    kind: 'resend',
+    trigger: 'agent-action',
+    observations: [{ tool: 'Edit', callId: 'call-1' }],
+  });
+  await f.runtime.retryChorus(retries[0]!);
+  const guards = f.calls('chorus.guard');
+  expect(guards[1]!.input).toEqual(guards[0]!.input);
+  const retried = f.rows('turn-1').filter((r) => r.phase === 'guard-outcome')[1]!;
+  expect(retried.record).toMatchObject({
+    retryOf: outcome.id,
+    status: 'reported',
+    wardensChecked: ['architecture'],
+    activity: { calls: [{ tool: 'Edit', callId: 'call-1' }] },
+  });
 });
 
 test('a guard that did not conclude is degraded; Retry guards the same calls naming only that Warden', async () => {

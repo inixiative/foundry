@@ -133,6 +133,7 @@ test('production action route preserves thread scope for layer commands', async 
     aiAssist: null,
     analyticsStore: null,
     actionQueue: null,
+    chorusStatus: () => ({ on: false, enabled: false }),
     threadsChanged: () => {},
   });
   const response = await app.request('/api/actions', {

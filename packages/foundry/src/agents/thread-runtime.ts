@@ -22,7 +22,10 @@ import {
   type Thread,
   type ThreadMeta,
 } from '@inixiative/foundry-core';
-import type { ConversationMember } from '@inixiative/integrations/contracts';
+import {
+  type ConversationMember,
+  chorusDomainCountLimit,
+} from '@inixiative/integrations/contracts';
 import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import { CONVERSATION_FLOOR_LAYER, CONVERSATION_ROSTER_LAYER } from '../conversations/roster';
 import type { ConversationPhase, ConversationWrapper } from '../conversations/types';
@@ -46,6 +49,7 @@ import {
   degradedField,
   degradedGuards,
   degradedWardens,
+  unheardCalls,
 } from './chorus-degraded';
 import type { UnansweredChorusCall } from './chorus-moment';
 import {
@@ -117,8 +121,8 @@ function wrapsThread(hasChorus: boolean, stack: ContextStack): boolean {
   return hasChorus || stack.layers.some((layer) => !STANDING_LAYERS.has(layer.id));
 }
 
-/** At most this many calls are held for one turn's guard; later calls of the turn are counted, not held. */
-const MAX_TURN_ACTIVITY = 400;
+/** The calls held for one turn's guard: as many as one `chorus.guard` carries; later calls of the turn are counted, not held. */
+const MAX_TURN_ACTIVITY = chorusDomainCountLimit;
 /** Observed subagent turns whose activity is held for their guard, at most. */
 const MAX_SUBAGENT_TURNS = 64;
 
@@ -266,7 +270,8 @@ export interface ThreadRuntime {
    * Ask again what a journalled chorus row did not hear (FEAT-008): an unanswered call exactly as it
    * was sent, or the degraded Wardens of an answered one, named, on the same moment. An advice row's
    * chimes ride with the next turn, a guard row's findings take the guard's path. Journalled as a row
-   * with `retryOf`. Null when that retry is already running.
+   * with `retryOf`. Null when nothing was started: that retry is already running, or no hosted
+   * Chorus serves the thread now (no call, so no row, and the notice stays open).
    */
   retryChorus(retry: ChorusRetry): Promise<void> | null;
   /**
@@ -533,7 +538,6 @@ class ThreadRuntimeImpl implements ThreadRuntime {
   private readonly _briefedResumes = new Set<string>();
   /** Whether the thread holds the reception charter now: it has a chorus and the setting keeps it. */
   private readonly _receptionOn: () => boolean;
-  private _chorusServed = false;
   private readonly _atCallDeadlineMs: number;
   /** The project's `consumed` trigger, when it is on (`chorus.consumed`). */
   private readonly _consumed: ConsumedMatcher | undefined;
@@ -585,9 +589,8 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     // A thread with a chorus holds the reception charter once, as a standing layer: how the main
     // thread reads a pointer (`chorus.reception: false` leaves it out). Fixed text, so its inline
     // source re-warms it unchanged. Whether the chorus serves is read live, so a chorus granted
-    // after the thread started adds it on the next turn; once added it stays, so a host that stops
-    // answering for a while never changes the session's standing context.
-    this._receptionOn = () => this._chorusHeld() && currentChorus()?.reception !== false;
+    // after the thread started adds it on the next turn; once added the layer stays.
+    this._receptionOn = () => this.hasChorus() && currentChorus()?.reception !== false;
     const holdReception = () => {
       if (!this._receptionOn() || stack.getLayer(CHORUS_RECEPTION_LAYER)) return;
       const reception = new ContextLayer({
@@ -605,7 +608,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     // thread (a fresh install) holds it too; it stays unwrapped otherwise: no decision calls, no other context.
     // A thread on a worker that cannot hold the tools (Muse Code) is never told about them.
     const readFoundryTools = () => {
-      const chorus = this._chorusHeld();
+      const chorus = this.hasChorus();
       const vocabulary = chorus ? currentChorus()?.vocabulary : undefined;
       return (
         foundryToolsNote(blueprintDiagramsInPlansAndLoops(this._scopeConfig, projectId)) +
@@ -1373,12 +1376,6 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     return this._chorus() !== undefined;
   }
 
-  /** Whether a hosted Chorus has served this thread: its standing text (reception, check-ins) stays. */
-  private _chorusHeld(): boolean {
-    if (this.hasChorus()) this._chorusServed = true;
-    return this._chorusServed;
-  }
-
   /**
    * The guard, over one moment: a turn's tool activity in call order, or one call. The call as it
    * will be sent is journalled before it is sent (one `guard-request` row; a refused journal keeps
@@ -1412,7 +1409,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     // What the moment wraps: a call, or a turn. Reduced entries carry it (spec A).
     const wraps =
       single?.callId && this._guardMode === 'per-call' ? single.callId : `turn:${turnId ?? 'none'}`;
-    const calls = activity.observations.slice(0, 200).map((o) => ({
+    const calls = activity.observations.map((o) => ({
       tool: o.tool,
       ...(o.callId ? { callId: o.callId } : {}),
       ...(o.ok !== undefined ? { ok: o.ok } : {}),
@@ -1518,11 +1515,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         wardensChecked: report.wardensChecked,
         outcomes: report.outcomes,
         failed: report.failed,
-        unanswered: report.unanswered.map(({ operation, kind, reason }) => ({
-          operation,
-          kind,
-          reason,
-        })),
+        unanswered: unheardCalls(report.unanswered),
         findings: report.findings.length,
         elapsed: report.elapsed,
         journal: { request: requestRow?.journal ?? 'not-recorded', outcome: outcomeJournal },
@@ -1766,7 +1759,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       retry.kind,
       retry.kind === 'resend' ? (retry.call.domains ?? null) : retry.domains,
     ]);
-    if (this._disposed || this._retrying.has(key)) return null;
+    if (this._disposed || !this.hasChorus() || this._retrying.has(key)) return null;
     this._retrying.add(key);
     const run = this._retry(retry);
     return run.then(() => undefined).finally(() => this._retrying.delete(key));
@@ -1786,7 +1779,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       );
     if (retry.kind === 'resend' && retry.trigger === 'agent-action')
       return this._guardActivity(
-        { turnId: retry.turnId, observations: [] },
+        { turnId: retry.turnId, observations: [...(retry.observations ?? [])] },
         { ...guardOwner, resend: retry.call },
       );
     if (retry.kind === 'resend') {
@@ -1796,7 +1789,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         turnId: retry.turnId,
         wraps: `retry:${retry.of}`,
         label: `retry of ${retry.of}`,
-        ask: (flow) => flow.resend(trigger, retry.call),
+        ask: (flow) => flow.resend(trigger, retry.call, retry.turnId),
         record: { retryOf: retry.of },
         notes: (report) => retryNotes(retry.of, trigger, report),
       });
@@ -1806,7 +1799,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       turnId: retry.turnId,
       wraps: `retry:${retry.of}`,
       label: `retry of ${retry.of}`,
-      ask: (flow) => flow.retry(retry.trigger, retry.moment, retry.domains),
+      ask: (flow) => flow.retry(retry.trigger, retry.moment, retry.domains, retry.turnId),
       record: { retryOf: retry.of },
       notes: (report) => retryNotes(retry.of, retry.trigger, report),
     });

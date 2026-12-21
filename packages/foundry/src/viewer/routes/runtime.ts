@@ -792,6 +792,8 @@ export function registerRuntimeRoutes(
     if (!detail) return c.json({ error: 'turn not found in this thread' }, 404);
     const runtime = threadFactory?.runtime?.get(threadId);
     if (!runtime) return c.json({ error: 'the thread is not running; open it to retry' }, 409);
+    if (!runtime.chorus())
+      return c.json({ error: 'no hosted Chorus serves this project now; nothing was asked' }, 409);
     const { retries, unavailable } = chorusRetries({
       turnId,
       phases: detail.phases,

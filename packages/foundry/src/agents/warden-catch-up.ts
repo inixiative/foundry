@@ -132,9 +132,9 @@ export class WardenCatchUp {
     if (moment.wholeChorusAnswered) this._chorus = Math.max(this._chorus ?? seq, seq);
   }
 
-  /** A Retry on a user message answered: the newest held message with that text is the one it answered. */
-  answeredMoment(text: string, answers: readonly CatchUpAnswer[], moment: CatchUpMoment): void {
-    const seq = this._messages.findLast((m) => m.text === text)?.seq;
+  /** A Retry on a user message answered: the held message with that id is the one it answered. */
+  answeredMoment(key: string, answers: readonly CatchUpAnswer[], moment: CatchUpMoment): void {
+    const seq = this._messages.find((m) => m.key === key)?.seq;
     if (seq !== undefined) this.answered(seq, answers, moment);
   }
 
@@ -154,7 +154,7 @@ export class WardenCatchUp {
       if (retryOf) seq = seqOfRow.get(retryOf);
       else if (row.turnId && seqOfTurn.has(row.turnId)) seq = seqOfTurn.get(row.turnId);
       else if (typeof record.moment === 'string') {
-        seq = this.message(record.moment);
+        seq = this.message(record.moment, row.turnId ?? undefined);
         if (row.turnId) seqOfTurn.set(row.turnId, seq);
       }
       if (seq === undefined) continue;

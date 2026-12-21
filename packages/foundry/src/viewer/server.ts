@@ -38,7 +38,11 @@ import { LocalSessionStore } from '../persistence/local-session-store';
 import { PhasePersistence } from '../persistence/phase-persistence';
 import { isThreadRole, MAIN_ROLE, SCOPE_ROLES } from '../prompts/instruction-settings';
 import { forgetSharedRoleViews } from '../prompts/instruction-stack';
-import type { ChorusHostState, ProjectChorusStatus } from '../providers/chorus-remotes';
+import {
+  type ChorusHostState,
+  type ProjectChorusStatus,
+  projectChorusStatus,
+} from '../providers/chorus-remotes';
 import { installationNameOf } from '../providers/kingdom-cli';
 import { KingdomHolders } from '../providers/kingdom-holder';
 import {
@@ -999,9 +1003,16 @@ export function createViewer(config: ViewerConfig) {
       service.dispose();
     });
   }
+  // A viewer started without the daemon has no chorus to report.
+  const chorusStatus =
+    config.chorusStatus ??
+    ((projectId: string) =>
+      projectChorusStatus(configStore.config.projects[projectId]?.chorus?.enabled === true, {
+        reason: 'this viewer is not connected to a running Foundry',
+      }));
   registerWardenHostHealthRoutes(app, {
     configStore,
-    ...(config.chorusStatus ? { status: config.chorusStatus } : {}),
+    status: chorusStatus,
     ...(config.chorusHosts ? { hosts: config.chorusHosts } : {}),
     ...(config.chorusCheck ? { check: config.chorusCheck } : {}),
   });
@@ -1018,7 +1029,7 @@ export function createViewer(config: ViewerConfig) {
     tokenTracker: config.tokenTracker,
     projectRegistry: config.projectRegistry,
     actionQueue: config.actionQueue ?? null,
-    ...(config.chorusStatus ? { chorusStatus: config.chorusStatus } : {}),
+    chorusStatus,
     ...(config.chorusHosts ? { chorusHosts: config.chorusHosts } : {}),
     threadsChanged: () => streams.threadsChanged(),
   });

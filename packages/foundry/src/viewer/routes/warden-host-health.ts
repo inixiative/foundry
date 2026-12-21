@@ -11,7 +11,7 @@ import { wardenHostHealth } from '../warden-host-health';
 export interface WardenHostHealthRouteDeps {
   readonly configStore: ConfigStore;
   /** Whether a project's threads have Wardens, and why not, read live. */
-  readonly status?: (projectId: string) => ProjectChorusStatus;
+  readonly status: (projectId: string) => ProjectChorusStatus;
   /** Each project's hosted Chorus host as last reported. */
   readonly hosts?: () => Record<string, ChorusHostState>;
   /** Ask a project's hosted Chorus how it stands now (`chorusRemotes.check`). */
@@ -34,11 +34,7 @@ export function registerWardenHostHealthRoutes(app: Hono, deps: WardenHostHealth
     const projects = ids.map((projectId) => ({
       projectId,
       label: config.projects[projectId]?.label ?? projectId,
-      status: deps.status?.(projectId) ?? {
-        on: false,
-        enabled: config.projects[projectId]?.chorus?.enabled === true,
-        reason: 'this viewer is not connected to a running Foundry',
-      },
+      status: deps.status(projectId),
     }));
     if (c.req.query('fresh') === '1' && deps.check) {
       const check = deps.check;

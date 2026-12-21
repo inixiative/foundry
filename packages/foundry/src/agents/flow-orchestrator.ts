@@ -47,6 +47,7 @@ import {
   type Signal,
   type SignalBus,
 } from '@inixiative/foundry-core';
+import { chorusOperationTimeoutMs } from '@inixiative/integrations/contracts';
 import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import {
   type AdviceCall,
@@ -290,9 +291,9 @@ export interface BriefReport extends ChorusAnswers {
 /** Timing and budget settings for the pre-message flow. All bounds are validated. */
 export interface FlowTimingConfig {
   /**
-   * How long a layer may take to warm before the turn goes on without it. Default 60 s, the same as
-   * the chorus's own advice call (`chorusOperationTimeoutMs['chorus.advise']`): no turn waits
-   * longer on a cache than on the chorus.
+   * How long a layer may take to warm before the turn goes on without it. Default: the limit of the
+   * chorus's own advice call (`chorusOperationTimeoutMs['chorus.advise']`), so no turn waits longer
+   * on a cache than on the chorus.
    */
   warmTimeoutMs?: number;
   /** Total snippet characters accepted per plan. Excess Wardens are recorded as omitted. Default: unlimited. */
@@ -320,7 +321,17 @@ interface MomentCall {
   readonly earlier?: EarlierMessages;
 }
 
-const WARM_TIMEOUT_MS = 60_000;
+const WARM_TIMEOUT_MS = chorusOperationTimeoutMs['chorus.advise'];
+
+/** A guard with no call made: nothing checked, nothing found. */
+const NO_GUARD_REPORT: GuardReport = Object.freeze({
+  findings: [],
+  wardensChecked: [],
+  outcomes: [],
+  failed: [],
+  unanswered: [],
+  elapsed: 0,
+});
 
 const NO_ANSWERS: ChorusAnswers = Object.freeze({
   contributions: [],
@@ -466,10 +477,11 @@ export class FlowOrchestrator {
   }
 
   /**
-   * The calls a user message makes: the known Wardens grouped by what they missed. One group, or no
-   * Warden known yet, is one call to the whole chorus (so regions added to the roster appear) with
-   * that group's missed messages, or the chorus's own; more than one group is one call per group,
-   * naming its Wardens.
+   * The calls a user message makes: the known Wardens grouped by what they missed. The largest group
+   * (or no Warden known yet) is one call to the whole chorus, with that group's missed messages or
+   * the chorus's own, so every message asks the roster as it is now and a region added to it is
+   * heard. Each smaller group is one more call naming its Wardens with what they missed; those
+   * Wardens' answers are taken from that call (`_answers`).
    */
   private _userMessageCalls(seq: number): MomentCall[] {
     const groups = new Map<string, { domains: string[]; earlier?: EarlierMessages }>();
@@ -480,10 +492,11 @@ export class FlowOrchestrator {
       group.domains.push(domain);
       groups.set(key, group);
     }
-    if (groups.size > 1) return [...groups.values()];
-    const [only] = groups.values();
-    const earlier = only ? only.earlier : this.catchUp.missedByChorus(seq);
-    return [earlier ? { earlier } : {}];
+    const [largest, ...named] = [...groups.values()].sort(
+      (a, b) => b.domains.length - a.domains.length,
+    );
+    const earlier = largest ? largest.earlier : this.catchUp.missedByChorus(seq);
+    return [earlier ? { earlier } : {}, ...named];
   }
 
   /** The message and thread state, frozen before any await, so every call of the moment sees the same. */
@@ -552,11 +565,12 @@ export class FlowOrchestrator {
     trigger: AdviceTrigger,
     message: string,
     domains: readonly string[],
+    turnId: string | null,
   ): Promise<BriefReport> {
     const report = await this._between(trigger, message, [{ domains }]);
     // A Retry on a user message that answers moves the Warden's cursor, so it is not asked again on it.
-    if (trigger === 'user-message')
-      this.catchUp.answeredMoment(message, report.contributions, report);
+    if (trigger === 'user-message' && turnId)
+      this.catchUp.answeredMoment(turnId, report.contributions, report);
     return report;
   }
 
@@ -564,9 +578,13 @@ export class FlowOrchestrator {
    * Ask a call that brought back no result again, exactly as it was sent (FEAT-008). A user
    * message's call that answers moves the cursors it would have moved.
    */
-  async resend(trigger: AdviceTrigger, unanswered: UnansweredChorusCall): Promise<BriefReport> {
+  async resend(
+    trigger: AdviceTrigger,
+    unanswered: UnansweredChorusCall,
+    turnId: string | null,
+  ): Promise<BriefReport> {
     const start = Date.now();
-    const moment = sentMoment(unanswered.request);
+    const moment = chorusMoment.sentMoment(unanswered);
     const input = this._freeze(moment, start);
     const remote = this._chorus();
     const answers = remote
@@ -577,8 +595,8 @@ export class FlowOrchestrator {
           },
         ])
       : NO_ANSWERS;
-    if (trigger === 'user-message')
-      this.catchUp.answeredMoment(moment, answers.contributions, answers);
+    if (trigger === 'user-message' && turnId)
+      this.catchUp.answeredMoment(turnId, answers.contributions, answers);
     return deepFreeze({ input, ...answers, elapsed: Date.now() - start, sealedAt: Date.now() });
   }
 
@@ -634,7 +652,10 @@ export class FlowOrchestrator {
     );
   }
 
-  /** Each answered call's Wardens as contributions, each call that brought nothing back once. */
+  /**
+   * Each answered call's Wardens as contributions, each call that brought nothing back once. A
+   * Warden another call of the moment names is read from that call, never from the whole chorus's.
+   */
   private async _answers(
     trigger: AdviceTrigger,
     input: PlanInput,
@@ -642,6 +663,7 @@ export class FlowOrchestrator {
   ): Promise<ChorusAnswers> {
     const startedAt = Date.now();
     const known = [...this.catchUp.known.keys()];
+    const named = new Set(asked.flatMap(({ call }) => call.domains ?? []));
     const settled = await Promise.all(
       asked.map(async ({ call, answer }) => ({ call, answer: await answer })),
     );
@@ -669,7 +691,8 @@ export class FlowOrchestrator {
       const earlier = call.earlier
         ? { earlier: { count: call.earlier.messages.length, dropped: call.earlier.dropped } }
         : {};
-      for (const c of answer.contributions)
+      for (const c of answer.contributions) {
+        if (!call.domains && named.has(c.domain)) continue;
         contributions.push({
           ...c,
           trigger,
@@ -683,6 +706,7 @@ export class FlowOrchestrator {
             ? { catchesUp: true as const }
             : {}),
         });
+      }
       const heard = new Set(answer.contributions.map((c) => c.domain));
       for (const domain of call.domains ?? known)
         if (!heard.has(domain) && !leftRoster.includes(domain)) leftRoster.push(domain);
@@ -905,63 +929,14 @@ export class FlowOrchestrator {
   async postAction(activity: TurnActivity, hooks?: GuardPhaseHooks): Promise<GuardReport> {
     const start = Date.now();
     const remote = this._chorus();
-    if (!remote)
-      return {
-        findings: [],
-        wardensChecked: [],
-        outcomes: [],
-        failed: [],
-        unanswered: [],
-        elapsed: 0,
-      };
+    if (!remote) return NO_GUARD_REPORT;
     const domains = hooks?.domains;
     const built = chorusMoment.guardRequest(remote, {
       activity,
       threadState: this._librarian.layer.content,
       ...(domains ? { domains } : {}),
     });
-    // The call as it will be sent is handed to the caller first; a refusal there keeps it unsent.
-    let refused: string | undefined;
-    try {
-      hooks?.onRequest?.(built.request);
-    } catch (error) {
-      refused = (error as Error)?.message ?? String(error);
-    }
-    const call = refused
-      ? ({
-          answered: false,
-          unanswered: {
-            operation: 'chorus.guard',
-            ...(domains ? { domains } : {}),
-            kind: 'not-sent',
-            reason: refused.slice(0, 500),
-            request: built.request,
-          },
-        } as const)
-      : await chorusMoment.guard(remote, built, domains);
-    const report: GuardReport = call.answered
-      ? {
-          findings: [...call.findings],
-          wardensChecked: call.outcomes
-            .filter((o) => o.outcome.status === 'answered')
-            .map((o) => o.domain),
-          outcomes: [...call.outcomes],
-          failed: call.outcomes.filter((o) => o.outcome.status !== 'answered').map((o) => o.domain),
-          unanswered: [],
-          rosterRevision: call.rosterRevision,
-          request: call.request,
-          elapsed: Date.now() - start,
-        }
-      : {
-          findings: [],
-          wardensChecked: [],
-          outcomes: [],
-          failed: [],
-          unanswered: [call.unanswered],
-          request: built.request,
-          elapsed: Date.now() - start,
-        };
-
+    const report = await this._guard(remote, built, domains, hooks?.onRequest, start);
     await this._emitFindings(report.findings, activity);
     // Emit tool observation signal for the Librarian's thread-state
     await this._signals.emit({
@@ -998,28 +973,56 @@ export class FlowOrchestrator {
   ): Promise<GuardReport> {
     const start = Date.now();
     const remote = this._chorus();
-    if (!remote)
+    if (!remote) return NO_GUARD_REPORT;
+    const built = chorusMoment.sentGuardRequest(remote, unanswered);
+    if (!built)
       return {
-        findings: [],
-        wardensChecked: [],
-        outcomes: [],
-        failed: [],
-        unanswered: [],
-        elapsed: 0,
-      };
-    hooks?.onRequest?.(unanswered.request);
-    const call = await chorusMoment.resendGuard(remote, unanswered);
-    if (!call.answered)
-      return {
-        findings: [],
-        wardensChecked: [],
-        outcomes: [],
-        failed: [],
-        unanswered: [call.unanswered],
+        ...NO_GUARD_REPORT,
+        unanswered: [chorusMoment.notHeld(unanswered)],
         request: unanswered.request,
+      };
+    const report = await this._guard(remote, built, unanswered.domains, hooks?.onRequest, start);
+    await this._emitFindings(report.findings);
+    return report;
+  }
+
+  /**
+   * One `chorus.guard` call and its report. The call as it will be sent is handed to the caller
+   * first; a refusal there keeps it unsent and is recorded as the one call that brought nothing back.
+   */
+  private async _guard(
+    remote: ChorusRemote,
+    built: ReturnType<typeof chorusMoment.guardRequest>,
+    domains: readonly string[] | undefined,
+    onRequest: GuardPhaseHooks['onRequest'],
+    start: number,
+  ): Promise<GuardReport> {
+    try {
+      onRequest?.(built.request);
+    } catch (error) {
+      return {
+        ...NO_GUARD_REPORT,
+        unanswered: [
+          {
+            operation: 'chorus.guard',
+            ...(domains ? { domains } : {}),
+            kind: 'not-sent',
+            reason: ((error as Error)?.message ?? String(error)).slice(0, 500),
+            request: built.request,
+          },
+        ],
+        request: built.request,
         elapsed: Date.now() - start,
       };
-    await this._emitFindings(call.findings);
+    }
+    const call = await chorusMoment.guard(remote, built, domains);
+    if (!call.answered)
+      return {
+        ...NO_GUARD_REPORT,
+        unanswered: [call.unanswered],
+        request: built.request,
+        elapsed: Date.now() - start,
+      };
     return {
       findings: [...call.findings],
       wardensChecked: call.outcomes
@@ -1151,19 +1154,6 @@ function positiveBudget(name: string, value: number | undefined): number {
     throw new Error(`${name} must be a positive number (Infinity allowed), got ${value}`);
   }
   return value;
-}
-
-/** The moment a journalled call carried: its `input.moment`, read off the request as sent. */
-function sentMoment(request: ParticipantRequest): string {
-  if (request.status !== 'supplied') return '';
-  try {
-    const sent = JSON.parse(String(request.messages[0]?.content ?? '')) as {
-      input?: { moment?: unknown };
-    };
-    return typeof sent.input?.moment === 'string' ? sent.input.moment : '';
-  } catch {
-    return '';
-  }
 }
 
 /** Every Warden decoration participant carries empty segments: Foundry composes no Warden text. */

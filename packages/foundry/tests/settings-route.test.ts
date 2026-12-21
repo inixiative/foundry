@@ -41,6 +41,7 @@ test('reading settings and writing them back never persists runtime-generated la
       aiAssist: null,
       analyticsStore: null,
       actionQueue: null,
+      chorusStatus: () => ({ on: false, enabled: false }),
       threadsChanged: () => {},
     });
 
@@ -90,6 +91,7 @@ test('settings writes accept an optional expected revision and reject stale ones
       aiAssist: null,
       analyticsStore: null,
       actionQueue: null,
+      chorusStatus: () => ({ on: false, enabled: false }),
       threadsChanged: () => {},
     });
     const patch = (model: string, revision?: string) =>
