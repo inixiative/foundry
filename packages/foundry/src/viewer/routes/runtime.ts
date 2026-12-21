@@ -93,6 +93,7 @@ import { type ConfigStore, steerOnSend } from '../config';
 import { resolveProjectView, resolveThreadView, threadRoleOf } from '../config-resolve';
 import type { ViewerStreams } from '../data-streams';
 import { threadToJSON, traceToJSON, validateId } from '../http-helpers';
+import { RequestRefusedError } from '../request-refused-error';
 import { projectConcepts, projectOverlaps, threadAtlas } from '../thread-atlas';
 import { ViewerThreadDirectory } from '../thread-directory';
 import { resolveSnooze, type SnoozeRequest } from '../thread-snooze';
@@ -148,10 +149,6 @@ const RESTARTING =
  * undefined for a worker with no native sessions; `retire` is false when the session could not be
  * ended.
  */
-export type NewThreadResult =
-  | { ok: true; thread: Thread }
-  | { ok: false; status: 400 | 404 | 409; error: string };
-
 /** A new thread as `createThread` takes it: the New thread picker's fields, or a schedule run's. */
 export interface NewThreadInput {
   id?: string;
@@ -211,7 +208,7 @@ export function registerRuntimeRoutes(
     sourceThreadId: string,
     options: { atSeq: number; name?: string; task?: string; confirmed?: boolean },
   ) => { threadId: string; name: string };
-  createThread: (input: NewThreadInput) => Promise<NewThreadResult>;
+  createThread: (input: NewThreadInput) => Promise<Thread>;
 } {
   const { harness, eventStream, interventions, assistProviderId, threadFactory, projectRegistry } =
     deps;
@@ -443,7 +440,6 @@ export function registerRuntimeRoutes(
     const threadId = c.req.param('threadId');
     if (!directory.get(threadId)) return c.json({ error: 'thread not found' }, 404);
     const result = turns.resolveLostTurn(threadId, body.action);
-    if (!result.ok) return c.json({ error: result.error }, 409);
     return c.json({
       resolved: result.resolved,
       ...(result.retried
@@ -470,17 +466,15 @@ export function registerRuntimeRoutes(
   });
 
   app.post('/api/threads/:threadId/turns/:turnId/steer', async (c) => {
-    const result = await turns.steerQueued(c.req.param('threadId'), c.req.param('turnId'));
-    if (!result.ok) return c.json({ error: result.error }, result.status);
-    return c.json(result.result);
+    return c.json(await turns.steerQueued(c.req.param('threadId'), c.req.param('turnId')));
   });
 
   // Stop a turn: a queued turn or one not yet natively dispatched is cancelled; a dispatched one is
   // stopped by its runtime. The turn's terminal still arrives on its thread stream.
   app.post('/api/threads/:threadId/turns/:turnId/interrupt', async (c) => {
-    const result = await turns.interrupt(c.req.param('threadId'), c.req.param('turnId'));
-    if (!result.ok) return c.json({ error: result.error }, result.status);
-    return c.json({ outcome: result.outcome });
+    return c.json({
+      outcome: await turns.interrupt(c.req.param('threadId'), c.req.param('turnId')),
+    });
   });
 
   app.get('/api/traces', async (c) => {
@@ -1410,22 +1404,18 @@ export function registerRuntimeRoutes(
   /**
    * Make a new thread: the New thread picker's path and a schedule run's. Its project is resolved
    * from its working directory when not named; its worker, model, effort and role are checked the
-   * same way for both; a scope's thread has no project or directory.
+   * same way for both; a scope's thread has no project or directory. Refused (`RequestRefusedError`)
+   * when what was asked cannot be made.
    */
-  const createThread = async (input: NewThreadInput): Promise<NewThreadResult> => {
-    const refuse = (status: 400 | 404 | 409, error: string) => ({
-      ok: false as const,
-      status,
-      error,
-    });
+  const createThread = async (input: NewThreadInput): Promise<Thread> => {
     const id = input.id ?? newId('thread');
     const idErr = validateId(id, 'thread id');
-    if (idErr) return refuse(400, idErr);
+    if (idErr) throw new RequestRefusedError(400, idErr);
     // A working directory names where the work is; its project (if any) is resolved from it. A
     // directory outside every registered project is a global-scope thread working there.
     const workingDirectory = input.cwd;
     if (workingDirectory !== undefined && !isAbsolute(workingDirectory))
-      return refuse(400, 'cwd must be an absolute path');
+      throw new RequestRefusedError(400, 'cwd must be an absolute path');
     const projectId =
       input.projectId ??
       (workingDirectory ? (await projectRegistry?.forDirectory(workingDirectory))?.id : undefined);
@@ -1442,20 +1432,21 @@ export function registerRuntimeRoutes(
         input.worktreePath !== undefined ||
         branch !== undefined
       )
-        return refuse(
+        throw new RequestRefusedError(
           400,
           `${input.role} threads live in Foundry's own scope: no project, cwd, worktree or branch`,
         );
       if (parentThreadId && directory.get(parentThreadId)?.meta.role !== input.role)
-        return refuse(400, `a ${input.role} thread's parent must be one too`);
+        throw new RequestRefusedError(400, `a ${input.role} thread's parent must be one too`);
     }
 
     // Resolve ownership before building anything: an unknown project or a
     // live duplicate id must not leave an unreachable thread and runtime.
     const project = projectId ? projectRegistry?.get(projectId) : undefined;
-    if (projectId && !project) return refuse(404, `project not found: ${projectId}`);
+    if (projectId && !project)
+      throw new RequestRefusedError(404, `project not found: ${projectId}`);
     if (directory.get(id) || threadFactory?.runtime?.has(id))
-      return refuse(409, `thread already exists: ${id}`);
+      throw new RequestRefusedError(409, `thread already exists: ${id}`);
 
     // A project thread works in its project's directory unless a worktree is given.
     const cwd = worktreePath ?? project?.path;
@@ -1469,13 +1460,13 @@ export function registerRuntimeRoutes(
         deps.configStore.config.defaults.provider;
       // A worker it can't run on is refused with its reason before its view is resolved.
       const refused = worker ? threadFactory?.workerRefusal(project?.id, worker) : undefined;
-      if (refused) return refuse(400, refused);
+      if (refused) throw new RequestRefusedError(400, refused);
       if (worker && !subscriptionWorker(worker))
-        return refuse(400, `${worker} is not a subscription worker`);
+        throw new RequestRefusedError(400, `${worker} is not a subscription worker`);
       if (start.model) {
         const id = resolveModelAliasToModelId(runsOn, start.model);
         const refusal = threadModelRefusal(runsOn, id);
-        if (refusal) return refuse(400, refusal);
+        if (refusal) throw new RequestRefusedError(400, refusal);
         chosenModel = id === start.model ? { id } : { id, alias: start.model };
       }
       const model =
@@ -1484,13 +1475,13 @@ export function registerRuntimeRoutes(
           .config.defaults.model;
       const takes = modelEfforts(runsOn, model);
       if (start.effort && takes && !takes.includes(start.effort))
-        return refuse(
+        throw new RequestRefusedError(
           400,
           `${model} takes effort ${takes.join(', ') || 'none'}, not ${start.effort}`,
         );
       const takesSpeed = modelSpeeds(runsOn, model);
       if (start.speed && takesSpeed && !takesSpeed.includes(start.speed))
-        return refuse(
+        throw new RequestRefusedError(
           400,
           takesSpeed.length
             ? `${model} takes speed ${takesSpeed.join(', ')}, not ${start.speed}`
@@ -1498,11 +1489,12 @@ export function registerRuntimeRoutes(
         );
     }
 
-    if (worker && !threadFactory) return refuse(400, 'choosing a worker needs the thread factory');
+    if (worker && !threadFactory)
+      throw new RequestRefusedError(400, 'choosing a worker needs the thread factory');
     // Its thread role: the one chosen, else its worker's default, stored so it never shifts silently.
     if (input.role !== undefined) {
       const refused = roleRefusal(project?.id, input.role);
-      if (refused) return refuse(400, refused);
+      if (refused) throw new RequestRefusedError(400, refused);
     }
     const role =
       input.role ??
@@ -1527,7 +1519,7 @@ export function registerRuntimeRoutes(
         ...(input.scheduledBy ? { scheduledBy: input.scheduledBy } : {}),
       });
     } catch (error) {
-      if (error instanceof WorkerRefusedError) return refuse(400, error.message);
+      if (error instanceof WorkerRefusedError) throw new RequestRefusedError(400, error.message);
       throw error;
     }
 
@@ -1538,7 +1530,7 @@ export function registerRuntimeRoutes(
         ...(start.speed !== undefined ? { speed: start.speed } : {}),
       });
     registerThread(thread, project);
-    return { ok: true, thread };
+    return thread;
   };
 
   app.post('/api/threads', async (c) => {
@@ -1604,8 +1596,7 @@ export function registerRuntimeRoutes(
       ...(typeof body.name === 'string' ? { name: body.name } : {}),
       start,
     });
-    if (!made.ok) return c.json({ error: made.error }, made.status);
-    return c.json(threadJSON(made.thread), 201);
+    return c.json(threadJSON(made), 201);
   });
 
   // -- Thread update (worktree reassignment) --

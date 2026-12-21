@@ -42,6 +42,7 @@ import type { SecretScratch } from '../secrets/scratch';
 import { nameThreadFromMessage } from '../tools/thread-record';
 import { type ConfigStore, steerOnSend } from '../viewer/config';
 import type { TurnTerminal, ViewerStreams } from '../viewer/data-streams';
+import { RequestRefusedError } from '../viewer/request-refused-error';
 import type { StreamBuffer } from '../viewer/stream-buffer';
 import type { ViewerThreadDirectory } from '../viewer/thread-directory';
 import { splitHostInstructions } from './host-instructions';
@@ -200,12 +201,6 @@ export type InterruptOutcome = NativeInterruptOutcome | 'cancelled' | 'requested
 export type SteerResult =
   | { steered: true; into: string; native: 'steered' | 'unknown' }
   | { steered: false; reason: string };
-export type SteerRequestResult =
-  | { ok: true; result: SteerResult }
-  | { ok: false; status: 404 | 409; error: string };
-export type InterruptResult =
-  | { ok: true; outcome: InterruptOutcome }
-  | { ok: false; status: 404 | 409; error: string };
 
 interface LiveTurn {
   readonly threadId: string;
@@ -457,25 +452,25 @@ export class TurnService {
   resolveLostTurn(
     threadId: string,
     action: 'continue' | 'retry',
-  ): { ok: true; resolved: number; retried?: TurnAcceptance } | { ok: false; error: string } {
+  ): { resolved: number; retried?: TurnAcceptance } {
     const { localStore, nativeRecovery } = this.deps;
-    if (!localStore || !nativeRecovery) return { ok: false, error: 'no journal' };
-    if (this.hasTurns(threadId)) return { ok: false, error: 'the thread has a turn running' };
+    if (!localStore || !nativeRecovery) throw new RequestRefusedError(409, 'no journal');
+    if (this.hasTurns(threadId))
+      throw new RequestRefusedError(409, 'the thread has a turn running');
     const resolved = nativeRecovery.resolveByOwner(threadId, action);
-    if (!resolved.length) return { ok: true, resolved: 0 };
+    if (!resolved.length) return { resolved: 0 };
     if (action === 'continue') {
       this.deps.streams.threadsChanged(threadId);
-      return { ok: true, resolved: resolved.length };
+      return { resolved: resolved.length };
     }
     const lost = resolved.find((admission) => admission.main);
-    if (!lost) return { ok: true, resolved: resolved.length };
+    if (!lost) return { resolved: resolved.length };
     const turnId = lost.turnId;
     const message = localStore
       .messages(threadId, 500)
       .find((entry) => entry.turnId === turnId && entry.actor === 'user');
-    if (!message) return { ok: true, resolved: resolved.length };
+    if (!message) return { resolved: resolved.length };
     return {
-      ok: true,
       resolved: resolved.length,
       retried: this.accept({
         threadId,
@@ -798,32 +793,42 @@ export class TurnService {
     return null;
   }
 
-  /** Stop a turn: cancel it before native dispatch, or ask the runtime to stop it after. */
-  async interrupt(threadId: string, turnId: string): Promise<InterruptResult> {
+  /**
+   * Stop a turn: cancel it before native dispatch, or ask the runtime to stop it after. Refused
+   * (`RequestRefusedError`) when the turn is not this thread's, is not running, or is being steered.
+   */
+  async interrupt(threadId: string, turnId: string): Promise<InterruptOutcome> {
     const state = this.live.get(turnId);
     if (!state || state.threadId !== threadId) {
       const stored = this.deps.localStore?.turn(turnId);
       if (stored && stored.threadId === threadId)
-        return { ok: false, status: 409, error: `turn is not running (${stored.status})` };
-      return { ok: false, status: 404, error: 'turn not found in this thread' };
+        throw new RequestRefusedError(409, `turn is not running (${stored.status})`);
+      throw new RequestRefusedError(404, 'turn not found in this thread');
     }
-    if (state.phase === 'settled') return { ok: false, status: 409, error: 'turn is not running' };
+    if (state.phase === 'settled') throw new RequestRefusedError(409, 'turn is not running');
     if (state.steering)
-      return { ok: false, status: 409, error: 'turn is being steered into the running turn' };
+      throw new RequestRefusedError(409, 'turn is being steered into the running turn');
     state.cancelRequested = true;
     state.stopAsked = true;
     // Stopped by its owner: a restart's continuation of it never runs.
-    if (state.continuation) void this.interrupt(threadId, state.continuation);
+    if (state.continuation) this.interruptContinuation(threadId, state.continuation);
     if (state.phase === 'queued') {
       state.phase = 'settled';
       this.live.delete(turnId);
       this.deps.feedback?.release(turnId);
       this.deps.modelSuccession?.release(turnId);
       state.cancelQueued();
-      return { ok: true, outcome: 'cancelled' };
+      return 'cancelled';
     }
-    if (state.interrupt) return { ok: true, outcome: await this.stop(state) };
-    return { ok: true, outcome: state.admitted ? 'unsupported' : 'requested' };
+    if (state.interrupt) return this.stop(state);
+    return state.admitted ? 'unsupported' : 'requested';
+  }
+
+  /** Stop a restart's continuation of a turn; one already gone needs no stop. */
+  private interruptContinuation(threadId: string, turnId: string): void {
+    void this.interrupt(threadId, turnId).catch((error) => {
+      if (!(error instanceof RequestRefusedError)) throw error;
+    });
   }
 
   /**
@@ -861,7 +866,8 @@ export class TurnService {
     state.continuation = resumed.turnId;
     state.cancelRequested = true;
     const outcome = await this.stop(state);
-    if (outcome === 'no-turn' && !state.stopAsked) void this.interrupt(threadId, resumed.turnId);
+    if (outcome === 'no-turn' && !state.stopAsked)
+      this.interruptContinuation(threadId, resumed.turnId);
     return 'paused';
   }
 
@@ -876,11 +882,13 @@ export class TurnService {
     const projectId = this.deps.directory.get(accepted.threadId)?.meta.projectId;
     if (request.delivery !== 'steer' && !steerOnSend(this.deps.configStore.config, projectId))
       return accepted;
-    const steered = await this.steerQueued(accepted.threadId, accepted.turnId);
-    return {
-      ...accepted,
-      steer: steered.ok ? steered.result : { steered: false, reason: steered.error },
-    };
+    const steer = await this.steerQueued(accepted.threadId, accepted.turnId).catch(
+      (error): SteerResult => {
+        if (!(error instanceof RequestRefusedError)) throw error;
+        return { steered: false, reason: error.message };
+      },
+    );
+    return { ...accepted, steer };
   }
 
   /**
@@ -889,21 +897,17 @@ export class TurnService {
    * Where it can't (no running turn, its runtime can't steer, it hasn't reached its runtime yet, the
    * runtime refused), the turn stays queued and the result says why.
    */
-  async steerQueued(threadId: string, turnId: string): Promise<SteerRequestResult> {
+  async steerQueued(threadId: string, turnId: string): Promise<SteerResult> {
     const state = this.live.get(turnId);
     if (!state || state.threadId !== threadId) {
       const stored = this.deps.localStore?.turn(turnId);
       if (stored && stored.threadId === threadId)
-        return { ok: false, status: 409, error: `turn is not queued (${stored.status})` };
-      return { ok: false, status: 404, error: 'turn not found in this thread' };
+        throw new RequestRefusedError(409, `turn is not queued (${stored.status})`);
+      throw new RequestRefusedError(404, 'turn not found in this thread');
     }
-    if (state.phase !== 'queued') return { ok: false, status: 409, error: 'turn is not queued' };
-    if (state.steering)
-      return { ok: false, status: 409, error: 'turn is already being steered in' };
-    const queued = (reason: string): SteerRequestResult => ({
-      ok: true,
-      result: { steered: false, reason },
-    });
+    if (state.phase !== 'queued') throw new RequestRefusedError(409, 'turn is not queued');
+    if (state.steering) throw new RequestRefusedError(409, 'turn is already being steered in');
+    const queued = (reason: string): SteerResult => ({ steered: false, reason });
     const text = state.steerText;
     if (text === undefined) return queued(state.steerRefusal ?? 'this message can’t be steered');
     const into = this.runningTurn(threadId);
@@ -943,7 +947,7 @@ export class TurnService {
       this.deps.threadFactory?.runtime?.get(threadId)?.checkIns(into)?.addAsk(text);
     state.settleSteered(into, outcome.outcome);
     this.deps.streams.turns.get(into)?.steerReceived(text);
-    return { ok: true, result: { steered: true, into, native: outcome.outcome } };
+    return { steered: true, into, native: outcome.outcome };
   }
 
   /** A queued turn steered into the running turn `into`: journalled `steered`; nothing ran on its own. */

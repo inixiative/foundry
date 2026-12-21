@@ -93,6 +93,7 @@ import { ConfigStore, DEFAULT_RAW_MIDDLEWARE_DAYS, threadOnMerge } from './confi
 import { threadRoleOf } from './config-resolve';
 import { createViewerStreams } from './data-streams';
 import { directLoopback, sameOrigin } from './request-auth';
+import { RequestRefusedError } from './request-refused-error';
 import { registerControlRoutes } from './routes/control';
 import { registerConversationRoutes } from './routes/conversations';
 import { registerDaemonUpdateRoutes } from './routes/daemon-update';
@@ -198,6 +199,7 @@ export function createViewer(config: ViewerConfig) {
   const { harness, eventStream, interventions, port = 4500 } = config;
   const app = new Hono();
   app.onError((error, c) => {
+    if (error instanceof RequestRefusedError) return c.json({ error: error.message }, error.status);
     console.error(`[Viewer] ${c.req.method} ${c.req.path} failed: ${error.message}`);
     return c.json({ error: error.message }, 500);
   });
@@ -880,8 +882,7 @@ export function createViewer(config: ViewerConfig) {
           },
           scheduledBy: { scheduleId: schedule.id, runId, dueAt },
         });
-        if (!created.ok) throw Error(created.error);
-        const threadId = created.thread.id;
+        const threadId = created.id;
         made(threadId);
         const accepted = turns.accept({
           threadId,

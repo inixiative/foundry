@@ -761,29 +761,23 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
 
   const fileAccess = protectedConfig;
   fileAccess.remember(configStore.config);
-  const resolveGatedPath = async (
-    rawPath: string,
-  ): Promise<{ ok: true; abs: string } | { ok: false; error: string; status: 403 }> => {
-    try {
-      return { ok: true, abs: await fileAccess.resolve(rawPath, await configStore.load()) };
-    } catch {
-      return {
-        ok: false,
-        error: 'Path is outside allowed roots or contains private configuration',
-        status: 403,
-      };
-    }
-  };
+  const OUTSIDE_ROOTS = 'Path is outside allowed roots or contains private configuration';
+  /** The path inside the allowed roots; null when it is outside them or private. */
+  const gatedPath = (rawPath: string): Promise<string | null> =>
+    configStore
+      .load()
+      .then((config) => fileAccess.resolve(rawPath, config))
+      .catch(() => null);
 
   app.get('/api/files', async (c) => {
     const rawPath = c.req.query('path');
     if (!rawPath) return c.json({ error: 'path query required' }, 400);
-    const gated = await resolveGatedPath(rawPath);
-    if (!gated.ok) return c.json({ error: gated.error }, gated.status);
+    const abs = await gatedPath(rawPath);
+    if (!abs) return c.json({ error: OUTSIDE_ROOTS }, 403);
 
     const { open } = await import('node:fs/promises');
     try {
-      const file = await open(gated.abs, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const file = await open(abs, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const s = await file.stat();
         if (!s.isFile() || s.nlink !== 1)
@@ -811,17 +805,17 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
       return c.json({ error: 'content required (string)' }, 400);
     if (body.content.length > 2_000_000) return c.json({ error: 'Content too large (>2MB)' }, 400);
 
-    const gated = await resolveGatedPath(body.path);
-    if (!gated.ok) return c.json({ error: gated.error }, gated.status);
+    const abs = await gatedPath(body.path);
+    if (!abs) return c.json({ error: OUTSIDE_ROOTS }, 403);
 
     const { open, mkdir } = await import('node:fs/promises');
     const { dirname } = await import('node:path');
     try {
-      await mkdir(dirname(gated.abs), { recursive: true });
-      const checked = await resolveGatedPath(body.path);
-      if (!checked.ok) return c.json({ error: checked.error }, checked.status);
+      await mkdir(dirname(abs), { recursive: true });
+      const checked = await gatedPath(body.path);
+      if (!checked) return c.json({ error: OUTSIDE_ROOTS }, 403);
       const file = await open(
-        checked.abs,
+        checked,
         constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW,
         0o600,
       );
