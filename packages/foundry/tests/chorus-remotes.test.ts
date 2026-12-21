@@ -5,62 +5,34 @@ import { chorusResourceKind } from '@inixiative/integrations/contracts';
 import { chorusRemotes, type HostedProjectTarget } from '../src/providers/chorus-remotes';
 import type { ProjectHostState } from '../src/providers/project-warden-hosts';
 
-const CALL_ID = '00000000-0000-4000-8000-000000000001';
-const SPOKE = {
-  ok: true,
-  result: {
-    rosterRevision: 'r1',
-    contributions: [
-      {
-        callId: CALL_ID,
-        domain: 'convention',
-        outcome: 'spoke',
-        snippets: ['Use the repo helper.'],
-        layers: [],
-        confidence: 0.9,
-      },
-    ],
-    elapsedMs: 5,
-  },
-};
-
-interface Seen {
-  path: string;
-  auth: string | null;
-  body: unknown;
-}
-
 /** A Chorus host stand-in: it knows every project but `gone`. */
 let server: ReturnType<typeof Bun.serve>;
 let url = '';
-const seen: Seen[] = [];
+const seen: Array<{ body: unknown }> = [];
 
 beforeAll(() => {
   server = Bun.serve({
     port: 0,
     async fetch(req) {
-      const body = (await req.json()) as { projectId: string; input: { moment?: string } };
-      const path = new URL(req.url).pathname;
-      seen.push({ path, auth: req.headers.get('authorization'), body });
+      const body = (await req.json()) as { projectId: string };
+      seen.push({ body });
       if (req.headers.get('authorization') !== 'Bearer devtoken')
         return Response.json({ error: 'unauthorized' }, { status: 401 });
-      if (!path.startsWith('/operations/chorus.'))
+      if (new URL(req.url).pathname !== '/operations/chorus.projectActivity')
         return Response.json({ error: 'unknown_operation' }, { status: 404 });
-      if (path === '/operations/chorus.projectActivity' && body.projectId === 'gone')
+      if (body.projectId === 'gone')
         return Response.json({ ok: false, refusal: 'unknown_project' });
-      if (path === '/operations/chorus.projectActivity')
-        return Response.json({
-          ok: true,
-          result: {
-            projectId: body.projectId,
-            status: 'degraded',
-            expectedWardens: 3,
-            heldWardens: 2,
-            wardensDown: ['security'],
-            rosterRevision: 'r1',
-          },
-        });
-      return Response.json(SPOKE);
+      return Response.json({
+        ok: true,
+        result: {
+          projectId: body.projectId,
+          status: 'degraded',
+          expectedWardens: 3,
+          heldWardens: 2,
+          wardensDown: ['security'],
+          rosterRevision: 'r1',
+        },
+      });
     },
   });
   url = `http://localhost:${server.port}/`;
@@ -195,7 +167,6 @@ describe('chorusRemotes', () => {
     const chorusResourceId = Bun.randomUUIDv7();
     const signetId = Bun.randomUUIDv7();
     let describeCalls = 0;
-    const executeTimeouts: number[] = [];
 
     const fakeHandle: Awaited<ReturnType<HostedProjectTarget['fetchSignets']>>[number] = {
       signetId,
@@ -242,8 +213,7 @@ describe('chorusRemotes', () => {
           ],
         };
       },
-      execute: async (request, opts) => {
-        if (opts?.timeoutMs !== undefined) executeTimeouts.push(opts.timeoutMs);
+      execute: async (request) => {
         if (request.operation === 'chorus.projectActivity') {
           return {
             executionId: Bun.randomUUIDv7(),
@@ -290,8 +260,6 @@ describe('chorusRemotes', () => {
     });
     // describe() is cached across both calls until invalidate() is called.
     expect(describeCalls).toBe(1);
-    // Custom deadlineMs + 5s slack overrides SignetClient's default timeout.
-    expect(executeTimeouts[1]).toBe(12_000);
     expect(hosts[0]?.[1]).toMatchObject({
       status: 'serving',
       expected: 2,

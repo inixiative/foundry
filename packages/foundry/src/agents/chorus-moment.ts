@@ -210,7 +210,7 @@ function adviseResultOf(c: ChorusWardenAdvice): AdviseResult {
 /**
  * A moment's advice through dev mode's remote Chorus (R-2026-11-25-05), in `Warden.advise`'s terms:
  * one `chorus.*` call for every Warden asked with the same earlier messages (a user message's
- * missed ones; signet carries one run per call), fired by the first Warden asked and shared by the
+ * missed ones; the contract carries one run per call), fired by the first Warden asked and shared by the
  * rest. Each gets back its own result, read off the shared answer.
  */
 function advice(
@@ -279,7 +279,7 @@ function advice(
   };
 }
 
-/** One tool call as Chorus's guard reads it, each field within its signet limit. */
+/** One tool call as Chorus's guard reads it, each field within its contract limit. */
 const observationOf = (o: ToolObservation, callIndex: number): ChorusToolObservation => {
   const file = o.filesAffected?.[0];
   return {

@@ -21,11 +21,11 @@ import {
  */
 export function makeKingdomSignetClientsFetcher(options: {
   readonly configDir: string;
-  readonly connections?: () => KingdomInstallationConnections | undefined;
+  readonly connections: () => KingdomInstallationConnections | undefined;
 }) {
   return async (integration: KingdomIntegration): Promise<readonly SignetClient[]> => {
     const origin = kingdomUrl(integration.url);
-    const connection = options.connections?.()?.get(kingdomIntegrationId(integration));
+    const connection = options.connections()?.get(kingdomIntegrationId(integration));
     const clients: SignetClient[] = [];
     const seen = new Set<string>();
 
