@@ -31,8 +31,8 @@ import { z } from 'zod';
 import type { ThreadRuntimeManager } from '../agents/thread-runtime';
 import { localInventory } from '../devices/local-inventory';
 import { FEEDBACK_ROLE } from '../prompts/instruction-settings';
-import { chorusFailureReason } from '../providers/chorus-failure-reason';
 import { readOperationSchema } from '../providers/kingdom-access-client';
+import { unansweredCallReason } from '../providers/unanswered-call-reason';
 import { removeScheduleSchema, setScheduleSchema } from '../scheduler/agent-tools';
 import { ConversationTool } from '../tools/conversation';
 import {
@@ -477,7 +477,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
       if (!outcome.ok)
         return {
           status: 'unavailable',
-          text: `The project's Chorus did not answer: ${chorusFailureReason(outcome)}.`,
+          text: `The project's Chorus did not answer: ${unansweredCallReason(outcome)}.`,
         };
       const { found, title, summary } = outcome.result;
       if (!found)

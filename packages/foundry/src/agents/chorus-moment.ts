@@ -26,7 +26,7 @@ import {
 import type { ChorusCallOutcome } from '@inixiative/integrations/providers/chorus/chorusCallOutcome';
 import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/chorusRemote';
 import { z } from 'zod';
-import { chorusFailureReason } from '../providers/chorus-failure-reason';
+import { unansweredCallReason } from '../providers/unanswered-call-reason';
 import type { ToolObservation, TurnActivity } from './tool-activity';
 import type { EarlierMessages } from './warden-catch-up';
 import { parseWardenPointer, type WardenPointer } from './warden-pointer';
@@ -203,7 +203,7 @@ function unansweredCall(
       ...named,
       kind: 'not-sent',
       refusal: outcome.refusal,
-      reason: `Chorus refused: ${chorusFailureReason(outcome)}`.slice(0, 500),
+      reason: `Chorus refused: ${unansweredCallReason(outcome)}`.slice(0, 500),
       request,
     };
   const kind =
@@ -212,7 +212,13 @@ function unansweredCall(
       : outcome.failure === 'invalid_response'
         ? 'error'
         : 'not-sent';
-  return { operation, ...named, kind, reason: chorusFailureReason(outcome).slice(0, 500), request };
+  return {
+    operation,
+    ...named,
+    kind,
+    reason: unansweredCallReason(outcome).slice(0, 500),
+    request,
+  };
 }
 
 const stageTrace = (s: ChorusStageTrace, index: number): ClassifyStageTrace => ({
@@ -343,14 +349,21 @@ function sentInput(call: UnansweredChorusCall): unknown {
   }
 }
 
-/** The moment a journalled call carried (`input.moment`); empty when the journal does not hold it. */
-function sentMoment(call: UnansweredChorusCall): string {
-  const moment = (sentInput(call) as { moment?: unknown } | undefined)?.moment;
-  return typeof moment === 'string' ? moment : '';
+/**
+ * The moment a journalled advice call carried and the earlier messages with it; an empty moment when
+ * the journal does not hold it.
+ */
+function sentAdvice(call: UnansweredChorusCall): { moment: string; earlier?: EarlierMessages } {
+  const input = sentInput(call) as { moment?: unknown; earlier?: unknown } | undefined;
+  const earlier = chorusEarlierMessagesSchema.safeParse(input?.earlier);
+  return {
+    moment: typeof input?.moment === 'string' ? input.moment : '',
+    ...(earlier.success ? { earlier: earlier.data } : {}),
+  };
 }
 
 /** A call that cannot be asked again: the journal does not hold what it was sent with. */
-const notHeld = (call: UnansweredChorusCall): UnansweredChorusCall => ({
+const missingFromJournal = (call: UnansweredChorusCall): UnansweredChorusCall => ({
   ...call,
   kind: 'not-sent',
   reason: 'the journal does not hold the call as it was sent',
@@ -360,7 +373,7 @@ const notHeld = (call: UnansweredChorusCall): UnansweredChorusCall => ({
 async function resendAdvice(remote: ChorusRemote, call: UnansweredChorusCall): Promise<AdviceCall> {
   const input = sentInput(call);
   if (!input || call.operation === 'chorus.guard')
-    return { answered: false, unanswered: notHeld(call) };
+    return { answered: false, unanswered: missingFromJournal(call) };
   return sendAdvice(
     remote,
     call.operation as AdviceOperation,
@@ -493,6 +506,6 @@ export const chorusMoment = {
   guardRequest,
   sentGuardRequest,
   guard,
-  sentMoment,
-  notHeld,
+  sentAdvice,
+  missingFromJournal,
 };

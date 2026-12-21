@@ -7,6 +7,7 @@ import {
   type NativeEvidence,
   type ThreadMeta,
 } from '@inixiative/foundry-core';
+import { chorusDomainCountLimit } from '@inixiative/integrations/contracts';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
 import { reduceMiddleware } from '../src/archives/reduced-middleware';
@@ -375,6 +376,52 @@ test("an observed subagent's turn is guarded once when it ends, on its node", as
       ],
     },
   });
+});
+
+test("a subagent's turn past the bound on held calls counts the rest", async () => {
+  const f = fixture();
+  const node = {
+    id: 'sub_long',
+    meta: {
+      description: 'sweep',
+      tags: [],
+      status: 'active',
+      parentThreadId: f.thread.id,
+      createdAt: 1,
+      lastActiveAt: 1,
+    } satisfies ThreadMeta,
+  };
+  f.store.saveThread(node);
+  for (let n = 1; n <= chorusDomainCountLimit + 5; n++)
+    await f.thread.signals.emit({
+      id: `sig-long-${n}`,
+      kind: 'tool_observation',
+      source: `subagent:${node.id}`,
+      timestamp: Date.now(),
+      content: {
+        threadId: f.thread.id,
+        tool: 'Write',
+        input: { file_path: `${n}.ts` },
+        callId: `long-call-${n}`,
+        agentId: 'subagent',
+        subagent: { node, turnId: 'sub-turn-long' },
+      },
+    });
+  await f.thread.signals.emit({
+    id: 'sig-subturn-long',
+    kind: 'subagent_turn',
+    source: `subagent:${node.id}`,
+    timestamp: Date.now(),
+    content: { threadId: f.thread.id, node, turnId: 'sub-turn-long', outcome: 'completed' },
+  });
+  await until(
+    () => f.rows(undefined, node.id).some((r) => r.phase === 'guard-outcome'),
+    'subagent guard outcome',
+  );
+  const activity = f.rows(undefined, node.id).find((r) => r.phase === 'guard-outcome')!.record
+    .activity as { calls: unknown[]; overflow?: number };
+  expect(activity.calls).toHaveLength(chorusDomainCountLimit);
+  expect(activity.overflow).toBe(5);
 });
 
 test('subagent-spawn: the chorus briefs the handoff from the task text; the brief is journalled on the parent and rides with the next turn', async () => {

@@ -61,7 +61,7 @@ export interface ChorusRegion {
 }
 
 /** A chorus call of the moment that brought back no result: the Wardens were not heard. */
-export interface UnheardCall {
+export interface UnansweredCall {
   readonly operation: string;
   readonly kind: string;
   readonly reason: string;
@@ -88,7 +88,7 @@ export type TimelineStep =
       at: number | null;
       trigger: string;
       regions: ChorusRegion[];
-      unheard: UnheardCall[];
+      unanswered: UnansweredCall[];
     }
   | {
       kind: 'plan';
@@ -139,7 +139,7 @@ export type TimelineStep =
       }[];
       notes: { severity: string; description: string; location?: string }[];
       failed: string[];
-      unheard: UnheardCall[];
+      unanswered: UnansweredCall[];
     }
   | {
       kind: 'feedback';
@@ -196,7 +196,7 @@ function pointerKey(region: string, said: readonly string[]): string | null {
 }
 
 /** A row's calls that brought back no result, as the strip and the turn view say them. */
-const unheard = (record: Record<string, unknown>): UnheardCall[] =>
+const unansweredCalls = (record: Record<string, unknown>): UnansweredCall[] =>
   (Array.isArray(record.unanswered) ? record.unanswered.filter(isObject) : []).map((call) => ({
     operation: str(call.operation) ?? '',
     kind: str(call.kind) ?? '',
@@ -277,7 +277,7 @@ function guardStep(row: StoredPhase): TimelineStep {
       ...(str(n.location) ? { location: str(n.location)! } : {}),
     })),
     failed: strings(r.failed),
-    unheard: unheard(r),
+    unanswered: unansweredCalls(r),
   };
 }
 
@@ -315,7 +315,7 @@ export function turnTimeline(detail: TurnDetail, sources: TurnTimelineSources = 
       regions: (Array.isArray(r.participants) ? r.participants.filter(isObject) : []).map(
         chorusRegion,
       ),
-      unheard: unheard(r),
+      unanswered: unansweredCalls(r),
     };
   };
   // A retry (FEAT-008) asked on the message again later: its chimes ride with the next turn, not this one.

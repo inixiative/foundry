@@ -10,7 +10,7 @@ import type { ChorusHostState } from '../providers/chorus-remotes';
  * A project's hosted Chorus host, said plainly: starting is work in progress; serving is ready, or
  * degraded when it names Wardens down; failed is red. Closed, idle or no Wardens is for the log only.
  */
-export function projectHostActivity(
+export function chorusHostActivity(
   projectId: string,
   projectLabel: string,
   state: ChorusHostState,

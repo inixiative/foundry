@@ -49,7 +49,7 @@ import {
   degradedField,
   degradedGuards,
   degradedWardens,
-  unheardCalls,
+  unansweredWithoutRequest,
 } from './chorus-degraded';
 import type { UnansweredChorusCall } from './chorus-moment';
 import {
@@ -69,7 +69,6 @@ import {
   type BriefReport,
   betweenTurnNotes,
   briefNotes,
-  type ChorusAnswers,
   consumedNotes,
   FlowOrchestrator,
   type FlowTimingConfig,
@@ -81,6 +80,7 @@ import {
   handBackText,
   handoffText,
   type InjectionPlan,
+  type MomentAnswers,
   milestoneNotes,
   milestoneRecord,
   milestoneText,
@@ -94,7 +94,7 @@ import { activityTools, type ToolObservation, type TurnActivity } from './tool-a
 import { TurnCheckIns } from './turn-check-ins';
 import {
   type AdviceTrigger,
-  GUARD_TRIGGERS,
+  GUARDED_TOOLS,
   type GuardMode,
   type TriggerPoint,
 } from './warden-triggers';
@@ -515,6 +515,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       node: { id: string; meta: ThreadMeta };
       turnId: string | null;
       observations: ToolObservation[];
+      overflow: number;
     }
   >();
   /** A turn the session started itself: its tool activity by turn id, guarded once when it ends. */
@@ -1057,7 +1058,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     // (`guard: "per-turn"`, the default), asked when the turn's tool activity ends (the flow middleware
     // above); or one moment per tool call (`guard: "per-call"`). An observed subagent's own turn is
     // guarded the same way, on its node, when its turn ends. Reads and other calls the guard's
-    // triggers do not name (`GUARD_TRIGGERS`) never enter a turn's moment.
+    // triggers do not name (`GUARDED_TOOLS`) never enter a turn's moment.
     this._unsubs.push(
       signals.onAny(async (signal) => {
         if (signal.kind !== 'tool_observation') return;
@@ -1070,7 +1071,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         const agentId = typeof content.agentId === 'string' ? content.agentId : undefined;
         const node = content.subagent?.node;
         if (!node && !content.nativeTurn) live?.checks?.observe(observation);
-        if (!GUARD_TRIGGERS.has(content.tool)) return;
+        if (!GUARDED_TOOLS.has(content.tool)) return;
         if (this._guardMode === 'per-call') {
           // Correlation is the live dispatch's own turn id or nothing; never the latest turn or the tool
           // name. A subagent's call belongs to the subagent's own turn.
@@ -1114,10 +1115,12 @@ class ThreadRuntimeImpl implements ThreadRuntime {
               node: content.subagent.node,
               turnId: content.subagent.turnId,
               observations: [],
+              overflow: 0,
             };
             this._subagentActivity.set(key, held);
           }
           if (held.observations.length < MAX_TURN_ACTIVITY) held.observations.push(observation);
+          else held.overflow++;
           return;
         }
         if (content.nativeTurn) {
@@ -1172,6 +1175,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
             agentId: 'subagent',
             node: held.node,
           },
+          held.overflow,
         );
       }),
     );
@@ -1515,7 +1519,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         wardensChecked: report.wardensChecked,
         outcomes: report.outcomes,
         failed: report.failed,
-        unanswered: unheardCalls(report.unanswered),
+        unanswered: unansweredWithoutRequest(report.unanswered),
         findings: report.findings.length,
         elapsed: report.elapsed,
         journal: { request: requestRow?.journal ?? 'not-recorded', outcome: outcomeJournal },
@@ -1789,7 +1793,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         turnId: retry.turnId,
         wraps: `retry:${retry.of}`,
         label: `retry of ${retry.of}`,
-        ask: (flow) => flow.resend(trigger, retry.call, retry.turnId),
+        ask: (flow) => flow.resendAdvice(trigger, retry.call, retry.turnId),
         record: { retryOf: retry.of },
         notes: (report) => retryNotes(retry.of, trigger, report),
       });
@@ -1841,7 +1845,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     node?: { id: string; meta: ThreadMeta };
     turnId: string | null;
     dispatchId: string | null;
-    answers: ChorusAnswers;
+    answers: MomentAnswers;
     record: Record<string, unknown>;
   }): PhaseJournalOutcome {
     const { answers } = moment;

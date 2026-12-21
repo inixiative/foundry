@@ -90,7 +90,7 @@ describe('chorusRemotes', () => {
       onHost: (id, state) => hosts.push([id, state]),
     });
     expect(remotes.remote('p1')).toBeUndefined();
-    expect(remotes.serving('p1')).toEqual(unlinked);
+    expect(remotes.remoteOrReason('p1')).toEqual(unlinked);
     await remotes.activate('p1');
     expect(hosts).toEqual([]);
     live.linked = true;

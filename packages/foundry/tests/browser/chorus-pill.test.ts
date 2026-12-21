@@ -17,7 +17,7 @@ import { ProjectRegistry } from '../../src/agents/project';
 import type { ChorusHostState } from '../../src/providers/chorus-remotes';
 import { ConfigStore, defaultAgents, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
-import { projectHostActivity } from '../../src/viewer/system-activity';
+import { chorusHostActivity } from '../../src/viewer/system-activity';
 import { type ReleaseStep, releaseAll } from '../helpers/release-all';
 
 const { chromium } = createRequire(import.meta.url)(
@@ -99,7 +99,7 @@ test('the thread header shows the chorus status in the Run row, live from host e
       }),
     );
     const push = (state: ChorusHostState) =>
-      eventStream.pushActivity(projectHostActivity('shop', 'acme-shop', state));
+      eventStream.pushActivity(chorusHostActivity('shop', 'acme-shop', state));
 
     push(host({ status: 'starting', reason: 'start', held: 0 }));
     await page.goto(`http://127.0.0.1:${server.port}/#thread=shop-1`);

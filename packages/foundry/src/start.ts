@@ -133,7 +133,7 @@ import {
 } from './viewer/config';
 import { effectiveProject } from './viewer/config-resolve';
 import { startViewer } from './viewer/server';
-import { projectHostActivity } from './viewer/system-activity';
+import { chorusHostActivity } from './viewer/system-activity';
 
 // ---------------------------------------------------------------------------
 // Load config (auto-bootstrap on first run)
@@ -669,7 +669,7 @@ const remotes = chorusRemotes({
   },
   log: (line) => console.log(line),
   onHost: (projectId, state) => {
-    const activity = projectHostActivity(
+    const activity = chorusHostActivity(
       projectId,
       liveConfig.projects?.[projectId]?.label ?? projectId,
       state,
@@ -685,7 +685,7 @@ remotes.poll(30_000);
 const chorusStatus = (projectId: string) =>
   projectChorusStatus(
     liveConfig.projects?.[projectId]?.chorus?.enabled === true,
-    remotes.serving(projectId),
+    remotes.remoteOrReason(projectId),
   );
 
 // Every factory-created thread (main included) gets its own Librarian, FlowOrchestrator, event

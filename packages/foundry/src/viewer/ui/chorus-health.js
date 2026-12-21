@@ -19,7 +19,7 @@ export function wardenLine(warden) {
 }
 
 /** A call that brought back no result: no Warden was heard on it. */
-const unheardLine = (call) => `the Wardens were not heard: ${call.reason}`;
+const unansweredLine = (call) => `the Wardens were not heard: ${call.reason}`;
 
 const MOMENT = {
   'user-message': 'on the message',
@@ -40,7 +40,7 @@ export function chorusNotice(chorus) {
   const still = notices.filter((n) => open.has(n.rowId));
   if (still.length) {
     const parts = still.map((n) =>
-      `${MOMENT[n.trigger] ?? ''} ${[...n.unanswered.map(unheardLine), ...n.degraded.map(wardenLine)].join(', ')}`.trim(),
+      `${MOMENT[n.trigger] ?? ''} ${[...n.unanswered.map(unansweredLine), ...n.degraded.map(wardenLine)].join(', ')}`.trim(),
     );
     const wardens = new Set(still.flatMap((n) => n.degraded.map((d) => d.domain)));
     const unanswered = still.flatMap((n) => n.unanswered);
@@ -48,7 +48,7 @@ export function chorusNotice(chorus) {
       state: 'open',
       // What the strip says after "On the last turn, ".
       line: unanswered.length
-        ? unheardLine(unanswered[0])
+        ? unansweredLine(unanswered[0])
         : `${wardens.size} Warden${wardens.size === 1 ? '' : 's'} went unheard`,
       text: `Some Wardens went unheard on this turn: ${parts.join('; ')}. The turn went on without them.`,
     };

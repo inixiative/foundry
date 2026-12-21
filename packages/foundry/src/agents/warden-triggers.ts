@@ -12,7 +12,7 @@
 //
 //   - `user-message` (`chorus.advise`): on every user message, with what each Warden missed;
 //   - `agent-action` (`chorus.guard`): once per turn, over the turn's tool activity in call order (every
-//     call `GUARD_TRIGGERS` names), when the turn's tool activity ends (Aron, 2026-10-15: one guard per
+//     call `GUARDED_TOOLS` names), when the turn's tool activity ends (Aron, 2026-10-15: one guard per
 //     turn, not per tool call; `guard: "per-call"` in settings restores a guard per call). An observed
 //     subagent's own turn is guarded the same way, on the subagent's node;
 //   - `subagent-spawn` (`chorus.brief`): when the agent hands a task to a subagent, the chorus briefs
@@ -52,7 +52,7 @@ export type AdviceTrigger = Exclude<TriggerPoint, 'agent-action'>;
 export type GuardMode = 'per-turn' | 'per-call';
 
 /** The tools whose calls reach the guard: everything that writes or executes. */
-export const GUARD_TRIGGERS: ReadonlySet<string> = new Set([
+export const GUARDED_TOOLS: ReadonlySet<string> = new Set([
   'file_write',
   'Write',
   'Edit',

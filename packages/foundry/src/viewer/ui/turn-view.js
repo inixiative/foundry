@@ -144,15 +144,15 @@ function ChorusBody({ step }) {
         ${!r.layers.length && r.reason ? html`<div class="tv-dim">${r.reason}</div>` : null}
       </li>`,
     )}</ul>
-    <${Unheard} calls=${step.unheard} />
+    <${UnansweredCalls} calls=${step.unanswered} />
   </div>`;
 }
 
 /** The moment's chorus calls that brought back no result: one line each. */
-function Unheard({ calls }) {
+function UnansweredCalls({ calls }) {
   return (calls ?? []).map(
     (call, i) =>
-      html`<div key=${`unheard${i}`} class="tv-dim">The Wardens were not heard: ${call.reason}</div>`,
+      html`<div key=${`unanswered${i}`} class="tv-dim">The Wardens were not heard: ${call.reason}</div>`,
   );
 }
 
@@ -180,7 +180,7 @@ function GuardBody({ step }) {
     )}</ul>
     ${step.notes.map((n, i) => html`<div key=${i} class="tv-said">${n.severity}: ${n.description}${n.location ? ` (${n.location})` : ''}</div>`)}
     ${step.failed.length ? html`<div class="tv-dim">Failed: ${step.failed.join(', ')}</div>` : null}
-    <${Unheard} calls=${step.unheard} />
+    <${UnansweredCalls} calls=${step.unanswered} />
   </div>`;
 }
 

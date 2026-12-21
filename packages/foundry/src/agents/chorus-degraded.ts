@@ -151,7 +151,7 @@ export interface ChorusRow {
 }
 
 /** Unanswered calls as the strip and a live turn say them: without the request. */
-export const unheardCalls = (
+export const unansweredWithoutRequest = (
   calls: readonly UnansweredChorusCall[] = [],
 ): Pick<UnansweredChorusCall, 'operation' | 'kind' | 'reason'>[] =>
   calls.map(({ operation, kind, reason }) => ({ operation, kind, reason }));
@@ -163,7 +163,7 @@ export interface ChorusNotice {
   readonly trigger: string;
   readonly degraded: readonly DegradedWarden[];
   /** The row's calls that brought back no result: one line each ("the Wardens were not heard"). */
-  readonly unanswered: ReturnType<typeof unheardCalls>;
+  readonly unanswered: ReturnType<typeof unansweredWithoutRequest>;
   /** The row that asked again, when one did. */
   readonly retriedBy: string | null;
 }
@@ -193,7 +193,7 @@ export function turnChorus(rows: readonly ChorusRow[]): TurnChorus | undefined {
       rowId: row.id,
       trigger: row.trigger ?? (row.phase === 'guard-outcome' ? 'agent-action' : 'user-message'),
       degraded: row.degraded ?? [],
-      unanswered: unheardCalls(row.unanswered),
+      unanswered: unansweredWithoutRequest(row.unanswered),
       retriedBy: retriedBy.get(row.id) ?? null,
     }));
   if (!notices.length) return undefined;

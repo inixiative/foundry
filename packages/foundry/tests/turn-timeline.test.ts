@@ -244,15 +244,15 @@ test('a call that brought nothing back is said once on its step: the Wardens wer
   const said = { kind: 'timeout', reason: 'no answer within 60000ms' };
   expect(of(timeline, 'chorus')[0]).toMatchObject({
     regions: [],
-    unheard: [{ operation: 'chorus.advise', ...said }],
+    unanswered: [{ operation: 'chorus.advise', ...said }],
   });
   expect(of(timeline, 'guard')[0]).toMatchObject({
     regions: [],
-    unheard: [{ operation: 'chorus.guard', ...said }],
+    unanswered: [{ operation: 'chorus.guard', ...said }],
   });
   // An answered guard: each Warden's check as the answer reported it.
   expect(of(timeline, 'guard')[1]).toMatchObject({
-    unheard: [],
+    unanswered: [],
     failed: ['testing'],
     regions: [
       { region: 'architecture', findings: 1, notes: ['Add a migration test'] },

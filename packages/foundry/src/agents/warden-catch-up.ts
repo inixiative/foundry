@@ -27,10 +27,12 @@ export interface CatchUpRow {
 export interface CatchUpAnswer {
   readonly domain: string;
   readonly outcome: AdviceOutcome;
+  /** The earlier user messages its call carried: how many in words, how many only counted. */
+  readonly earlier?: { readonly count: number; readonly dropped: number };
 }
 
 /** What a moment's calls settled beyond each Warden's own answer. */
-export interface CatchUpMoment {
+export interface AnsweredCallCoverage {
   /** A call sent to the whole chorus (no `domains`) was answered. */
   readonly wholeChorusAnswered: boolean;
   /** Known Wardens an answered call covered but did not answer for: they left the roster. */
@@ -50,8 +52,9 @@ export const answeredMessage = ({ outcome }: CatchUpAnswer): boolean =>
  * the hosted Chorus answered for. Each known Warden's cursor is the last user message it answered;
  * one more cursor is the chorus's as a whole, for Wardens not known yet: it starts just before the
  * first message asked and moves when a call to the whole chorus is answered. A Warden first seen in
- * an answer starts at the chorus's cursor. Cursors only move forward. Rebuilt from the journal on
- * restore.
+ * an answer starts at the chorus's cursor. An answer moves its Warden's cursor only when its call
+ * carried every message since that cursor, so a call sent with less (a Retry, a call built for other
+ * Wardens) never skips one. Cursors only move forward. Rebuilt from the journal on restore.
  */
 export class WardenCatchUp {
   /** The newest user messages, numbered from 1; a duplicate prepare of one message keeps its number. */
@@ -118,24 +121,36 @@ export class WardenCatchUp {
 
   /**
    * The answers at message `seq`: a Warden seen for the first time starts at the chorus's cursor,
-   * each that answered moves its cursor there (never back), a Warden that left the roster is
-   * forgotten, and an answered call to the whole chorus moves the chorus's cursor.
+   * each that answered a call carrying all it had missed moves its cursor there (never back), a
+   * Warden that left the roster is forgotten, and an answered call to the whole chorus moves the
+   * chorus's cursor.
    */
-  answered(seq: number, answers: readonly CatchUpAnswer[], moment: CatchUpMoment): void {
+  answered(seq: number, answers: readonly CatchUpAnswer[], coverage: AnsweredCallCoverage): void {
     for (const answer of answers) {
-      if (!this._answered.has(answer.domain))
-        this._answered.set(answer.domain, Math.min(this._chorus ?? seq - 1, seq - 1));
-      if (answeredMessage(answer))
-        this._answered.set(answer.domain, Math.max(this._answered.get(answer.domain)!, seq));
+      const cursor =
+        this._answered.get(answer.domain) ?? Math.min(this._chorus ?? seq - 1, seq - 1);
+      const carried = answer.earlier ? answer.earlier.count + answer.earlier.dropped : 0;
+      const caughtUp = answeredMessage(answer) && cursor >= seq - 1 - carried;
+      this._answered.set(answer.domain, caughtUp ? Math.max(cursor, seq) : cursor);
     }
-    for (const domain of moment.leftRoster) this._answered.delete(domain);
-    if (moment.wholeChorusAnswered) this._chorus = Math.max(this._chorus ?? seq, seq);
+    for (const domain of coverage.leftRoster) this._answered.delete(domain);
+    if (coverage.wholeChorusAnswered) this._chorus = Math.max(this._chorus ?? seq, seq);
   }
 
   /** A Retry on a user message answered: the held message with that id is the one it answered. */
-  answeredMoment(key: string, answers: readonly CatchUpAnswer[], moment: CatchUpMoment): void {
+  answeredMoment(
+    key: string,
+    answers: readonly CatchUpAnswer[],
+    coverage: AnsweredCallCoverage,
+  ): void {
     const seq = this._messages.find((m) => m.key === key)?.seq;
-    if (seq !== undefined) this.answered(seq, answers, moment);
+    if (seq !== undefined) this.answered(seq, answers, coverage);
+  }
+
+  /** Whether the Warden has answered the held message with that id, on it or on a later one. */
+  hasAnswered(domain: string, key: string): boolean {
+    const seq = this._messages.find((m) => m.key === key)?.seq;
+    return seq !== undefined && (this._answered.get(domain) ?? 0) >= seq;
   }
 
   /**
@@ -173,6 +188,11 @@ function rowAnswers(value: unknown): CatchUpAnswer[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((p) => {
     const outcome = parseCallOutcome(p?.outcome, ADVICE_RESULTS);
-    return p && typeof p.domain === 'string' && outcome ? [{ domain: p.domain, outcome }] : [];
+    if (!p || typeof p.domain !== 'string' || !outcome) return [];
+    const earlier =
+      typeof p.earlier?.count === 'number' && typeof p.earlier?.dropped === 'number'
+        ? { earlier: { count: p.earlier.count, dropped: p.earlier.dropped } }
+        : {};
+    return [{ domain: p.domain, outcome, ...earlier }];
   });
 }

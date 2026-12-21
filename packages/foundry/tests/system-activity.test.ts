@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChorusHostState } from '../src/providers/chorus-remotes';
-import { projectHostActivity } from '../src/viewer/system-activity';
+import { chorusHostActivity } from '../src/viewer/system-activity';
 import {
   advised,
   elapsedLabel,
@@ -21,7 +21,7 @@ const host = (over: Partial<ChorusHostState>): ChorusHostState =>
   }) as ChorusHostState;
 
 describe("a project's hosted Chorus host in plain words", () => {
-  const said = (state: ChorusHostState) => projectHostActivity('proj_1', 'Kingdom', state);
+  const said = (state: ChorusHostState) => chorusHostActivity('proj_1', 'Kingdom', state);
 
   test('starting is work in progress, with the count and no ids', () => {
     const a = said(host({ reason: 'start' }));

@@ -5,9 +5,9 @@
  */
 import type { SystemActivity } from '@inixiative/foundry-core';
 import type { ChorusHostState, ProjectChorusStatus } from '../providers/chorus-remotes';
-import { projectHostActivity } from './system-activity';
+import { chorusHostActivity } from './system-activity';
 
-/** A project's hosted Chorus host: its state as the strip says it (`projectHostActivity`), and its own report. */
+/** A project's hosted Chorus host: its state as the strip says it (`chorusHostActivity`), and its own report. */
 export interface ChorusHostHealth {
   readonly state: SystemActivity['state'];
   readonly summary: string;
@@ -66,7 +66,7 @@ export function wardenHostHealth(
     };
     if (!status.on) return { ...base, state: 'idle', ok: true };
     const own = hosts?.[projectId];
-    const activity = own ? projectHostActivity(projectId, label, own) : undefined;
+    const activity = own ? chorusHostActivity(projectId, label, own) : undefined;
     const host: ChorusHostHealth =
       own && activity
         ? {

@@ -9,7 +9,7 @@ import type { ChorusRemote } from '@inixiative/integrations/providers/chorus/cho
 import { createChorusRemote } from '@inixiative/integrations/providers/chorus/services/createChorusRemote';
 import { makeKingdomChorusTransport } from '@inixiative/integrations/providers/chorus/services/makeKingdomChorusTransport';
 import { makeUnrefInterval } from '../ws/unref-interval';
-import { chorusFailureReason } from './chorus-failure-reason';
+import { unansweredCallReason } from './unanswered-call-reason';
 
 /** A project's hosted Chorus host as `chorus.projectActivity` last reported it. */
 export interface ChorusHostState {
@@ -32,11 +32,11 @@ export interface ChorusHostState {
 }
 
 /** Whether a project has Wardens (its chorus enabled here, a hosted Chorus serving it), and if not, why in plain words. */
-export type ChorusServing =
+export type ChorusRemoteOrReason =
   | { readonly remote: ChorusRemote }
   | { readonly reason: string; readonly remote?: undefined };
 
-/** `ChorusServing` as the viewer and the doctor show it. */
+/** `ChorusRemoteOrReason` as the viewer and the doctor show it. */
 export interface ProjectChorusStatus {
   readonly on: boolean;
   /** `chorus.enabled` in this machine's project settings. */
@@ -48,9 +48,12 @@ export interface ProjectChorusStatus {
 }
 
 /** A project's chorus status: whether it is served, beside its setting. */
-export function projectChorusStatus(enabled: boolean, serving: ChorusServing): ProjectChorusStatus {
-  if (!serving.remote) return { on: false, enabled, reason: serving.reason };
-  return { on: true, enabled, remote: serving.remote.endpoint };
+export function projectChorusStatus(
+  enabled: boolean,
+  chorus: ChorusRemoteOrReason,
+): ProjectChorusStatus {
+  if (!chorus.remote) return { on: false, enabled, reason: chorus.reason };
+  return { on: true, enabled, remote: chorus.remote.endpoint };
 }
 
 /** The host state Chorus reports for one project. */
@@ -107,7 +110,7 @@ export function chorusRemotes(options: {
   const hosts = new Map<string, ChorusHostState>();
   let generation = 0;
 
-  const serving = (projectId: string): ChorusServing => {
+  const remoteOrReason = (projectId: string): ChorusRemoteOrReason => {
     const hosted = options.hostedProject(projectId);
     if ('reason' in hosted) return { reason: hosted.reason };
     const key = separatedKey('kingdom', hosted.key, hosted.kingdomProjectId);
@@ -126,7 +129,7 @@ export function chorusRemotes(options: {
     return { remote: made };
   };
 
-  const remote = (projectId: string): ChorusRemote | undefined => serving(projectId).remote;
+  const remote = (projectId: string): ChorusRemote | undefined => remoteOrReason(projectId).remote;
 
   /** Records a report, telling `onHost` only when it says something new (a poll repeats itself). */
   const record = (projectId: string, state: ChorusHostState) => {
@@ -145,7 +148,7 @@ export function chorusRemotes(options: {
       record(projectId, hostState(outcome.result, chorus.endpoint, generation));
       return;
     }
-    const reason = chorusFailureReason(outcome);
+    const reason = unansweredCallReason(outcome);
     if (before?.status !== 'failed' || before.reason !== reason)
       options.log?.(`[Chorus] ${projectId}: projectActivity ${activity} failed: ${reason}`);
     record(projectId, {
@@ -171,7 +174,7 @@ export function chorusRemotes(options: {
 
   return {
     remote,
-    serving,
+    remoteOrReason,
     /** Drop cached Kingdom `access/describe` grants (call when Kingdom pushes a new snapshot). */
     invalidate(): void {
       for (const entry of remotes.values()) entry.invalidate();

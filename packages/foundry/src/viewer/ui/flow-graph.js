@@ -432,7 +432,7 @@ export function turnFlowGraph(turn) {
   // The sealed plan: what every participant decided, frozen before the executor is called.
   if (plan || assessed.length) {
     col++;
-    const unheard = Array.isArray(plan?.unanswered) ? plan.unanswered.length : 0;
+    const unanswered = Array.isArray(plan?.unanswered) ? plan.unanswered.length : 0;
     const id = add({
       id: 'plan',
       kind: 'plan',
@@ -443,7 +443,7 @@ export function turnFlowGraph(turn) {
             .filter(Boolean)
             .join(' · ')
         : 'journalled phases only',
-      status: unheard ? 'warn' : plan ? 'ok' : 'skip',
+      status: unanswered ? 'warn' : plan ? 'ok' : 'skip',
       detail: plan
         ? {
             elapsed: fmtMs(plan.elapsed),

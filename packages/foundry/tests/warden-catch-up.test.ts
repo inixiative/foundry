@@ -3,20 +3,25 @@ import { ContextStack, SignalBus } from '@inixiative/foundry-core';
 import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
 import { Librarian } from '../src/agents/librarian';
 import {
+  type AnsweredCallCoverage,
   CATCH_UP_MAX_CHARS,
   CATCH_UP_MAX_MESSAGES,
-  type CatchUpMoment,
   type CatchUpRow,
   WardenCatchUp,
 } from '../src/agents/warden-catch-up';
 import { fakeChorus } from './helpers/fake-chorus';
 
 /** A call to the whole chorus answered: the chorus's own cursor moves. */
-const whole: CatchUpMoment = { wholeChorusAnswered: true, leftRoster: [] };
+const whole: AnsweredCallCoverage = { wholeChorusAnswered: true, leftRoster: [] };
 /** Calls that named Wardens, or brought nothing back: only answering Wardens move. */
-const named: CatchUpMoment = { wholeChorusAnswered: false, leftRoster: [] };
-const quiet = (domain = 'a') => [
-  { domain, outcome: { status: 'answered', result: 'no-comment' } as const },
+const named: AnsweredCallCoverage = { wholeChorusAnswered: false, leftRoster: [] };
+/** A `NO_COMMENT` from a call that carried `carried` earlier messages in words. */
+const quiet = (domain = 'a', carried = 0) => [
+  {
+    domain,
+    outcome: { status: 'answered', result: 'no-comment' } as const,
+    ...(carried ? { earlier: { count: carried, dropped: 0 } } : {}),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -35,7 +40,7 @@ test('a Warden first seen starts at the chorus cursor; one that missed messages 
   const m4 = c.message('four');
   // Not answered (not sent, timed out): a's cursor stays at m1.
   expect(c.missedBy('a', m4)).toEqual({ messages: ['two', 'three'], dropped: 0 });
-  c.answered(m4, quiet(), whole);
+  c.answered(m4, quiet('a', 2), whole);
   expect(c.missedBy('a', c.message('five'))).toBeUndefined();
   // A Warden added to the roster mid-thread starts at the chorus cursor: not handed the history.
   c.answered(
@@ -54,8 +59,8 @@ test('the chorus cursor: a first call that brings nothing back leaves the messag
   const m2 = c.message('two');
   expect(c.known.size).toBe(0);
   expect(c.missedByChorus(m2)).toEqual({ messages: ['one'], dropped: 0 });
-  // Answered, the chorus moves to m2, and a Warden first seen there answered it.
-  c.answered(m2, quiet(), whole);
+  // Answered with what it missed, the chorus moves to m2, and a Warden first seen there answered it.
+  c.answered(m2, quiet('a', 1), whole);
   expect(c.missedByChorus(c.message('three'))).toBeUndefined();
   expect(c.known.get('a')).toBe(2);
 });
@@ -126,12 +131,34 @@ test('a Retry answers the message of its own turn, not a later one with the same
   });
 });
 
+test('an answer moves a cursor only when its call carried every message the Warden had missed', () => {
+  const failed = [{ domain: 'a', outcome: { status: 'failed', cause: 'timeout' } }] as const;
+  const c = new WardenCatchUp();
+  c.answered(c.message('one', 'msg-1'), quiet(), whole);
+  c.answered(c.message('two', 'msg-2'), failed, whole);
+  const m3 = c.message('three', 'msg-3');
+  c.answered(m3, failed, whole);
+  // Asked again on message three alone, or with fewer earlier messages than it missed: not caught up.
+  c.answeredMoment('msg-3', quiet(), named);
+  c.answered(m3, [{ ...quiet()[0]!, earlier: { count: 0, dropped: 0 } }], named);
+  expect(c.hasAnswered('a', 'msg-3')).toBe(false);
+  expect(c.missedBy('a', c.message('four', 'msg-4'))).toEqual({
+    messages: ['two', 'three'],
+    dropped: 0,
+  });
+  // Messages the cap only counted were carried too.
+  c.answered(c.current, [{ ...quiet()[0]!, earlier: { count: 1, dropped: 1 } }], named);
+  expect(c.hasAnswered('a', 'msg-3')).toBe(true);
+  expect(c.missedBy('a', c.message('five', 'msg-5'))).toBeUndefined();
+});
+
 test('restore rebuilds messages and cursors from the journalled advice rows', () => {
   const row = (id: string, turnId: string | null, record: Record<string, unknown>): CatchUpRow => ({
     id,
     turnId,
     record,
   });
+  const earlier = { count: 1, dropped: 0 };
   const rows: CatchUpRow[] = [
     // The first call was refused: nothing answered, the chorus cursor stays.
     row('r0', 't0', { trigger: 'user-message', moment: 'zero', participants: [] }),
@@ -139,10 +166,11 @@ test('restore rebuilds messages and cursors from the journalled advice rows', ()
       trigger: 'user-message',
       moment: 'one',
       wholeChorusAnswered: true,
+      // The call carried message zero, which the refused call left unanswered.
       participants: [
-        { domain: 'a', outcome: { status: 'answered', result: 'no-comment' } },
-        { domain: 'b', outcome: { status: 'answered', result: 'spoke' } },
-        { domain: 'c', outcome: { status: 'answered', result: 'spoke' } },
+        { domain: 'a', outcome: { status: 'answered', result: 'no-comment' }, earlier },
+        { domain: 'b', outcome: { status: 'answered', result: 'spoke' }, earlier },
+        { domain: 'c', outcome: { status: 'answered', result: 'spoke' }, earlier },
       ],
     }),
     row('r2', 't2', {
@@ -168,16 +196,27 @@ test('restore rebuilds messages and cursors from the journalled advice rows', ()
       moment: 'three',
       participants: [{ domain: 'b', outcome: { status: 'failed', cause: 'provider-error' } }],
     }),
+    row('r6', 't4', {
+      trigger: 'user-message',
+      moment: 'four',
+      participants: [{ domain: 'b', outcome: { status: 'failed', cause: 'timeout' } }],
+    }),
+    // b's Retry on message four alone answered it, but b never heard message three: not caught up.
+    row('r7', null, {
+      trigger: 'user-message',
+      retryOf: 'r6',
+      participants: [{ domain: 'b', outcome: { status: 'answered', result: 'no-comment' } }],
+    }),
   ];
   const c = new WardenCatchUp();
   c.restore(rows);
-  expect(c.current).toBe(4);
+  expect(c.current).toBe(5);
   expect([...c.known.keys()]).toEqual(['a', 'b']);
-  const now = c.message('four');
-  expect(c.missedBy('a', now)).toEqual({ messages: ['two', 'three'], dropped: 0 });
-  expect(c.missedBy('b', now)).toEqual({ messages: ['three'], dropped: 0 });
+  const now = c.message('five');
+  expect(c.missedBy('a', now)).toEqual({ messages: ['two', 'three', 'four'], dropped: 0 });
+  expect(c.missedBy('b', now)).toEqual({ messages: ['three', 'four'], dropped: 0 });
   // The chorus last answered whole at message two.
-  expect(c.missedByChorus(now)).toEqual({ messages: ['three'], dropped: 0 });
+  expect(c.missedByChorus(now)).toEqual({ messages: ['three', 'four'], dropped: 0 });
 });
 
 // ---------------------------------------------------------------------------
@@ -294,6 +333,62 @@ test('a region added while a Warden lags is heard on the next message', async ()
   const plan = await o.flow.preMessage('three');
   expect(plan.contributions.map((c) => c.domain).sort()).toEqual(['locks', 'queues', 'schema']);
   expect([...o.flow.catchUp.known.keys()].sort()).toEqual(['locks', 'queues', 'schema']);
+});
+
+/** A moment where `locks` lags by one message, so message three is a whole call and a call naming it. */
+async function laggingLocks() {
+  const o = orchestrator(['schema', 'queues', 'locks']);
+  const turn = (messageId: string) => ({ messageId, threadId: 't' });
+  await o.flow.preMessage('one', turn('m1'));
+  o.chorus.speak.locks = { outcome: 'failed', reason: 'stage error' };
+  await o.flow.preMessage('two', turn('m2'));
+  return { ...o, turn };
+}
+
+test('a Retry of the whole-chorus call does not read again a Warden its own call of that message answered', async () => {
+  const o = await laggingLocks();
+  o.chorus.speak.locks = ['Look over here: lock primitive (docs/locks.md) — use it'];
+  o.chorus.refuseNext(1);
+  const plan = await o.flow.preMessage('three', o.turn('m3'));
+  expect(plan.contributions.map((c) => c.domain)).toEqual(['locks']);
+  expect(plan.unanswered).toHaveLength(1);
+  expect(plan.unanswered[0]!.domains).toBeUndefined();
+  const report = await o.flow.resendAdvice('user-message', plan.unanswered[0]!, 'm3');
+  // The chime rode message three; the Retry brings only the Wardens not heard on it.
+  expect(report.contributions.map((c) => c.domain)).toEqual(['schema', 'queues']);
+});
+
+test('a Retry of the whole-chorus call never moves a Warden past a message it did not hear', async () => {
+  const o = await laggingLocks();
+  o.chorus.speak.locks = { outcome: 'not-sent', catchesUp: true };
+  o.chorus.refuseNext(1);
+  const plan = await o.flow.preMessage('three', o.turn('m3'));
+  delete o.chorus.speak.locks;
+  // The whole call carried no earlier message, and locks still misses message two.
+  await o.flow.resendAdvice('user-message', plan.unanswered[0]!, 'm3');
+  expect(o.flow.catchUp.known.get('locks')).toBe(1);
+  const before = o.advise().length;
+  await o.flow.preMessage('four', o.turn('m4'));
+  const calls = o.advise().slice(before);
+  expect(calls.map((c) => [c.input.domains, c.input.earlier])).toEqual([
+    [undefined, undefined],
+    [['locks'], { messages: ['two', 'three'], dropped: 0 }],
+  ]);
+  expect(o.flow.catchUp.known.get('locks')).toBe(4);
+});
+
+test('a Retry of one lagging Warden answers its message alone: the next message still carries what it missed', async () => {
+  const o = await laggingLocks();
+  await o.flow.preMessage('three', o.turn('m3'));
+  delete o.chorus.speak.locks;
+  await o.flow.retry('user-message', 'three', ['locks'], 'm3');
+  expect(o.flow.catchUp.known.get('locks')).toBe(1);
+  const before = o.advise().length;
+  await o.flow.preMessage('four', o.turn('m4'));
+  expect(o.advise().slice(before)[1]!.input).toMatchObject({
+    domains: ['locks'],
+    earlier: { messages: ['two', 'three'], dropped: 0 },
+  });
 });
 
 test('a Warden that left the roster is forgotten, with no error row; one added appears in the next whole-chorus call', async () => {
