@@ -636,8 +636,8 @@ over the copy's. It is
 not named `.foundry/settings.json` because that is a Foundry install's own
 settings, and Foundry's checkout is itself a registered project. The view
 names which layer won per key (`chorus.enabledBy` for `enabled`,
-`chorus.directoriesFrom` for the directories: `settings`, `repository` or
-`default`), so a surface can show a personal value overriding the shared one.
+`chorus.directoriesFrom` for the directories: `settings`, `repository` (the
+working copy's file) or `default`), so a surface can show a personal value overriding the shared one.
 
 Direction (Aron, 2026-10-16): a project's shared Foundry settings live in the
 repo's `.foundry/` and personal settings cascade over them; each setting in the
@@ -687,7 +687,7 @@ regions never run (Heralds are not built) and the view says so.
   startup log and the doctor say the chorus is off and how to turn it on.
   Enabled but no regions found: no Warden runs, and they say why
   (`view.chorus.reason`). `view.chorus.enabledBy` is `settings`, `repository`
-  or `default`. To turn a repository's chorus on for yourself without
+  (the working copy's file) or `default`. To turn a project's chorus on for yourself without
   publishing, set `projects[id].chorus = { "enabled": true }` in settings, or
   edit the working copy's `.foundry/project.json` (the next pull replaces it
   unless you publish). A thread without a project has no
@@ -710,7 +710,7 @@ regions never run (Heralds are not built) and the view says so.
   ] } }
   ```
 
-  The machine's list replaces the repository's whole; `view.chorus.roles`
+  The machine's list replaces the working copy's whole; `view.chorus.roles`
   shows each role's resolved stages and the layer they came from, and the
   Chorus page and `GET /api/projects/:id/chorus` add each stage's model, effort,
   deadline share and its charter and protocol versions. Every region of the
@@ -737,7 +737,7 @@ regions never run (Heralds are not built) and the view says so.
   Archive as its own reduced entry (`mw:<call id>:debug`), so Oracle reads why a
   Warden spoke or kept quiet. The viewer shows it under the layers as "Why,
   asked after (layer N)", with "on reflection" when it would revise. `false`
-  turns it off; the machine's value wins over the repository's. Code-registered
+  turns it off; the machine's value wins over the working copy's. Code-registered
   Wardens, hidden threads and evals never ask it; `chorus.heralds` refuses the
   key.
 - **Layers.** A chorus may be built from layers, in order:
@@ -960,7 +960,7 @@ domain knowledge, which a Warden no longer can.)
 
 
 
-**Work items and reception** (Aron, 2026-10-17). Two more chorus keys, merged key by key like the rest (the machine's settings over the repository's):
+**Work items and reception** (Aron, 2026-10-17). Two more chorus keys, merged key by key like the rest (the machine's settings over the working copy's):
 
 ```
 "chorus": {
@@ -969,9 +969,9 @@ domain knowledge, which a Warden no longer can.)
 }
 ```
 
-- `consumed`: the `consumed` trigger ([FLOW.md](FLOW.md#when-a-warden-weighs-in-the-charter-trigger-points-and-no_comment)). Off unless `enabled`. `tools` default to Linear issues and documents and Notion fetches (`mcp__*linear*__get_issue`, `mcp__*linear*__get_document`, `mcp__*notion*__*fetch*`, case-insensitive); `paths` to `**/tickets/**/*.{md,txt}`, `**/specs/**/*.{md,txt}`, `**/*.spec.md`, `**/SPEC*.md`, `**/docs/design/**/*.md`. Within `consumed`, each key the machine gives wins over the repository's.
+- `consumed`: the `consumed` trigger ([FLOW.md](FLOW.md#when-a-warden-weighs-in-the-charter-trigger-points-and-no_comment)). Off unless `enabled`. `tools` default to Linear issues and documents and Notion fetches (`mcp__*linear*__get_issue`, `mcp__*linear*__get_document`, `mcp__*notion*__*fetch*`, case-insensitive); `paths` to `**/tickets/**/*.{md,txt}`, `**/specs/**/*.{md,txt}`, `**/*.spec.md`, `**/SPEC*.md`, `**/docs/design/**/*.md`. Within `consumed`, each key the machine gives wins over the working copy's.
 - `reception`: whether a thread of a running chorus holds the reception charter (`chorus-reception` standing layer). On with the chorus; `false` leaves it out. A thread with no Wardens never has it.
 
-The chorus card in the viewer shows both, with the layer that set them (yours or the repository's). Editing them there, "set this for me / for everyone", is not built yet; the files are the way in.
+The chorus card in the viewer shows both, with the layer that set them (yours or the working copy's). Editing them there, "set this for me / for everyone", is not built yet; the files are the way in.
 
 **Dev mode** (R-2026-11-25-05). With `__devMode` and `__chorus` set in this machine's settings, a project whose chorus is on runs its Wardens on that local Chorus host, not a local project host: the same roster, triggers and chimes, one `chorus.*` call per moment for every Warden asked ([subscription-decisions.md § Dev mode](subscription-decisions.md#dev-mode-a-local-chorus-host)). Reviews are not sent until Chorus's review is real: thread knowledge does not grow in dev mode. `chorus.enabled: false` still means no Wardens. A repository cannot turn dev mode on or point it at another host.

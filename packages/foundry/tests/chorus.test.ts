@@ -147,7 +147,7 @@ const knowledge = (title: string, routing: string, deep: string) =>
 
 /**
  * A project with two regions, plus the corpus-level files the builder leaves at the regions root. The
- * repository enables its chorus in `.foundry/project.json` unless `enabled` is false.
+ * working copy enables its chorus in `.foundry/project.json` unless `enabled` is false.
  */
 function projectWithRegions({ enabled = true } = {}): { project: string; regions: string } {
   const project = tempDir('regions-project');

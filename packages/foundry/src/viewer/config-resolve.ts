@@ -105,9 +105,9 @@ export const settingLayer = (mineSet: boolean, theirsSet: boolean): SettingLayer
 export interface ResolvedChorus {
   /** Whether region Wardens run: the chorus is enabled and its layers held regions. Off, the project has no Wardens. */
   on: boolean;
-  /** What was asked for (`chorus.enabled`; false when neither the settings nor the repository say). */
+  /** What was asked for (`chorus.enabled`; false when neither the settings nor the working copy say). */
   enabled: boolean;
-  /** Which layer `chorus.enabled` came from: the machine's (personal) project settings, the repository's `.foundry/project.json`, or neither. */
+  /** Which layer `chorus.enabled` came from: the machine's (personal) project settings, the working copy's `.foundry/project.json`, or neither. */
   enabledBy: SettingLayer;
   /** Which layer the directories (`regions` or `layers`, one unit) came from. */
   directoriesFrom: SettingLayer;
