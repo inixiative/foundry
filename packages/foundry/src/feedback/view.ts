@@ -116,7 +116,6 @@ export function feedbackView(service: FeedbackService, item: FeedbackItem) {
     recurrence: {
       total: item.recurrences.length,
       sinceChange: assessment.recurredSince,
-      whileExposed: item.recurrences.filter((r) => r.exposedAtTurn).length,
     },
   };
 }

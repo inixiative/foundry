@@ -21,7 +21,7 @@ When detection is on, an accepted turn runs foundry-core's correction detector. 
 
 - Capture through foundry-core's detector and classify contract, with one item per rule.
 - Matching and recurrence.
-- Routing to the thread's own role (`thread:coder`, `thread:assistant`, …); to put a rule on a Warden, the person edits it with `roles`.
+- Routing to the thread's own role (`thread:coder`, `thread:assistant`, …); the person may pick another thread role or `main`. A region Warden is not a target (R-2026-12-21-01).
 - The tuning prompt: `ask` by default, `block`, or `blockOn`. A blocking hold runs while the turn is still queued. A stop withdraws it, and `blockTimeoutMs` bounds it.
 - Answers validated through `POST /api/feedback/:id/answer`. An edit replaces the rule's lines.
 - `POST /api/feedback/:id/tune` raises a prompt again. `undo` reverts a change.
@@ -41,7 +41,6 @@ type FeedbackPhase = 'feedback-capture' | 'feedback-route' | 'feedback-tune' | '
 interface FeedbackCaptureRecord {      // phase: feedback-capture (turnId = the user turn)
   itemId: string;                      // newId('fb'); a recurrence carries the matched item's id
   recurred: boolean;
-  exposedAtTurn?: boolean;             // recurrence only: was the rule in the routed Warden's segments last turn
   origin: 'detected' | 'intervention' | 'seed' | 'mined' | 'explicit';
   detection?: { kind: 'interrupt' | 'opener' | 'explicit' | 'repeat'; phrase: string; score: number };
   quote: string; before: string;       // bounded, scrubbed
@@ -54,7 +53,7 @@ interface FeedbackCaptureRecord {      // phase: feedback-capture (turnId = the 
 }
 interface FeedbackRouteRecord {        // phase: feedback-route
   itemId: string;
-  roles: string[];                     // Warden/agent ids, or 'main'
+  roles: string[];                     // thread role ids, or 'main'
   slot: 'instructions' | 'domainKnowledge';
   level: 'computer' | 'org' | 'org-personal' | 'project' | 'project-personal';
 }

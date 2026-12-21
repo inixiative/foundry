@@ -52,7 +52,7 @@ A Foundry thread is the root of a tree. Each **node** is one conversation: the m
 | Advice and guard rows carry `segments.{instructions, domainKnowledge, threadKnowledge}` as full text, plus `request.messages`, the exact provider input. | `pf/agents/flow-orchestrator.ts:636-698` | After compaction the journal keeps version ids (spec B) and hashes. The full text stays in the content store only while something references it. |
 | SUBAGENTS.md proposes `handoff` / `handoff-return` phase rows and `ThreadMeta.{parentTurnId, spawn, depth}`. | Oracle `docs/foundry/reference/SUBAGENTS.md` §4 | Reused unchanged. This spec only says how they reach Archive. |
 | **Prerequisite.** agent-session's main-session path ignores `task_started` and `parent_tool_use_id`: only `as/claude-subagents.ts:1049` reads task frames. Codex collab items become `unsupported` (`as/codex-session.ts:1803`). | agent-session | SUBAGENTS.md §8 step 1, plus Codex `collabAgentToolCall` support, land first. |
-| **Prerequisite.** FEEDBACK-LOOP L5 exposure and L6 `exposedAtTurn` search the segment text in advice and guard rows (`pf/feedback/service.ts:280, 605`, `phasesContaining`). | Foundry | Spec A can't ship without spec B. One cut moves `FeedbackService` to version-based exposure (B test 3) and rewrites FEEDBACK-LOOP L5, L6 and L-data. |
+| **Prerequisite.** FEEDBACK-LOOP L5 exposure searches the segment text in advice and guard rows (`pf/feedback/service.ts:280, 605`, `phasesContaining`). | Foundry | Spec A can't ship without spec B. One cut moves `FeedbackService` to version-based exposure (B test 3) and rewrites FEEDBACK-LOOP L5, L6 and L-data. |
 | Archive RETENTION.md §3.3 proposes `lineage {kind: subagent \| handoff \| fork, parentKey, …}`. The shipped schema uses `parentSessionId`. | `archive/docs/RETENTION.md` | Amend RETENTION to the shape below. Keep the shipped `parentSessionId` (receivers ≥0.14 already parse it); `handoff` is A.7 question 6. |
 
 ## A.3 Record shapes
@@ -135,7 +135,7 @@ Real `LocalSessionStore`, a real local Archive (Compose test DB), cassettes for 
    - After it ends, there is one reduced row per call, every raw row still passes its checksum, and the turn detail route shows both.
    - After `rawMiddlewareDays`, the raw rows are gone, the reduced rows remain, and `session_content` no longer holds text that only they referenced.
 5. **Restart.** Kill Foundry mid-turn. On start, the `interrupted` turn gets reduced rows before the first capture, and its raw rows are kept.
-5a. **Feedback still counts.** On the FEEDBACK-LOOP L5 fixture, exposure and `exposedAtTurn` give the same answers after the raw rows are pruned as before (they come from versions, spec B test 3).
+5a. **Feedback still counts.** On the FEEDBACK-LOOP L5 fixture, exposure gives the same answers after the raw rows are pruned as before (it comes from versions, spec B test 3).
 6. **A child's Wardens attach to the child.** A guard on sub-subagent B's tool call is an entry in B's snapshot, not A's or the root's.
 7. **Codex child.** A Codex sub-agent (collab `spawnAgent`) archives with only its own items. Search for a phrase from the parent finds the parent only.
 8. **Collector does not double-archive.** The collector watches the same `CLAUDE_CONFIG_DIR`, and the fixture is a Foundry thread with 1 real subagent and 5 in-session Wardens. Archive ends up with 2 sessions, both `source: foundry` (root and child) and both written by Foundry. It has 0 `claude-code` sessions for this thread and 0 Warden sessions.

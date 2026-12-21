@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActionQueue, ContextStack, Thread, ToolRegistry } from '@inixiative/foundry-core';
+import { configuredWardens } from '../src/agents/configured-wardens';
 import { regionRoleId } from '../src/agents/region-roster';
 import { captureThread } from '../src/archives/capture';
 import {
@@ -14,6 +15,7 @@ import {
   roleFilePath,
 } from '../src/feedback/apply';
 import { FeedbackLifecycle } from '../src/feedback/lifecycle';
+import { feedbackRoleChoices } from '../src/feedback/routing';
 import { type ClassifyCorrection, FeedbackService } from '../src/feedback/service';
 import { lintStatement, parseMatch, ruleMarker } from '../src/feedback/sharpen';
 import { validateFeedbackSettings } from '../src/feedback/types';
@@ -30,6 +32,7 @@ import {
 } from '../src/prompts/instruction-settings';
 import { FeedbackInboxTool } from '../src/tools/feedback-inbox';
 import { type FoundryConfig, starterConfig } from '../src/viewer/config';
+import { resolveProjectView } from '../src/viewer/config-resolve';
 import { writeRegions } from './helpers/regions';
 
 const require = createRequire(import.meta.url);
@@ -49,8 +52,8 @@ const git = (cwd: string, ...args: string[]) =>
   Bun.spawnSync(['git', '-C', cwd, ...args], { stdout: 'pipe', stderr: 'pipe' });
 
 /**
- * Project P's settings; its Warden is its one region, `convention` (its domain; its role and agent
- * id are `region:convention`). The regions are written by `regionProject`; settings declare no Wardens.
+ * Project P's settings; its Warden is its one region, `convention` (its role and agent id are
+ * `region:convention`). The regions are written by `regionProject`; settings declare no Wardens.
  */
 const WARDEN_ROLE = regionRoleId('convention');
 function config(project: string, feedback?: FoundryConfig['feedback']): FoundryConfig {
@@ -172,8 +175,8 @@ test('role files resolve per rung; personal repo files are kept out of git', () 
     'Invalid role id: convention',
   );
   // A namespaced role's files nest by namespace.
-  expect(roleFilePath('computer', WARDEN_ROLE, 'instructions', roots)).toBe(
-    join(root, 'home', '.foundry/roles/region/convention/instructions.md'),
+  expect(roleFilePath('computer', CODER_ROLE, 'instructions', roots)).toBe(
+    join(root, 'home', '.foundry/roles/thread/coder/instructions.md'),
   );
   expect(roleFilePath('project-personal', MAIN_ROLE, 'domainKnowledge', roots)).toBe(
     join(project, '.foundry/roles/thread/main/domainKnowledge.local.md'),
@@ -182,12 +185,12 @@ test('role files resolve per rung; personal repo files are kept out of git', () 
     'Invalid role',
   );
 
-  const path = roleFilePath('project-personal', WARDEN_ROLE, 'instructions', roots);
+  const path = roleFilePath('project-personal', CODER_ROLE, 'instructions', roots);
   guardPersonalFile(path);
   expect(readFileSync(join(project, '.git/info/exclude'), 'utf8')).toContain(
     '.foundry/roles/**/*.local.md',
   );
-  mkdirSync(join(project, '.foundry/roles/region/convention'), { recursive: true });
+  mkdirSync(join(project, '.foundry/roles/thread/coder'), { recursive: true });
   writeFileSync(path, 'x\n');
   expect(git(project, 'status', '--porcelain').stdout.toString()).toBe('');
   // A tracked file is never edited.
@@ -207,7 +210,7 @@ test('apply appends one line with the item id; revert removes exactly that line'
     itemId: 'fb_111111111111',
     changeId: 'c1',
     statement: RULE,
-    role: WARDEN_ROLE,
+    role: CODER_ROLE,
     slot: 'instructions',
     level: 'computer',
     roots,
@@ -217,7 +220,7 @@ test('apply appends one line with the item id; revert removes exactly that line'
     itemId: 'fb_222222222222',
     changeId: 'c2',
     statement: 'Never add backwards compatibility shims.',
-    role: WARDEN_ROLE,
+    role: CODER_ROLE,
     slot: 'instructions',
     level: 'computer',
     roots,
@@ -264,49 +267,36 @@ test('a detected correction is captured, routed and tuned without holding the tu
   expect(new FeedbackLifecycle(store.feedbackPhases()).get(item!.id)).toEqual(item);
 });
 
-test('a rule edited onto a Warden is written to it, invalidates its layers, and undo reverts it', async () => {
-  const { service, thread, queue, invalidated, root, store } = setup();
+test("the roles a rule may go to are the thread roles and main; a project's running chorus adds no region Warden", () => {
+  const { project } = setup();
+  const c = config(project);
+  // The project's chorus runs: its one region is a Warden.
+  expect(
+    configuredWardens(resolveProjectView(c, 'P')!.config).wardens.map((w) => w.agentId),
+  ).toEqual([WARDEN_ROLE]);
+  const choices = feedbackRoleChoices(c, 'P');
+  expect(choices).toContain(CODER_ROLE);
+  expect(choices).toContain(MAIN_ROLE);
+  expect(choices.filter((role) => role.startsWith('region:'))).toEqual([]);
+});
+
+test('a rule edited onto another role is written to it, invalidates its layers, and undo reverts it', async () => {
+  const { service, thread, queue, invalidated, root } = setup();
   service.turnAccepted(thread, 'turn-1', 'From now on merge it yourself once green.');
   await settle();
   const [prompt] = queue.pending();
-  queue.resolve(prompt!.id, 'edit', { input: JSON.stringify({ roles: [WARDEN_ROLE] }) });
+  queue.resolve(prompt!.id, 'edit', { input: JSON.stringify({ roles: [MAIN_ROLE] }) });
   await settle();
   const [item] = service.lifecycle.items;
   expect(item?.status).toBe('applied');
   const change = item!.changes[0]!;
-  expect(change.path).toBe(join(root, '.foundry/roles/region/convention/instructions.local.md'));
+  expect(change.path).toBe(join(root, '.foundry/roles/thread/main/instructions.local.md'));
   expect(readFileSync(change.path, 'utf8')).toContain(`${RULE} ${ruleMarker(item!.id)}`);
-  expect(invalidated).toEqual([WARDEN_ROLE]);
-
-  // Use: a later advice call whose Warden segments carry the rule counts as exposure.
-  store.appendPhase(thread, {
-    id: 'phase-advice',
-    turnId: 'turn-2',
-    dispatchId: null,
-    phase: 'advice',
-    record: {
-      participants: [
-        {
-          domain: 'convention',
-          outcome: { status: 'answered', result: 'spoke' },
-          segments: { instructions: readFileSync(change.path, 'utf8') },
-        },
-        {
-          domain: 'docs',
-          outcome: { status: 'answered', result: 'no-comment' },
-          segments: { instructions: 'other' },
-        },
-      ],
-    },
-  });
-  expect(service.uses(item!.id)).toMatchObject([
-    { threadId: 't1', turnId: 'turn-2', phase: 'advice', roles: [WARDEN_ROLE] },
-  ]);
+  expect(invalidated).toEqual([MAIN_ROLE]);
 
   service.undo(item!.id, change.changeId);
   expect(readFileSync(change.path, 'utf8')).not.toContain(item!.id);
   expect(service.lifecycle.get(item!.id)?.status).toBe('open');
-  expect(service.uses(item!.id)).toEqual([]);
 });
 
 test('edit replaces the statement and level before applying; committed levels are refused', async () => {
@@ -317,16 +307,14 @@ test('edit replaces the statement and level before applying; committed levels ar
   queue.resolve(prompt!.id, 'edit', {
     input: JSON.stringify({
       statement: 'Never ask before merging green agentic changes.',
-      roles: [WARDEN_ROLE],
+      roles: [MAIN_ROLE],
       level: 'computer',
     }),
   });
   await settle();
   const [item] = service.lifecycle.items;
   expect(item?.statement).toBe('Never ask before merging green agentic changes.');
-  expect(item?.changes[0]?.path).toBe(
-    join(home, '.foundry/roles/region/convention/instructions.md'),
-  );
+  expect(item?.changes[0]?.path).toBe(join(home, '.foundry/roles/thread/main/instructions.md'));
 });
 
 test('blocking tuning holds the turn until answered, and times out to deferred', async () => {

@@ -26,11 +26,11 @@ import {
   regionWardens,
   WORKING_COPY_SETTINGS_FILE,
 } from '../agents/region-roster';
-import { wardenBriefNodes, wardenComposition } from '../agents/warden-brief';
+import { wardenBriefNode, wardenComposition } from '../agents/warden-brief';
 import { defaultStages, type StageConfig, validateStages } from '../classify';
 import { writeFileAtomic } from '../client/private-file';
 import { SUBSCRIPTION_WORKERS } from '../models/registry';
-import { effectiveThreadRole } from '../prompts/instruction-settings';
+import { effectiveThreadRole, resolveInstructionLadder } from '../prompts/instruction-settings';
 import {
   type AgentExtension,
   type AgentSettingsConfig,
@@ -1268,13 +1268,14 @@ function buildProjectView(
       for (const source of sources) resolved.sources[source.id] = source;
     }
     // A region Warden composes from the charter, the project's Warden brief and its region, never the
-    // CLAUDE.md / AGENTS.md ladder (Aron, 2026-11-02): no node's general files reach either slot, the
-    // role files for its region still do, and the brief is a ladder node of its own for exactly these
-    // roles. A role entry written in settings keeps its other picks; one naming `general` is refused.
+    // CLAUDE.md / AGENTS.md ladder (Aron, 2026-11-02) and never a role file (R-2026-12-21-01): every
+    // ladder node is excluded from both slots, and the brief is a node of its own for exactly these
+    // roles. A role entry naming `general` is reported, not applied.
     const roles = { ...resolved.composition?.roles };
+    const ladderNodes = resolveInstructionLadder(resolved.composition).map((node) => node.id);
     const ignored: string[] = [];
     for (const { agent } of generated) {
-      const warden = wardenComposition(agent.id, roles[agent.id]);
+      const warden = wardenComposition(agent.id, roles[agent.id], ladderNodes);
       roles[agent.id] = warden.picks;
       ignored.push(...warden.ignored);
     }
@@ -1285,10 +1286,12 @@ function buildProjectView(
       roles,
       nodes: {
         ...nodes,
-        ...wardenBriefNodes(
-          generated.map(({ agent }) => agent.id),
-          setting.workingCopyDir,
-        ),
+        ...(setting.workingCopyDir
+          ? wardenBriefNode(
+              generated.map(({ agent }) => agent.id),
+              setting.workingCopyDir,
+            )
+          : {}),
       },
     };
   }

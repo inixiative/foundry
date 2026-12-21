@@ -448,8 +448,7 @@ export interface RegionWarden {
  * The generated chorus: one Warden per region, its domain the region
  * id, asked on every user message (`invocation: always`) and on every write or exec tool call, its
  * knowledge the region's knowledge.md through a `markdown` source (audited as `source-content`, so
- * composition versions name the exact text). Org and personal overlays reach it through the ladder's
- * role files for role `region:<region id>` (`.foundry/roles/region/<region id>/`) as for any Warden.
+ * composition versions name the exact text). No role file overlays it.
  */
 export function regionWardens(
   regions: readonly RegionSummary[],

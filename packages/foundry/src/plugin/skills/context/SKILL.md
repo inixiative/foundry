@@ -20,7 +20,7 @@ Before building anything new, look for the thing already doing it, and name it i
 
 `/feedback`, `/correction`, `/btw` and `/aside` are Foundry's, not yours:
 
-- `/feedback`, `/correction`: Foundry records what he said against this thread and turn and routes it to the Wardens. Don't argue with it or re-record it; apply it to the work now and say what you changed.
+- `/feedback`, `/correction`: Foundry records what he said against this thread and turn and routes it to this thread's role. Don't argue with it or re-record it; apply it to the work now and say what you changed.
 - `/btw`: a private note to you; act on it, don't repeat it back into a shared conversation.
 - `/aside`: between the humans in a shared thread; you don't see it unless he promotes it.
 

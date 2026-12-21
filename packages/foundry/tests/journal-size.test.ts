@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { afterEach, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   ContextStack,
   EventStream,
@@ -26,8 +26,8 @@ import { ConfigStore, type FoundryConfig, starterConfig } from '../src/viewer/co
 import { createViewer } from '../src/viewer/server';
 import { writeRegions } from './helpers/regions';
 
-/** Composed instructions every Warden shares (global CLAUDE.md and the like): about 60k chars. */
-const SHARED = `SHARED_COMPOSED_INSTRUCTIONS\n${'Look for what already exists before building. '.repeat(1300)}`;
+/** Composed instructions every Warden shares (the project's Warden brief): about 60k chars. */
+const SHARED = `SHARED_COMPOSED_INSTRUCTIONS\n${'Look for what already exists before building. '.repeat(1300).trimEnd()}`;
 const KNOWLEDGE = `DOMAIN_KNOWLEDGE\n${'A configured domain fact. '.repeat(400)}`;
 
 const cleanup: Array<() => Promise<void> | void> = [];
@@ -40,28 +40,6 @@ async function tempDir(prefix: string) {
   cleanup.push(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
-
-/** The project's role files overlay its region Wardens: nothing from the machine running the tests. */
-const ROLE_FILES: NonNullable<FoundryConfig['composition']> = {
-  preset: 'none',
-  nodes: {
-    project: {
-      scope: 'project',
-      personal: false,
-      sources: [
-        {
-          walk: [
-            {
-              path: '.foundry/roles/{role}/{slot}.md',
-              when: { slots: ['instructions', 'domainKnowledge'] },
-            },
-          ],
-          span: { within: ['{project}'] },
-        },
-      ],
-    },
-  },
-} as NonNullable<FoundryConfig['composition']>;
 
 function baseConfig(): FoundryConfig {
   const c = starterConfig('central', 'central-model');
@@ -76,7 +54,8 @@ function baseConfig(): FoundryConfig {
       enabled: true,
     },
   };
-  c.composition = structuredClone(ROLE_FILES);
+  // Nothing from the machine running the tests.
+  c.composition = { preset: 'none' };
   c.layers = {};
   c.sources = {};
   return c;
@@ -84,22 +63,16 @@ function baseConfig(): FoundryConfig {
 
 /**
  * Project P with `wardens` region Wardens, each with large composed instructions: the shared text
- * (global CLAUDE.md and the like) through its role file, its region's knowledge whole.
+ * through the project's Warden brief, its own routing line, its region's knowledge whole.
  */
 async function wardenConfig(wardens: number): Promise<FoundryConfig> {
   const project = await tempDir('foundry-journal-project-');
   const ids = Array.from({ length: wardens }, (_, i) => `w${i}`);
-  writeRegions(
+  const regions = writeRegions(
     project,
-    ids.map((id) => ({ id, knowledge: KNOWLEDGE })),
+    ids.map((id, i) => ({ id, knowledge: KNOWLEDGE, routing: `Is this about ${id}? WARDEN_${i}` })),
   );
-  for (const [i, id] of ids.entries()) {
-    await mkdir(join(project, '.foundry', 'roles', 'region', id), { recursive: true });
-    await writeFile(
-      join(project, '.foundry', 'roles', 'region', id, 'instructions.md'),
-      `${SHARED}\nWARDEN_${i}`,
-    );
-  }
+  await writeFile(join(dirname(regions), 'warden-brief.md'), SHARED);
   const c = baseConfig();
   c.composition!.roles = Object.fromEntries(
     ids.map((id) => [regionRoleId(id), { budget: 200_000 }]),

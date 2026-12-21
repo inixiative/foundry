@@ -852,27 +852,18 @@ test('the decision host serves a Warden call on its project host; any other call
 // -- Composition: what a thread of the project sends is what the project host holds -------------
 
 /**
- * A git project whose working copy enables a two-region chorus. A region's role file (at
- * `.foundry/roles/region/<region id>/`) overlays its
- * instructions at the root, and a worktree carries its own (an unmerged edit).
+ * A git project whose working copy enables a two-region chorus, with a worktree whose CLAUDE.md
+ * differs from the root's (an unmerged edit).
  */
 function project(): string {
   const dir = tempDir('project-host');
   const copy = prepareChorusWorkingCopy(dir);
   write(join(copy, 'project.json'), JSON.stringify({ chorus: { enabled: true } }));
   write(join(dir, 'CLAUDE.md'), 'ROOT_CLAUDE_MD\n');
-  write(
-    join(dir, '.foundry', 'roles', 'region', 'lens-model', 'instructions.md'),
-    'ROOT_ROLE_FILE\n',
-  );
   write(join(copy, 'warden-brief.md'), 'ROOT_WARDEN_BRIEF\n');
   const worktree = join(dir, '.worktrees', 'feat');
   write(join(worktree, '.git'), 'gitdir: ../../.git/worktrees/feat\n');
   write(join(worktree, 'CLAUDE.md'), 'WORKTREE_CLAUDE_MD\n');
-  write(
-    join(worktree, '.foundry', 'roles', 'region', 'lens-model', 'instructions.md'),
-    'WORKTREE_ROLE_FILE\n',
-  );
   for (const id of ['concurrency-locks', 'lens-model']) {
     write(
       join(copy, 'regions', id, 'region.json'),
@@ -899,7 +890,7 @@ function config(path: string): FoundryConfig {
   c.layers = {};
   c.sources = {};
   c.projects.P = { id: 'P', path };
-  // Subscription decisions: Wardens compose at the project root, as its host holds them.
+  // Subscription decisions: the project host holds the Wardens.
   delete c.apiTokens;
   return c;
 }
@@ -938,7 +929,7 @@ const isolatedHome = () => {
 };
 const nothing: LLMProvider = { id: 'flow', complete: async () => ({ model: 'none', content: '' }) };
 
-test('the roster is every region Warden composed at the project root, and a worktree thread holds exactly it', async () => {
+test('the roster is every region Warden, and a worktree thread holds exactly it', async () => {
   isolatedHome();
   const dir = project();
   const c = config(dir);
@@ -956,21 +947,9 @@ test('the roster is every region Warden composed at the project root, and a work
     expect(held.instructions).toContain('ROOT_WARDEN_BRIEF');
     expect(held.context).toContain('KNOWLEDGE_');
   }
-  const lens = roster.find((e) => e.domain === 'lens-model')!.spec;
-  expect(lens.instructions).toContain('ROOT_ROLE_FILE');
-  expect(lens.instructions).not.toContain('WORKTREE_ROLE_FILE');
   const fromWorktree = await threadHeld(c, join(dir, '.worktrees', 'feat'));
   for (const { domain, spec: held } of roster)
     expect(fromWorktree.get(domain)!.hash).toBe(held.hash);
-});
-
-test('API-token decisions (no project hosts) keep composing at the thread: a worktree thread reads its own role file', async () => {
-  isolatedHome();
-  const dir = project();
-  const c = config(dir);
-  c.apiTokens = true;
-  const fromWorktree = await threadHeld(c, join(dir, '.worktrees', 'feat'));
-  expect(fromWorktree.get('lens-model')!.instructions).toContain('WORKTREE_ROLE_FILE');
 });
 
 test('a handoff brief (flow.brief) asks every Warden through the advice path, routed to the project host', async () => {

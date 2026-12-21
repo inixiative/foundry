@@ -25,7 +25,7 @@ import { type LearningSettings, validateLearningSettings } from '../agents/learn
 import { THREAD_STATE_LAYER_ID } from '../agents/librarian';
 import { isRoleLayerId } from '../agents/role-layers';
 import { isThreadKnowledgeLayerId } from '../agents/warden';
-import { WARDEN_BRIEF_NODES } from '../agents/warden-brief';
+import { WARDEN_BRIEF_NODE } from '../agents/warden-brief';
 import type { GuardMode } from '../agents/warden-triggers';
 import { AuditLog, type SourceVersion, settingsRow } from '../audit/audit-log';
 import { type StageConfig, validateStages } from '../classify';
@@ -1412,12 +1412,11 @@ export function validateConfig(config: FoundryConfig): void {
       if (other) throw Error(`${where}: schedule id ${schedule.id} is already used in ${other}`);
       scheduleIds.set(schedule.id, where);
     }
-  // The project Warden brief's nodes are Foundry's, made per project when its chorus runs.
-  for (const id of WARDEN_BRIEF_NODES)
-    if (config.composition?.nodes?.[id])
-      throw Error(
-        `composition.nodes.${id} is the project Warden brief's own node; settings may not define it`,
-      );
+  // The project Warden brief's node is Foundry's, made per project when its chorus runs.
+  if (config.composition?.nodes?.[WARDEN_BRIEF_NODE])
+    throw Error(
+      `composition.nodes.${WARDEN_BRIEF_NODE} is the project Warden brief's own node; settings may not define it`,
+    );
   validateCompositionSettings(config.composition, resolveInstructionLadder(config.composition));
   // A written agent's role is `agent:<id>` (`roleIdOfAgent`), so it can't share a thread role's.
   for (const [owner, agents] of [

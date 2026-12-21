@@ -74,7 +74,7 @@ const write = (path: string, text: string) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
 };
-/** A namespaced role's files nest by namespace: `region:conventions` is `roles/region/conventions/`. */
+/** A namespaced role's files nest by namespace: `thread:main` is `roles/thread/main/`. */
 const roleFile = (dir: string, role: string, slot: string, local = false) =>
   join(dir, '.foundry', 'roles', roleDirectory(role), `${slot}${local ? '.local' : ''}.md`);
 /** The project's one region, and so its one Warden (its domain is the region id). */
@@ -223,15 +223,15 @@ interface Call {
 }
 
 /**
- * A region Warden never takes general files (CLAUDE.md and the like; Aron, 2026-11-02): its
- * instructions are the charter, the project's Warden brief and its role files; its knowledge, the
- * region and its role files. The main thread keeps the whole ladder.
+ * A region Warden never takes general files (CLAUDE.md and the like; Aron, 2026-11-02) nor anything
+ * in a checkout (R-2026-12-21-01): its instructions are the charter and the project's Warden brief;
+ * its knowledge, the region. The main thread keeps the whole ladder.
  */
-// The shared brief lives in the Chorus working copy beside the regions; the personal one in the checkout.
-const BRIEF = (dir: string, local = false) =>
-  local
-    ? join(dir, '.foundry', 'warden-brief.local.md')
-    : join(prepareChorusWorkingCopy(dir), 'warden-brief.md');
+// The brief lives in the Chorus working copy beside the regions.
+const BRIEF = (dir: string) => join(prepareChorusWorkingCopy(dir), 'warden-brief.md');
+/** The project's one region's knowledge.md, in its Chorus working copy. */
+const KNOWLEDGE = (dir: string) =>
+  join(prepareChorusWorkingCopy(dir), 'regions', WARDEN, 'knowledge.md');
 function config(picks: RoleComposition = {}): FoundryConfig {
   const c = starterConfig('central', 'central-model');
   c.agents = {
@@ -264,8 +264,9 @@ function config(picks: RoleComposition = {}): FoundryConfig {
 function setup(
   c: FoundryConfig,
   advice: { snippets: string[]; layers?: string[] } = { snippets: [] },
+  knowledge = 'REGION_KNOWLEDGE',
 ) {
-  writeRegions(repo, [{ ...REGION, knowledge: 'REGION_KNOWLEDGE' }]);
+  writeRegions(repo, [{ ...REGION, knowledge }]);
   const calls: Call[] = [];
   const provider = (id: string): LLMProvider => ({
     id,
@@ -333,7 +334,6 @@ function setup(
 
 test('a Warden and the main thread take their slots from the view; the Warden slots stay private', async () => {
   ladderFiles();
-  write(roleFile(repo, WARDEN_ROLE, 'domainKnowledge'), 'PROJECT_WARDEN_KNOWLEDGE');
   write(BRIEF(repo), '# Repo\n\nWARDEN_BRIEF');
   const f = setup(config());
   try {
@@ -344,11 +344,9 @@ test('a Warden and the main thread take their slots from the view; the Warden sl
     for (const general of ['PERSONAL_GLOBAL', 'ORG_RULES', 'PROJECT_RULES', 'PROJECT_PERSONAL'])
       expect(JSON.stringify(advise.messages)).not.toContain(general);
     expect(advise.messages[1]!.content).toContain('REGION_KNOWLEDGE');
-    expect(advise.messages[1]!.content).toContain('PROJECT_WARDEN_KNOWLEDGE');
     const central = JSON.stringify(f.last('central').messages);
     expect(central).toContain('PROJECT_RULES');
-    // Role files, the Warden brief and Warden slots never reach the executor.
-    expect(central).not.toContain('PROJECT_WARDEN_KNOWLEDGE');
+    // The Warden brief and Warden slots never reach the executor.
     expect(central).not.toContain('WARDEN_BRIEF');
     expect(central).not.toContain('REGION_KNOWLEDGE');
     expect(central).not.toContain(REGION_RULES);
@@ -360,8 +358,7 @@ test('a Warden and the main thread take their slots from the view; the Warden sl
 
 test('a composition over the role budget is a clear reported error in every phase; nothing is sent', async () => {
   ladderFiles();
-  write(roleFile(org, WARDEN_ROLE, 'domainKnowledge'), `# Org\n\n${'ORG_POLICY '.repeat(400)}`);
-  const f = setup(config({ budget: 3_000 }));
+  const f = setup(config({ budget: 3_000 }), undefined, `# Region\n\n${'POLICY '.repeat(600)}`);
   try {
     await f.thread.dispatch('worker', 'Add a script', undefined, { messageId: 'm1' });
     expect(f.calls.filter((call) => call.phase === 'advise')).toHaveLength(0);
@@ -369,9 +366,7 @@ test('a composition over the role budget is a clear reported error in every phas
     expect(advice.notSent?.cause).toBe('over-budget');
     expect(advice.notSent?.reason).toContain('exceed its budget of 3000');
     expect(advice.notSent?.reason).toContain(`composition.roles.${WARDEN_ROLE}.budget`);
-    expect(advice.notSent?.reason).toContain(
-      `${roleFile(org, WARDEN_ROLE, 'domainKnowledge')} (domainKnowledge`,
-    );
+    expect(advice.notSent?.reason).toMatch(/domain knowledge \d+ = \d+ chars/);
     const guard = await f.lib.guard(oneCall({ tool: 'Write', input: { file_path: 'a.ts' } }));
     expect(callOutcomeLabel(guard.outcome)).toBe('not-sent:over-budget');
     expect(guard.error).toContain('exceed its budget');
@@ -388,9 +383,8 @@ test('a composition over the role budget is a clear reported error in every phas
 
 test('a Warden primes its composed prefix and re-primes only when the composition changes', async () => {
   ladderFiles();
-  write(roleFile(repo, WARDEN_ROLE, 'domainKnowledge'), 'KNOWLEDGE_V1');
   write(BRIEF(repo), 'WARDEN_BRIEF');
-  const f = setup(config());
+  const f = setup(config(), undefined, 'KNOWLEDGE_V1');
   const primed = () => {
     const call = f.last('advise');
     return primedRequest(call.messages, call.opts, 'domain:conventions');
@@ -405,7 +399,7 @@ test('a Warden primes its composed prefix and re-primes only when the compositio
     expect(first.input).not.toContain('KNOWLEDGE_V1');
     await f.thread.dispatch('worker', 'Second', undefined, { messageId: 'm2' });
     expect(primed().spec.hash).toBe(first.spec.hash);
-    write(roleFile(repo, WARDEN_ROLE, 'domainKnowledge'), 'KNOWLEDGE_V2');
+    write(KNOWLEDGE(repo), 'KNOWLEDGE_V2');
     expect(invalidateComposition()).toBeGreaterThan(0);
     await f.thread.dispatch('worker', 'Third', undefined, { messageId: 'm3' });
     const third = primed();
@@ -418,7 +412,6 @@ test('a Warden primes its composed prefix and re-primes only when the compositio
 
 test("a Warden that chimes in is appended to the end of the user's message, not the context", async () => {
   const f = setup(config(), { snippets: ['Use the existing script runner.'] });
-  write(roleFile(repo, WARDEN_ROLE, 'domainKnowledge'), 'KNOWLEDGE');
   try {
     await f.thread.dispatch('worker', 'Add a script', undefined, { messageId: 'm1' });
     const messages = f.last('central').messages;
@@ -435,49 +428,6 @@ test("a Warden that chimes in is appended to the end of the user's message, not 
     // The context holds the reception charter (how to read a chime), never the chime itself.
     expect(system).toContain('# Chimes from the Warden chorus');
     expect(system).not.toContain('Use the existing script runner.');
-  } finally {
-    await f.close();
-  }
-});
-
-// The shared brief is the store's text alone, so it imports nothing; the personal one, in the checkout, may.
-test('the Warden brief composes like any ladder file: the personal copy follows the shared one and its imports load', async () => {
-  ladderFiles();
-  write(BRIEF(repo), '# Repo\n\nWhat this repo is.');
-  write(join(repo, 'docs', 'shape.md'), 'SHAPE_OF_THE_REPO');
-  write(BRIEF(repo, true), 'MY_OWN_BRIEF_NOTES @../docs/shape.md');
-  const f = setup(config());
-  try {
-    await f.thread.dispatch('worker', 'Add a script', undefined, { messageId: 'm1' });
-    const system = f.last('advise').messages[0]!.content;
-    expect(system).toContain('SHAPE_OF_THE_REPO');
-    expect(system.indexOf('What this repo is.')).toBeLessThan(system.indexOf('MY_OWN_BRIEF_NOTES'));
-    // A Warden takes no CLAUDE.md-style files, so its instructions carry no Claude Code preamble.
-    expect(system).not.toContain('OVERRIDE any default behavior');
-  } finally {
-    await f.close();
-  }
-});
-
-test("a role never reads more personal files than the main thread's audience allows", async () => {
-  ladderFiles();
-  write(roleFile(repo, WARDEN_ROLE, 'domainKnowledge'), 'KNOWLEDGE');
-  write(BRIEF(repo), 'SHARED_BRIEF');
-  write(BRIEF(repo, true), 'PERSONAL_BRIEF');
-  write(
-    join(home, '.foundry', 'roles', 'region', WARDEN, 'instructions.md'),
-    'PERSONAL_WARDEN_NOTES',
-  );
-  // The Warden's notes reach main's message, so a team main thread makes the Warden team too.
-  const c = config();
-  c.composition = { roles: { ...c.composition!.roles, [MAIN_ROLE]: { audience: 'team' } } };
-  const f = setup(c);
-  try {
-    await f.thread.dispatch('worker', 'Add a script', undefined, { messageId: 'm1' });
-    const advise = JSON.stringify(f.last('advise').messages);
-    expect(advise).toContain('SHARED_BRIEF');
-    expect(advise).not.toContain('PERSONAL_BRIEF');
-    expect(advise).not.toContain('PERSONAL_WARDEN_NOTES');
   } finally {
     await f.close();
   }
@@ -655,11 +605,10 @@ test('a composition edit reaches the main thread on its next turn', async () => 
   }
 });
 
-test('an edited CLAUDE.md, a new MEMORY.md, an edited Warden brief and role file reach a running thread and its Warden on the next turn', async () => {
+test('an edited CLAUDE.md, a new MEMORY.md, an edited Warden brief and region knowledge reach a running thread and its Warden on the next turn', async () => {
   ladderFiles();
-  write(roleFile(repo, WARDEN_ROLE, 'domainKnowledge'), 'KNOWLEDGE_V1');
   write(BRIEF(repo), 'BRIEF_V1');
-  const f = setup(config());
+  const f = setup(config(), undefined, 'KNOWLEDGE_V1');
   const primed = () => {
     const call = f.last('advise');
     return primedRequest(call.messages, call.opts, 'domain:conventions');
@@ -674,7 +623,7 @@ test('an edited CLAUDE.md, a new MEMORY.md, an edited Warden brief and role file
       join(claudeDir, 'projects', claudeProjectDirName(repo), 'memory', 'MEMORY.md'),
       'REMEMBERED_FACT',
     );
-    write(roleFile(repo, WARDEN_ROLE, 'domainKnowledge'), 'KNOWLEDGE_V2');
+    write(KNOWLEDGE(repo), 'KNOWLEDGE_V2');
     write(BRIEF(repo), 'BRIEF_V2');
     await f.thread.dispatch('worker', 'Second', undefined, { messageId: 'm2' });
     const central = JSON.stringify(f.last('central').messages);

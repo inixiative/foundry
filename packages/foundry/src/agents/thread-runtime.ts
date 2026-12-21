@@ -111,7 +111,6 @@ import {
   buildRoleLayer,
   buildRoleLayers,
   buildStageKnowledge,
-  projectWardenRoot,
   type ResolveSource,
   type RoleLayers,
   replaceRoleSources,
@@ -385,12 +384,6 @@ function wardenStages(
 }
 
 export interface ThreadRuntimeDeps {
-  /**
-   * The project root a thread's Wardens compose at (`projectWardenRoot`), so every thread holds
-   * what its project's host holds. Set by the manager from its own settings; absent (API-token
-   * decisions), Wardens compose at the thread's cwd.
-   */
-  wardenRoot?: (projectId: string | undefined) => string | undefined;
   /**
    * Project Warden hosts: a turn of the project marks it active (opening its host when none is open).
    * The turn never waits for the host: a Warden it does not hold warm yet is skipped and catches up
@@ -818,10 +811,6 @@ export class ThreadRuntimeManager {
         ...this._deps,
         config,
         resolveSource: resolveSource ?? this._deps.resolveSource,
-        // The decision runtime is a daemon setting, absent from a project's view.
-        ...(projectWardenRoot(this._deps.config)
-          ? { wardenRoot: projectWardenRoot(this._deps.config) }
-          : {}),
       },
       domains,
       (job, candidate, signal) =>
@@ -964,7 +953,6 @@ class ThreadRuntimeImpl implements ThreadRuntime {
   private _knowledgeLayers: ContextLayer[] = [];
   private _scope!: OwnershipScope;
   /** Where Warden slots compose: the thread's scope, or (project hosts) its project's root. */
-  private _wardenScope!: OwnershipScope;
   private _resolveSource: ResolveSource | undefined;
   /** Each configured Warden's composed slots, by domain, and the doc layer of each later classify stage. */
   private _roleLayers = new Map<
@@ -1143,21 +1131,6 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         return thread.meta.cwd;
       },
     };
-    // Project hosts: Wardens compose at the project's root, so every thread of the project holds
-    // what the project host holds.
-    const projectRoot = deps.wardenRoot;
-    const wardenScope: OwnershipScope = projectRoot
-      ? {
-          threadId: thread.id,
-          get projectId() {
-            return thread.meta.projectId as string | undefined;
-          },
-          get cwd() {
-            return projectRoot(thread.meta.projectId as string | undefined) ?? thread.meta.cwd;
-          },
-        }
-      : this._scope;
-    this._wardenScope = wardenScope;
     this._resolveSource = deps.resolveSource;
     this.wardens = new Map();
     this._learningTimeoutMs = positiveMs('learning.timeoutMs', deps.learning?.timeoutMs, 10_000);
@@ -1171,7 +1144,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       const slots = role
         ? buildRoleLayers(deps.config, role, {
             resolveSource: deps.resolveSource,
-            scope: wardenScope,
+            scope: this._scope,
           })
         : undefined;
       const cache = slots?.domainKnowledge ?? (dc.layerId ? stack.getLayer(dc.layerId) : undefined);
@@ -1195,7 +1168,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
           const sourceId = regionDocSourceId(dc.domain, config.doc);
           const layer = buildStageKnowledge(deps.config, role!, config.doc, sourceId, {
             resolveSource: deps.resolveSource,
-            scope: wardenScope,
+            scope: this._scope,
           });
           stageDocs.push({ layer, sourceId });
           return layer;
@@ -4187,7 +4160,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
           }),
         ] as const);
       swaps.push(() => {
-        for (const [layer, sources] of fresh) replaceRoleSources(layer, sources, this._wardenScope);
+        for (const [layer, sources] of fresh) replaceRoleSources(layer, sources, this._scope);
         warden.reconfigure(dc);
       });
     }

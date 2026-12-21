@@ -36,7 +36,6 @@ export interface FeedbackOccurrence {
   readonly turnId: string | null;
   readonly at: number;
   readonly quote: string;
-  readonly exposedAtTurn?: boolean;
 }
 
 /**
@@ -110,7 +109,6 @@ export class FeedbackLifecycle {
           turnId: row.turnId,
           at: row.storedAt,
           quote: record.quote,
-          ...(record.exposedAtTurn !== undefined ? { exposedAtTurn: record.exposedAtTurn } : {}),
         });
         existing.updatedAt = row.storedAt;
         return existing;

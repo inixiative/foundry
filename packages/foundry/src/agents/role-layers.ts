@@ -332,18 +332,3 @@ export function chunkSource(
     },
   };
 }
-
-/**
- * Project Warden hosts (subscription decisions): where a Warden's slots compose, so that every thread of the
- * project holds the same text as the project host (oracle docs/foundry/PROJECT-WARDEN-HOST.md,
- * Lifecycle 4): the project's root for every thread, worktree threads included. Wardens never get
- * CLAUDE.md; what would otherwise follow the cwd is the walk for role files
- * (`.foundry/roles/region/<region>/`) and the paths their text names.
- * Undefined with API-token decisions (no project hosts): a Warden composes at its thread's cwd.
- */
-export function projectWardenRoot(
-  config: FoundryConfig,
-): ((projectId: string | undefined) => string | undefined) | undefined {
-  if (config.apiTokens) return undefined;
-  return (projectId) => (projectId ? config.projects?.[projectId]?.path : undefined);
-}

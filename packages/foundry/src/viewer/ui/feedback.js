@@ -51,7 +51,7 @@ export function FeedbackPrompt({ prompt }) {
   const [editing, setEditing] = useState(false);
   const [statement, setStatement] = useState(meta.statement ?? '');
   const [level, setLevel] = useState(meta.route?.level ?? 'project-personal');
-  // '' keeps the routed roles; a pick sends the rule to that one role (a thread role, main, a Warden).
+  // '' keeps the routed roles; a pick sends the rule to that one role (a thread role or main).
   const [role, setRole] = useState('');
   const [busy, setBusy] = useState(false);
   const act = async (action, input) => {
@@ -450,6 +450,6 @@ export function FeedbackSettings({ feedback, onSaved }) {
         onChange=${save} />
       <span>Detect corrections automatically</span>
     </div>
-    <p class="settings-desc">Off by default. When on, every message you type is checked for a correction; a detected one is classified, routed to a Warden and offered back as a tuning prompt. <code>/correction</code> works either way.</p>
+    <p class="settings-desc">Off by default. When on, every message you type is checked for a correction; a detected one is classified, routed to the thread's role and offered back as a tuning prompt. <code>/correction</code> works either way.</p>
   </section>`;
 }

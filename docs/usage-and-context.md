@@ -374,8 +374,8 @@ every role.
   `thread:coder`, `thread:assistant`, or one of the user's own. `thread:main` is
   the shared base under every thread role: its role files compose for every main
   thread, and it picks nothing itself. Every model-backed middleware role is its
-  agent's: each Warden's (`region:<region id>`, `regionRoleId`; its role files in
-  `.foundry/roles/region/<region id>/`). The Librarian makes no model
+  agent's: each Warden's (`region:<region id>`, `regionRoleId`; a Warden reads no
+  role files, R-2026-12-21-01). The Librarian makes no model
   call and has nothing to compose.
 - **Slots.** `instructions` is the system prompt. `domainKnowledge` is the
   context the role primes with. Thread knowledge is not a slot: each Warden
@@ -395,8 +395,8 @@ every role.
 | org or project personal | `.foundry/roles/<role>/<slot>.local.md` in any of those directories | personal_private |
 
   `<role>` is the role's directory: its id with each `:` a folder. So "the org's
-  Warden instructions for this project" is a file, for example
-  `~/code/inixiative/.foundry/roles/region/naming/instructions.md`.
+  coder instructions for this project" is a file, for example
+  `~/code/inixiative/.foundry/roles/thread/coder/instructions.md`.
   A registered node with `"when": {"roles": [...], "slots": [...]}` can
   read from anywhere else.
 
@@ -550,7 +550,7 @@ The message names the role, the sizes, the setting and the three largest
 files, and marks those a role opted in. For example: "naming Warden (role
 region:naming): instructions 4010 + domain knowledge 86182 = 90192 chars exceed its
 budget of 120000 (composition.roles.region:naming.budget); largest:
-.../.foundry/roles/region/naming/domainKnowledge.md (domainKnowledge, 50000 chars)".
+.../regions/naming/knowledge.md (domainKnowledge, 50000 chars)".
 
 ### Chorus (`projects[id].chorus`)
 
@@ -658,7 +658,7 @@ Foundry only reads it. The Chorus host
 region store: a bucket of write-once bundles per repository and commit, resolved
 commit, then branch, then merge-base, then main's head (chorus
 `docs/REGION-STORE.md`). Only inixiative edits regions: `chorus store publish`
-writes the copy back. The personal `warden-brief.local.md` stays in the checkout.
+writes the copy back. Nothing in a checkout reaches a Warden (R-2026-12-21-01).
 
 The regions:
 
@@ -785,17 +785,15 @@ regions never run (Heralds are not built) and the view says so.
   Warden's instructions carry no Claude Code preamble ("these instructions
   OVERRIDE…"), which only frames CLAUDE.md-style files (`RoleView.framed`).
 - **The Warden brief.** A short, high-level explanation of the project for its
-  Wardens: what it is, its shape, its words. The shared brief is the working
-  copy's `warden-brief.md`; the personal one is the checkout's
-  `.foundry/warden-brief.local.md`. Both compose through the ladder like any md
-  file (tiers, dedupe, `file:<path>` versions), except that the shared brief is
-  the store's text alone and imports nothing (an `@` line in it is not
-  loaded); the personal one may import. The view adds two nodes,
-  `warden-brief` and `warden-brief-local` (reserved ids), for exactly the
-  project's region roles, instructions slot only, anchored at `{project}` (the
-  repository root of the thread's working directory; the shared node reads
-  that checkout's working copy). They order with the project's level: after the region's
-  role file there, the shared brief before the personal one. The Knowledge
+  Wardens: what it is, its shape, its words. It is the working copy's
+  `warden-brief.md` and composes through the ladder like any md file (tiers,
+  dedupe, `file:<path>` versions), except that it is the store's text alone and
+  imports nothing (an `@` line in it is not loaded). The view adds one node,
+  `warden-brief` (a reserved id), for exactly the project's region roles,
+  instructions slot only; every other ladder node is excluded for a region
+  role, so no role file and no personal brief reaches a Warden
+  (R-2026-12-21-01: Wardens are a service, nobody configures one from a
+  checkout). The Knowledge
   page shows the brief as the registered checkout has it. The Knowledge page shows it and the layer list;
   `scripts/evals/warden-composition.ts` prints a project's composed Warden
   prompts layer by layer with no model call.
@@ -817,9 +815,8 @@ regions never run (Heralds are not built) and the view says so.
   reading another doc (`region:<id>:<doc>`, a first-stage `recognise.md`
   included) composes it the same way, overlays included (`buildStageKnowledge`,
   layer `role:<id>:domainKnowledge:<doc>`), and a later stage journals its own
-  versions with its request (`stageRequests`). The ladder then applies as for any role:
-  `.foundry/roles/region/<region id>/{instructions,domainKnowledge}.md` at the org,
-  project and personal rungs overlay the region, with their own `file:` versions.
+  versions with its request (`stageRequests`). No role file overlays a region
+  (R-2026-12-21-01).
 - **Warm-cache key.** Each region has a key, the content hash of its composed
   knowledge (`regionKey`: `knowledge.md` as its source loads it, comments
   stripped). It does not depend on the project, the layer or the directory (a
@@ -940,11 +937,11 @@ domain knowledge, which a Warden no longer can.)
 | Rung | coder main thread: instructions (`thread:main` then `thread:coder` role files) | naming Warden: instructions | naming Warden: domain knowledge |
 |---|---|---|---|
 | (Foundry) | | the Warden charter, then the region's generated prompt | the region's `knowledge.md` |
-| computer | `~/.claude/CLAUDE.md` (+ rules, `RTK.md`), `~/.foundry/roles/thread/main/instructions.md` | `~/.foundry/roles/region/naming/instructions.md` | `~/.foundry/roles/region/naming/domainKnowledge.md` |
-| org | `~/code/inixiative/CLAUDE.md`, `.foundry/roles/thread/main/instructions.md` there | its own role file there | `.foundry/roles/region/naming/domainKnowledge.md` there |
-| org personal | `~/code/inixiative/CLAUDE.local.md` | `.foundry/roles/region/naming/instructions.local.md` there | `.foundry/roles/region/naming/domainKnowledge.local.md` there |
-| project | `<repo>/CLAUDE.md`, `AGENTS.md`, `.claude/rules` | its role file, then `<working copy>/warden-brief.md` | its role file |
-| project personal | `<repo>/CLAUDE.local.md`, auto memory | `.foundry/roles/region/naming/instructions.local.md`, then `<repo>/.foundry/warden-brief.local.md` | `.foundry/roles/region/naming/domainKnowledge.local.md` |
+| computer | `~/.claude/CLAUDE.md` (+ rules, `RTK.md`), `~/.foundry/roles/thread/main/instructions.md` | | |
+| org | `~/code/inixiative/CLAUDE.md`, `.foundry/roles/thread/main/instructions.md` there | | |
+| org personal | `~/code/inixiative/CLAUDE.local.md` | | |
+| project | `<repo>/CLAUDE.md`, `AGENTS.md`, `.claude/rules` | `<working copy>/warden-brief.md` | |
+| project personal | `<repo>/CLAUDE.local.md`, auto memory | | |
 
 **Test cases** (`tests/composition-view.test.ts`, core
 `markdown-hierarchy.test.ts`):

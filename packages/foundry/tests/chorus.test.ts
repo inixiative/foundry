@@ -316,10 +316,10 @@ test("a project's chorus is one generated Warden per region of the working copy'
     join(regions, 'concurrency-locks', 'region.json'),
   );
   expect(view.config.projects.P!.agents![LOCKS]).toEqual(locks);
-  // Neither slot reads general files (CLAUDE.md and the like); the region is its knowledge.
+  // Neither slot reads a ladder node but the brief's (no role file, no CLAUDE.md and the like).
   expect(view.config.composition!.roles![LOCKS]).toEqual({
-    instructions: { general: [] },
-    domainKnowledge: { general: [] },
+    instructions: { exclude: ['project'], general: [] },
+    domainKnowledge: { exclude: ['project'], general: [] },
   });
   // The Warden brief is a ladder node of its own, for exactly the project's Wardens.
   expect(view.config.composition!.nodes![WARDEN_BRIEF_NODE]!.when).toEqual({
@@ -334,14 +334,17 @@ test("a project's chorus is one generated Warden per region of the working copy'
   expect(tuned[LENS]).toEqual({
     budget: 50_000,
     instructions: { exclude: ['project'], general: [] },
-    domainKnowledge: { general: [] },
+    domainKnowledge: { exclude: ['project'], general: [] },
   });
   // A `general` naming nodes is never applied to a Warden (Aron, 2026-11-02: no opt-out) and is
   // reported, not thrown: a teammate's new region never stops this machine's settings loading.
   for (const slot of ['instructions', 'domainKnowledge'] as const) {
     c.composition!.roles = { [LENS]: { [slot]: { general: ['project'] } } };
     const ignoredView = resolveProjectView(c, 'P')!;
-    expect(ignoredView.config.composition!.roles![LENS]![slot]).toEqual({ general: [] });
+    expect(ignoredView.config.composition!.roles![LENS]![slot]).toEqual({
+      exclude: ['project'],
+      general: [],
+    });
     expect(ignoredView.chorus.ignoredComposition).toEqual([
       expect.stringContaining(`composition.roles.${LENS}.${slot}.general is not applied`),
     ]);
@@ -358,20 +361,25 @@ test("a project's chorus is one generated Warden per region of the working copy'
   expect(() => validateConfig(c)).toThrow("is the project Warden brief's own node");
 });
 
-test("a region Warden composes the charter's instructions, the project's Warden brief and its region, never CLAUDE.md", async () => {
+test("a region Warden composes the charter's instructions, the project's Warden brief and its region, never CLAUDE.md or a checkout's Warden files", async () => {
   const { project } = projectWithRegions();
   const copy = prepareChorusWorkingCopy(project);
   write(join(project, 'CLAUDE.md'), 'CLAUDE_MD_RULE');
   write(join(project, 'AGENTS.md'), 'AGENTS_MD_RULE');
   write(join(copy, 'CLAUDE.md'), 'CLAUDE_MD_RULE');
-  // The shared brief is the Chorus working copy's, its imports relative to it. An import of CLAUDE.md
+  // The brief is the Chorus working copy's, its imports relative to it. An import of CLAUDE.md
   // from the brief is not a way in: a Warden takes no general file by any route.
   write(join(copy, 'warden-brief.md'), '# BRIEF_PROJECT\nWhat this repo is. @CLAUDE.md @shape.md');
   write(join(copy, 'shape.md'), 'SHAPE_DOC');
+  // Nothing in a checkout reaches a Warden (R-2026-12-21-01): no personal brief, no region role files.
   write(join(project, '.foundry', 'warden-brief.local.md'), 'BRIEF_PERSONAL');
   write(
     join(project, '.foundry', 'roles', 'region', 'lens-model', 'instructions.md'),
     'ROLE_FILE_LENS',
+  );
+  write(
+    join(project, '.foundry', 'roles', 'region', 'lens-model', 'domainKnowledge.md'),
+    'ROLE_FILE_LENS_KNOWLEDGE',
   );
   const c = config(project);
   // The project node also reads the directory's general files, as Claude Code's own ladder does.
@@ -398,17 +406,11 @@ test("a region Warden composes the charter's instructions, the project's Warden 
   await Promise.all([lens.instructions.warm(), lens.domainKnowledge.warm()]);
   const instructions = lens.instructions.content;
   expect(instructions).toContain('BRIEF_PROJECT');
-  expect(instructions).toContain('BRIEF_PERSONAL');
-  expect(instructions).toContain('ROLE_FILE_LENS');
   expect(instructions).toContain('SHAPE_DOC');
-  // The brief sits at the project's level, after the region's role file there; shared before personal.
-  expect(instructions.indexOf('ROLE_FILE_LENS')).toBeLessThan(
-    instructions.indexOf('BRIEF_PROJECT'),
-  );
-  expect(instructions.indexOf('BRIEF_PROJECT')).toBeLessThan(
-    instructions.indexOf('BRIEF_PERSONAL'),
-  );
+  expect(lens.domainKnowledge.content).toContain('DEEP_FACT_LENS');
   for (const text of [instructions, lens.domainKnowledge.content]) {
+    expect(text).not.toContain('BRIEF_PERSONAL');
+    expect(text).not.toContain('ROLE_FILE_LENS');
     expect(text).not.toContain('CLAUDE_MD_RULE');
     expect(text).not.toContain('AGENTS_MD_RULE');
     // No Claude Code preamble over the charter: the Warden takes no CLAUDE.md-style files.
@@ -420,11 +422,6 @@ test("a region Warden composes the charter's instructions, the project's Warden 
       .segments()!
       .some((s) => typeof s !== 'string' && s.subject === `file:${join(copy, 'warden-brief.md')}`),
   ).toBe(true);
-  // A Warden without a role file still gets the brief.
-  const locks = buildRoleLayers(view.config, LOCKS, { resolveSource, scope });
-  await locks.instructions.warm();
-  expect(locks.instructions.content).toContain('BRIEF_PROJECT');
-  expect(locks.instructions.content).not.toContain('ROLE_FILE_LENS');
   // The main thread is not a Warden: it reads CLAUDE.md under the preamble, never the brief.
   const main = buildRoleLayers(view.config, 'worker', { resolveSource, scope });
   await main.instructions.warm();
@@ -919,18 +916,9 @@ test('settings declare no Wardens: one written there is refused, and a malformed
   expect(() => validateConfig(c)).toThrow("an agent's id is a bare name");
 });
 
-test("a region Warden's domain knowledge is the whole knowledge.md, with the ladder's overlays and source provenance", async () => {
+test("a region Warden's domain knowledge is the whole knowledge.md, with source provenance", async () => {
   const { project, regions } = projectWithRegions();
   const c = config(project);
-  // Org/personal overlays reach a region Warden as role files for role `region:<region id>` (`.foundry/roles/region/<region id>/`).
-  write(
-    join(project, '.foundry', 'roles', 'region', 'concurrency-locks', 'domainKnowledge.md'),
-    'OVERLAY_KNOWLEDGE: prefer withOwnerLock for owner-scoped writes.',
-  );
-  write(
-    join(project, '.foundry', 'roles', 'region', 'concurrency-locks', 'instructions.md'),
-    'OVERLAY_INSTRUCTIONS: name the sibling you did not choose.',
-  );
   validateConfig(c);
   const view = resolveProjectView(c, 'P')!;
   const resolveSource = createSourceResolver({
@@ -950,8 +938,6 @@ test("a region Warden's domain knowledge is the whole knowledge.md, with the lad
   expect(text).toContain('Section 699: the lock primitive');
   expect(text).toContain(DEEP_FACT);
   expect(text.length).toBeGreaterThan(60_000);
-  // Then the ladder's overlay, after the region text (more specific, later).
-  expect(text.indexOf('OVERLAY_KNOWLEDGE')).toBeGreaterThan(text.indexOf(DEEP_FACT));
   // Corpus-level files beside the regions never compose into one Warden; nor does another region.
   expect(text).not.toContain('CORPUS_GLOSSARY');
   expect(text).not.toContain('CORPUS_ERRORS');
@@ -961,18 +947,11 @@ test("a region Warden's domain knowledge is the whole knowledge.md, with the lad
     .segments()
     .flatMap((s) => (typeof s === 'string' ? [] : [s.subject]));
   expect(subjects).toContain(`source-content:${regionSourceId('concurrency-locks')}@project:P`);
-  expect(
-    subjects.some(
-      (s) =>
-        s.startsWith('file:') && s.includes('roles/region/concurrency-locks/domainKnowledge.md'),
-    ),
-  ).toBe(true);
   expect(segmentsText(slots.domainKnowledge.segments())).toBe(text);
 
   const instructions = slots.instructions.content;
   expect(instructions).toStartWith(REGION_WARDEN_INSTRUCTIONS);
   expect(instructions).toContain(`Routing: ${LOCKS_ROUTING}`);
-  expect(instructions).toContain('OVERLAY_INSTRUCTIONS');
   expect(
     slots.instructions.segments().flatMap((s) => (typeof s === 'string' ? [] : [s.subject])),
   ).toContain(`prompt:agent:${LOCKS}@project:P`);

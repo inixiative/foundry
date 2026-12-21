@@ -63,8 +63,6 @@ export interface FeedbackCaptureRecord {
   /** `fb_…`; a recurrence carries the matched item's id. */
   readonly itemId: string;
   readonly recurred: boolean;
-  /** Recurrence only: whether the routed Warden had the rule in its composed segments on the previous turn. */
-  readonly exposedAtTurn?: boolean;
   readonly origin: FeedbackOrigin;
   readonly detection?: { kind: DetectionKind; phrase: string; score: number };
   readonly quote: string;
@@ -87,7 +85,7 @@ export interface FeedbackCaptureRecord {
 
 export interface FeedbackRouteRecord {
   readonly itemId: string;
-  /** Agent ids (Wardens, subagent roles) or `main`. */
+  /** Role ids: thread roles or `main`. */
   readonly roles: string[];
   readonly slot: FeedbackSlot;
   readonly level: FeedbackLevel;

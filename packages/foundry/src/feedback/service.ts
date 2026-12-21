@@ -28,7 +28,7 @@ import type { FoundryConfig } from '../viewer/config';
 import { effectiveProject, threadRoleOf } from '../viewer/config-resolve';
 import { applyChange, type LevelRoots, revertChange } from './apply';
 import { activeChanges, type FeedbackItem, FeedbackLifecycle } from './lifecycle';
-import { defaultLevel, feedbackRoleChoices, slotFor, wardenRoles } from './routing';
+import { defaultLevel, feedbackRoleChoices, slotFor } from './routing';
 import {
   lintStatement,
   type MatchResult,
@@ -400,9 +400,6 @@ export class FeedbackService {
     const record: FeedbackCaptureRecord = {
       itemId,
       recurred: !!recurring,
-      ...(recurring
-        ? { exposedAtTurn: this.exposedLastTurn(thread.id, input.turnId, recurring) }
-        : {}),
       origin: input.origin,
       ...(opts.detection?.signal
         ? {
@@ -442,71 +439,6 @@ export class FeedbackService {
     return item;
   }
 
-  /**
-   * Whether the rule was in front of one of its routed Wardens on this thread's last advised turn before
-   * `turnId` (the turn the correction reacted to).
-   */
-  private exposedLastTurn(threadId: string, turnId: string | null, item: FeedbackItem): boolean {
-    const since = activeChanges(item)[0]?.appliedAt;
-    if (since === undefined) return false;
-    const domains = new Set(
-      [...wardenRoles(this.deps.config(), item.projectId)]
-        .filter(([, role]) => item.route?.roles.includes(role))
-        .map(([domain]) => domain),
-    );
-    type Versions = { instructions?: string; domainKnowledge?: string };
-    // The last turn's advice: its raw row while retention keeps it, else its reduced rows.
-    const rows = this.deps.store
-      .phaseHistory(threadId, { limit: 500 })
-      .filter(
-        (p) =>
-          p.turnId !== turnId &&
-          ((p.phase === 'advice' && !(p.record as { retryOf?: string }).retryOf) ||
-            (p.phase === REDUCED_PHASE &&
-              (p.record as { trigger?: string }).trigger === 'user-message')),
-      );
-    const lastTurn = rows.at(-1)?.turnId;
-    if (!lastTurn) return false;
-    const ofTurn = rows.filter((p) => p.turnId === lastTurn);
-    const ranAt = Math.max(
-      ...ofTurn.map((p) =>
-        p.phase === REDUCED_PHASE
-          ? Number((p.record as { at?: number }).at ?? p.storedAt)
-          : p.storedAt,
-      ),
-    );
-    if (ranAt < since) return false;
-    const marker = ruleMarker(item.id);
-    // Exposure is read from the versions a call was composed of; segment text where it was recorded.
-    const holding = this.deps.store.compositionsHolding(marker);
-    const held = (versions?: Versions) =>
-      !!versions &&
-      [versions.instructions, versions.domainKnowledge].some((id) => !!id && holding.has(id));
-    const raw = ofTurn.find((p) => p.phase === 'advice');
-    if (raw) {
-      const participants =
-        (
-          raw.record as {
-            participants?: Array<{
-              domain?: string;
-              segments?: unknown;
-              request?: { versions?: Versions };
-            }>;
-          }
-        ).participants ?? [];
-      return participants.some(
-        (p) =>
-          !!p.domain &&
-          domains.has(p.domain) &&
-          (held(p.request?.versions) || JSON.stringify(p.segments ?? '').includes(marker)),
-      );
-    }
-    return ofTurn.some((p) => {
-      const reduced = p.record as { role?: string; state?: { versions?: Versions } };
-      return !!reduced.role && domains.has(reduced.role) && held(reduced.state?.versions);
-    });
-  }
-
   /** The three lines a tuning prompt shows: what happened, what we did, what we intend. */
   describe(item: FeedbackItem): FeedbackTuneRecord['shown'] {
     const route = item.route;
@@ -519,7 +451,7 @@ export class FeedbackService {
     if (recurred && activeChanges(item).length)
       return {
         happened,
-        did: `This repeats rule ${item.id} ("${item.statement}"), already applied${recurred.exposedAtTurn ? ' and in front of the Warden on that turn' : ''}.`,
+        did: `This repeats rule ${item.id} ("${item.statement}"), already applied.`,
         intend: 'Sharpen the rule (edit), or leave it and keep counting.',
       };
     return {
@@ -777,12 +709,11 @@ export class FeedbackService {
     const item = this.lifecycle.get(itemId);
     const since = item ? Math.min(...activeChanges(item).map((c) => c.appliedAt)) : Infinity;
     if (!item || !Number.isFinite(since)) return [];
-    const byDomain = wardenRoles(this.deps.config(), item.projectId);
     return this.deps.store.phasesContaining(ruleMarker(itemId), since).map((row) => ({
       threadId: row.threadId,
       turnId: row.turnId,
       phase: row.phase,
-      roles: row.roles.map((domain) => byDomain.get(domain) ?? domain),
+      roles: row.roles,
       at: row.storedAt,
     }));
   }
