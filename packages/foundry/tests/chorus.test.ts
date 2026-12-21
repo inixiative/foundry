@@ -491,7 +491,7 @@ test('enabled without regions, the project has no chorus and the view says why; 
   expect(off.config.projects.P!.chorus).toEqual({ enabled: false });
   delete c.projects.P!.chorus;
 
-  // `regions` points the one layer at another directory, absolute or relative to the project.
+  // `regions` points the one layer at another directory, absolute or relative to the working copy.
   const elsewhere = tempDir('regions-elsewhere');
   write(
     join(elsewhere, 'only', 'region.json'),

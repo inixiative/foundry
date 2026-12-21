@@ -1120,7 +1120,7 @@ function buildProjectView(
   let chorus: ResolvedChorus = { on: false, ...asked, layers: [], regions: [] };
   let generated: ReturnType<typeof regionWardens> = [];
   if (enabled) {
-    // A repository's regions never stop the daemon (Aron, 2026-11-16): one that can't be read or
+    // A working copy's regions never stop the daemon (Aron, 2026-11-16): one that can't be read or
     // built leaves this project without Wardens, the reason shown, as a missing stage doc does.
     try {
       const composed = composeChorus(configuredLayers);

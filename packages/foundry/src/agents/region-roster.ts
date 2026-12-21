@@ -30,8 +30,9 @@ import type {
 export const DEFAULT_REGIONS_DIR = '.foundry/regions';
 
 /**
- * The repository's own Foundry settings, committed beside its regions: `{ "chorus": { … } }`. The
- * machine's project settings win over it, key by key (`viewer/config-resolve.ts`, `projectChorus`).
+ * The repository's own Foundry settings, committed; the same file in the Chorus working copy holds
+ * its `{ "chorus": { … } }`. The machine's project settings win over either, key by key
+ * (`viewer/config-resolve.ts`, `projectChorus`).
  * Not `.foundry/settings.json`: that name is a Foundry install's own settings, and Foundry's checkout
  * is itself a registered project.
  */

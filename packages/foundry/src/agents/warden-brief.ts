@@ -68,7 +68,7 @@ export function wardenBriefNodes(
  * from a role file or the brief, a slotted settings source: `composeRoleView`). Role files and the
  * Warden brief still compose. `exclude`, `budget` and `audience` stay as set. There is no switch that
  * brings the ladder back (Aron, 2026-11-02: "none"): a `general` naming nodes is not applied and is
- * reported (`ignored`), never thrown, so a teammate's committed region never stops settings loading.
+ * reported (`ignored`), never thrown, so a region in the working copy never stops settings loading.
  */
 export function wardenComposition(
   role: string,
