@@ -8,7 +8,12 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { kingdomUrl, readPrivateJson, withHoldLock, writePrivateJson } from '@inixiative/signet';
+import {
+  authorizingServerOrigin,
+  readPrivateJson,
+  withHoldLock,
+  writePrivateJson,
+} from '@inixiative/signet';
 import { z } from 'zod';
 import {
   KingdomClient,
@@ -24,7 +29,7 @@ import { NativeAuthentication, type NativeAuthenticationLaunch } from './native-
 export const kingdomInferenceSourceSchema = z
   .object({
     id: ownerKeySchema,
-    url: z.string().transform(kingdomUrl),
+    url: z.string().transform(authorizingServerOrigin),
     credentialFile: z.string().refine(isAbsolute),
     spreadId: z.string().uuid().optional(),
     selection: kingdomSelectionSchema.default({}),

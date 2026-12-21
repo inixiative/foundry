@@ -3,7 +3,7 @@
  * @kind route
  * @partOf feature:viewer, integration:kingdom
  */
-import { type HostedSignetRequest, kingdomUrl } from '@inixiative/signet';
+import { authorizingServerOrigin, type HostedSignetRequest } from '@inixiative/signet';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { type FoundryConversationSettings, joiningDefault } from '../../conversations/types';
@@ -191,7 +191,9 @@ export function registerKingdomRoutes(
           owner: integration.owner,
           integrationId: integration.integrationId,
           signetId: integration.signetId,
-          opensViewer: !config.kingdomViewerRefused?.includes(kingdomUrl(integration.url)),
+          opensViewer: !config.kingdomViewerRefused?.includes(
+            authorizingServerOrigin(integration.url),
+          ),
           status:
             described.status === 'revoked'
               ? ('revoked' as const)
@@ -346,8 +348,8 @@ export function registerKingdomRoutes(
     if (!integration) return c.json({ error: 'That Kingdom is not paired.' }, 404);
     await store.update((next) => {
       const refused = new Set(next.kingdomViewerRefused);
-      if (parsed.data.opensViewer) refused.delete(kingdomUrl(integration.url));
-      else refused.add(kingdomUrl(integration.url));
+      if (parsed.data.opensViewer) refused.delete(authorizingServerOrigin(integration.url));
+      else refused.add(authorizingServerOrigin(integration.url));
       if (refused.size) next.kingdomViewerRefused = [...refused];
       else delete next.kingdomViewerRefused;
     });

@@ -7,9 +7,9 @@ import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
+  authorizingServerOrigin,
   cancelInstallationInquiry,
   installationInquiries,
-  kingdomUrl,
   pairInstallation,
   signetCredentialFile,
 } from '@inixiative/signet';
@@ -32,7 +32,7 @@ export const kingdomPairInputSchema = z
   .object({
     url: z.string().transform((value, context) => {
       try {
-        return kingdomUrl(value);
+        return authorizingServerOrigin(value);
       } catch {
         context.addIssue({
           code: 'custom',
@@ -107,7 +107,7 @@ export async function pairKingdomIntegration(
   const replaced = input.replace
     ? integrations.find((integration) => kingdomIntegrationId(integration) === input.replace)
     : undefined;
-  if (input.replace && (!replaced || kingdomUrl(replaced.url) !== url))
+  if (input.replace && (!replaced || authorizingServerOrigin(replaced.url) !== url))
     throw Error('The Kingdom to pair again is not paired at that address.');
   await privateDirectory(configDir);
   const pair = () =>
@@ -197,13 +197,14 @@ export async function saveKingdomIntegration(
 export async function withdrawKingdomRegistration(configDir: string, url: string) {
   const { keyFile } = kingdomInstallationPaths(configDir, url);
   if (!existsSync(keyFile)) return [];
-  const { inquiries } = await installationInquiries(kingdomUrl(url), keyFile);
+  const { inquiries } = await installationInquiries(authorizingServerOrigin(url), keyFile);
   const open = inquiries.filter(
     (inquiry) =>
       inquiry.type === 'registerIntegration' &&
       (inquiry.status === 'sent' || inquiry.status === 'changesRequested'),
   );
-  for (const inquiry of open) await cancelInstallationInquiry(kingdomUrl(url), keyFile, inquiry.id);
+  for (const inquiry of open)
+    await cancelInstallationInquiry(authorizingServerOrigin(url), keyFile, inquiry.id);
   return open.map((inquiry) => inquiry.id);
 }
 

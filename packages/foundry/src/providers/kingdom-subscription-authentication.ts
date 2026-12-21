@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { heldSignetFile, kingdomUrl } from '@inixiative/signet';
+import { authorizingServerOrigin, heldSignetFile } from '@inixiative/signet';
 import { writePrivateFile } from '../client/private-file';
 import { capacityKingdomProject, type FoundryConfig } from '../viewer/config';
 import { resolveThreadView } from '../viewer/config-resolve';
@@ -132,7 +132,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
     if (!pending) {
       pending = (async () => {
         const client = await KingdomClient.fromFile(capacity.credentialFile);
-        if (client.origin !== kingdomUrl(capacity.url))
+        if (client.origin !== authorizingServerOrigin(capacity.url))
           throw Error('Kingdom Signet belongs to another Kingdom');
         const envelope = await client
           .resolve(Bun.randomUUIDv7(), {

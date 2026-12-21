@@ -4,7 +4,12 @@
  * @partOf feature:wardens, integration:kingdom
  */
 import { existsSync } from 'node:fs';
-import { heldSignetFile, kingdomUrl, SignetClient, signetCredentialFile } from '@inixiative/signet';
+import {
+  authorizingServerOrigin,
+  heldSignetFile,
+  SignetClient,
+  signetCredentialFile,
+} from '@inixiative/signet';
 import {
   type KingdomInstallationConnections,
   type KingdomIntegration,
@@ -24,7 +29,7 @@ export function makeFetchKingdomSignetClients(options: {
   readonly connections: () => KingdomInstallationConnections | undefined;
 }) {
   return async (integration: KingdomIntegration): Promise<readonly SignetClient[]> => {
-    const origin = kingdomUrl(integration.url);
+    const origin = authorizingServerOrigin(integration.url);
     const connection = options.connections()?.get(kingdomIntegrationId(integration));
     const clients: SignetClient[] = [];
     const seen = new Set<string>();

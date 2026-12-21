@@ -4,7 +4,7 @@
  * @partOf integration:kingdom
  */
 import {
-  kingdomUrl,
+  authorizingServerOrigin,
   readPrivateJson,
   SignetClient,
   signetCredentialSchema,
@@ -180,7 +180,7 @@ export class KingdomClient {
 
 /** Exchanges a run's delegated refresh credential for a short-lived run token; no Signet involved. */
 export async function refreshKingdomRun(url: string, refreshCredential: string, bindingId: string) {
-  const response = await fetch(`${kingdomUrl(url)}/api/v1/access/refreshRun`, {
+  const response = await fetch(`${authorizingServerOrigin(url)}/api/v1/access/refreshRun`, {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(15000),

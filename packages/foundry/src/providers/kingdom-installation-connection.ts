@@ -12,6 +12,7 @@ import {
   type ThreadSubscription,
 } from '@inixiative/integrations/providers/foundry/threadHostExtension';
 import {
+  authorizingServerOrigin,
   type HeldSignet,
   type HostedSignet,
   type HostedSignetRequest,
@@ -21,7 +22,6 @@ import {
   type InstallationSocketOptions,
   installationDirectory,
   installationPaths,
-  kingdomUrl,
   type SignetGrant,
   type ViewerHandlers,
 } from '@inixiative/signet';
@@ -31,7 +31,7 @@ import { ownerKeySchema } from './kingdom-client';
 /** One Kingdom integration this Foundry was paired as: the owner it belongs to and the Signet it was granted. */
 export const kingdomIntegrationSchema = z
   .object({
-    url: z.string().transform(kingdomUrl),
+    url: z.string().transform(authorizingServerOrigin),
     integrationId: z.string().uuid(),
     owner: ownerKeySchema,
     signetId: z.string().uuid(),
@@ -42,7 +42,7 @@ export type KingdomIntegration = z.input<typeof kingdomIntegrationSchema>;
 /** Stable id of a paired Kingdom, derived from its natural key (API origin + owner); survives re-pairing. */
 export const kingdomIntegrationId = (integration: { url: string; owner: string }) =>
   createHash('sha256')
-    .update(`${kingdomUrl(integration.url)} ${integration.owner}`)
+    .update(`${authorizingServerOrigin(integration.url)} ${integration.owner}`)
     .digest('hex')
     .slice(0, 12);
 
@@ -73,7 +73,7 @@ export function selectKingdomIntegration<T extends { url: string; owner: string 
 ): T {
   const origin = (() => {
     try {
-      return selector ? kingdomUrl(selector) : undefined;
+      return selector ? authorizingServerOrigin(selector) : undefined;
     } catch {
       return undefined;
     }
@@ -82,7 +82,7 @@ export function selectKingdomIntegration<T extends { url: string; owner: string 
     (integration) =>
       !selector ||
       kingdomIntegrationId(integration) === selector ||
-      kingdomUrl(integration.url) === origin,
+      authorizingServerOrigin(integration.url) === origin,
   );
   if (candidates.length === 1) return candidates[0]!;
   if (!candidates.length)
@@ -183,7 +183,7 @@ export class KingdomInstallationConnection {
     integrations: readonly KingdomIntegration[],
     private options: KingdomInstallationOptions,
   ) {
-    this.url = kingdomUrl(url);
+    this.url = authorizingServerOrigin(url);
     for (const integration of integrations) this.setIntegration(integration);
   }
   /** Whether Kingdom currently authorizes this Foundry through any integration paired here. */
@@ -451,7 +451,7 @@ export class KingdomInstallationConnections {
   async set(integration: KingdomIntegration): Promise<KingdomInstallationConnection> {
     const id = kingdomIntegrationId(integration);
     const previous = this.get(id);
-    if (previous && previous.url !== kingdomUrl(integration.url)) this.remove(id);
+    if (previous && previous.url !== authorizingServerOrigin(integration.url)) this.remove(id);
     const connection = this.connectionFor(integration.url);
     connection.setIntegration(integration);
     await connection.start().catch(() => {});
@@ -493,7 +493,7 @@ export class KingdomInstallationConnections {
   }
   /** The owner changed whether the Kingdom at `url` may open the viewer. */
   setViewerServing(url: string, serving: boolean) {
-    this.connections.get(kingdomUrl(url))?.serveViewer(serving);
+    this.connections.get(authorizingServerOrigin(url))?.serveViewer(serving);
   }
   /** Every Signet issued on this Foundry's integrations, across paired Kingdoms. */
   hostedSignets(): HostedSignet[] {
@@ -505,14 +505,14 @@ export class KingdomInstallationConnections {
   }
   /** Runs a pairing against `url` without the live connection dropping the Signet it collects. */
   whilePairing<T>(url: string, pair: () => Promise<T>): Promise<T> {
-    const connection = this.connections.get(kingdomUrl(url));
+    const connection = this.connections.get(authorizingServerOrigin(url));
     return connection ? connection.whilePairing(pair) : pair();
   }
   stop(): void {
     for (const connection of this.all()) connection.stop();
   }
   private connectionFor(url: string) {
-    const origin = kingdomUrl(url);
+    const origin = authorizingServerOrigin(url);
     let connection = this.connections.get(origin);
     if (!connection) {
       connection = new KingdomInstallationConnection(origin, [], this.options);

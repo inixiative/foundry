@@ -6,7 +6,7 @@
 import { isAbsolute } from 'node:path';
 import { conversationResourceKind } from '@inixiative/integrations/contracts';
 import {
-  kingdomUrl,
+  authorizingServerOrigin,
   readPrivateJson,
   SignetClient,
   signetCredentialSchema,
@@ -20,7 +20,7 @@ export const kingdomAccessSourceSchema = z
     name: z.string().min(1).max(120),
     url: z.string().transform((value, context) => {
       try {
-        return kingdomUrl(value);
+        return authorizingServerOrigin(value);
       } catch {
         context.addIssue({
           code: 'custom',
