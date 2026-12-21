@@ -535,7 +535,7 @@ test('enabled without regions, the project has no chorus and the view says why; 
   delete c.projects.Q;
 });
 
-test("the chorus is opt-in: regions present but not enabled are off; the repository's .foundry/project.json enables it and the machine's settings win", async () => {
+test("the chorus is opt-in: regions present but not enabled are off; the working copy's .foundry/project.json enables it and the machine's settings win", async () => {
   const { project, regions } = projectWithRegions({ enabled: false });
   const c = config(project);
   validateConfig(c);
