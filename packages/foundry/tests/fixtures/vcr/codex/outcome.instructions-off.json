@@ -1,5 +1,5 @@
 {
-  "version": "0.177.4",
+  "version": "0.179.0",
   "transport": "outcome",
   "status": 200,
   "body": {
@@ -10,11 +10,11 @@
   "recorded": {
     "service": "codex",
     "transport": "outcome",
-    "recordedAt": "2026-12-18T04:56:12.267Z",
+    "recordedAt": "2026-12-21T03:23:21.565Z",
     "environment": "terminal",
     "cli": "codex",
     "metadata": {
-      "@inixiative/agent-session": "0.28.0"
+      "@inixiative/agent-session": "0.30.1"
     }
   }
 }
