@@ -2,44 +2,35 @@
 
 > Part of [inixiative](https://www.inixiative.com), technology for cooperation. See [all the projects](https://github.com/inixiative).
 
-**Stop repeating yourself to your agents.**
+**Local open-source workspace and harness for running multi-thread AI coding agents across your repositories, with git worktree isolation, structural tool gating, secret isolation, session capture to Archive, and ACP/MCP integration.**
 
-Foundry is a local workspace for Claude Code and Codex. Save a correction alongside the work that prompted it. With hosted reminders, your agent gets the relevant project decisions before it plans the next task.
+When you run coding agents in separate terminal windows, transcripts scatter, you repeat the same project corrections on every new thread, and pasted credentials end up in model logs. Foundry runs locally on the agent subscriptions already on your machine (`claude`, `codex`, `muse`, `agy`, or `gemini`), keeps one worker per thread, and captures every session into your local [Archive](https://github.com/inixiative/archive). Connecting [Kingdom](https://github.com/inixiative) and [Oracle](https://www.inixiative.com/oracle/#waitlist) adds team integrations, shared threads, and hosted context reminders.
 
-Aron Greenspan packaged a decade of work on SaaS apps into [reusable libraries](https://www.inixiative.com/building-blocks/). Then a coding agent built a second sign-in system beside the one his team already had. He built Foundry to help agents learn how you work.
+[Try the demo](https://www.inixiative.com/foundry/demo/?pitch=repeat) | [Oracle beta waitlist](https://www.inixiative.com/oracle/#waitlist) | [System anatomy](docs/ANATOMY.md) | [ACP host guide](docs/reference/FOUNDRY-ACP.md) | [Core API reference](docs/api/PRIMITIVES.md)
 
-[Try the demo](https://www.inixiative.com/foundry/demo/?pitch=repeat) · [Join the Oracle beta waitlist](https://www.inixiative.com/oracle/#waitlist)
+## Packages
 
-## What it does today
+| Package | Path | Version | License | Role |
+| --- | --- | --- | --- | --- |
+| `@inixiative/foundry-core` | `packages/core` | `0.5.27` | [MIT](./LICENSE-MIT) | Engine primitives: context layers, capability gate, middleware chain, signals, threads, harness, tracing, and lightweight adapters. |
+| `@inixiative/foundry` | `packages/foundry` | `0.5.27` | [BSL 1.1](./LICENSE-BSL) | Local daemon, native session adapters, MCP tool bridge, structural tool gate, Preact viewer, Archive capture, and Kingdom client. |
+| `@inixiative/foundry-acp` | `packages/acp` | `0.1.13` | [MIT](./LICENSE-MIT) | Stdio Agent Client Protocol (ACP) adapter so external hosts (Paseo, T3 Code, Zed) drive the local Foundry daemon. |
 
-1. **Record a correction.** Type `/feedback` followed by the correction. You can review it in your feedback inbox.
-2. **Every agent you pay for, in one place.** Claude Code and Codex on your own subscriptions, a worker per thread, and every session captured. Agent apps such as Paseo and T3 Code that speak the Agent Client Protocol (ACP) can drive Foundry too.
-
-## In progress
-
-1. **Stop being a meat proxy.** Your agent, their agent and the people in one thread, hashing out the work. *(Hosting a shared thread works; the view for people who join is in progress.)*
-2. **Stop checking a dozen apps.** Whatever comes in (a Slack DM, a review request, an email) reaches you already researched and in context. It's read as data, so it can't instruct your agent. *(In progress: Kingdom streams GitHub, Slack and Linear events; the Foundry inbox is not wired yet.)*
-3. **Set up your repo.** Foundry reads your repo and builds the docs and Wardens. *(In progress.)*
-
-The voice of your project.
-
-## How it works
-
-1. **You work with your own agent.** Threads run Claude Code or Codex on the logins already on your machine, from Foundry's viewer or an ACP app. No API key needed.
-2. **Your project guides the next task.** On projects with hosted reminders, small agents called Wardens show your coding agent which parts of your docs apply to its request. The agent decides what to use. A fresh install runs without hosted reminders.
-3. **Every session is kept.** Sessions land in your local [Archive](https://github.com/inixiative/archive).
+`@inixiative/foundry-core` is usable standalone with two direct runtime dependencies (`@inixiative/secret-scratch` and `uuidv7`) and an optional `@inixiative/archive` peer dependency.
 
 ## Install
 
-Requires macOS (the daemon is a launchd agent), [Bun](https://bun.sh) 1.4.4 or later, and Claude Code logged in (`claude`). For a Codex worker, also `codex login`. The local Archive runs on Docker.
+Requires [Bun](https://bun.sh) 1.4.4, at least one logged-in agent CLI (`claude` by default; optionally `codex`, `muse`, `agy`, or `gemini`), and macOS if you want the LaunchAgent daemon (`launchd`). Local Archive capture runs on Docker.
+
+Install globally and configure ACP hosts:
 
 ```bash
 bunx @inixiative/foundry-acp setup
 ```
 
-This installs Foundry and `foundry-acp` globally, runs the daemon from `~/.foundry/home` and prints the settings for Paseo and T3 Code. Then open http://localhost:4500. Details: [pointing a host at Foundry](docs/reference/FOUNDRY-ACP.md#10-pointing-a-host-at-foundry).
+`foundry-acp setup` installs `@inixiative/foundry-acp` globally with Bun, installs and starts the macOS daemon from `~/.foundry/home`, and prints the provider settings for Paseo and T3 Code (pass `--write` to update `~/.paseo/config.json`, `--yes` to accept prompts, or `--reinstall` to replace an existing daemon). Open `http://localhost:4500` once running. Host details: [pointing a host at Foundry](docs/reference/FOUNDRY-ACP.md#10-pointing-a-host-at-foundry).
 
-From source:
+Or run from source:
 
 ```bash
 git clone https://github.com/inixiative/foundry.git
@@ -49,73 +40,157 @@ bun run setup
 bun run start
 ```
 
-## License
+## How Foundry works
 
-The core engine (`@inixiative/foundry-core`) and the ACP adapter (`@inixiative/foundry-acp`) are [MIT](./LICENSE-MIT). The Foundry app (`@inixiative/foundry`) is source-available under [BSL 1.1](./LICENSE-BSL): free to use, including inside your organization; not to sell or offer as a commercial service. It becomes MIT on 2030-04-06. See [LICENSE](./LICENSE).
+### Threads, worktrees, and native workers
 
----
+Each thread is one line of work with its own context stack, append-only journal, worker choice, and git worktree assignment. You choose a subscription worker per thread or project default from five supported CLIs (`claude-code` runs `claude`, `codex` runs `codex`, `muse` runs `muse`, `agy` runs Antigravity's `agy`, and `gemini-cli` runs `gemini`), using the logins already on your machine with no API key required.
 
-## Under the hood
+- **Git worktree isolation:** Each thread gets its own git worktree using the project's worktree mode, so parallel threads never share a working directory. You can recreate a released worktree from the thread without destroying existing checkouts.
+- **Subagent thread tree:** Subagents spawned by Claude Code or Codex become observed child nodes under the parent thread and are captured into Archive linked to that parent ([docs/THREAD-TREE.md](docs/THREAD-TREE.md)).
+- **Inline corrections:** Type `/feedback <correction>` in any thread to record a correction alongside the exact turn that prompted it and review open items in the feedback inbox ([docs/FEEDBACK-LOOP.md](docs/FEEDBACK-LOOP.md)).
 
-Foundry runs on your machine. It reaches Kingdom for identity, integrations and Signets, captures sessions into the local Archive, and runs native sessions through agent-session ([anatomy](docs/ANATOMY.md), [session archives](docs/session-archives.md), [Kingdom access](docs/kingdom-access.md), [subscription-only setup](docs/subscription-decisions.md), [native runtime authentication](docs/native-authentication.md)).
+### Context layers (`@inixiative/foundry-core`)
 
-Underneath, Foundry is a framework for agent systems in which you set the context, permissions and routing each agent gets.
+Rather than concatenating static prompt strings on every call, `@inixiative/foundry-core` manages context in named `ContextLayer` caches with explicit staleness windows and structured block assembly:
 
-- **Context layers:** stackable context slices with staleness and caching. Agents see what you decide they should see.
-- **Tool gate:** structural tool rules decide each native tool request (allow, ask or deny). Asks surface in the viewer, or go to the ACP host, for approval. Core's capability gate is the underlying primitive.
-- **Secret scratch pad:** `$$value` secrets (and recognised tokens) are lifted before the model or transcript sees them and used by reference through `secret_scratch` and `secret_pipe`, powered by [`@inixiative/secret-scratch`](https://github.com/inixiative/secret-scratch).
-- **Thread tree:** subagents are their own threads tied to their parent, stitched into Archive as one artifact.
-- **Viewer:** where you run threads, answer approvals and change settings, in Kingdom's look.
+```ts
+import { ContextLayer, ContextStack, inlineSource } from '@inixiative/foundry-core';
 
-## Structure
+const conventions = new ContextLayer({
+  id: 'conventions',
+  prompt: 'Follow these repository rules before editing code.',
+  sources: [inlineSource('auth-rule', 'Reuse packages/auth for session verification.')],
+  staleness: 60_000,
+});
 
+const stack = new ContextStack();
+stack.addLayer(conventions);
+await stack.warmAll();
+
+const assembled = stack.assemble('You are working in acme-api.');
+// assembled.blocks -> [{ role: 'system', ... }, { role: 'layer', id: 'conventions', ... }, { role: 'content', id: 'conventions', ... }]
+// assembled.text   -> all blocks joined with blank lines
 ```
-packages/
-  core/     @inixiative/foundry-core   — engine primitives, zero external deps
-  foundry/  @inixiative/foundry        — framework, providers, viewer, adapters
-  acp/      @inixiative/foundry-acp    — ACP agent for host apps (Paseo, T3 Code, Zed)
+
+- **`sources`:** Accepts any `ContextSource`: `inlineSource`, `fileSource`, `.asSource(...)` on `FileMemory`, `SqliteMemory`, `HttpMemory`, or `MarkdownDocs`, or a custom adapter.
+- **`staleness`:** Time in milliseconds before `checkStaleness()` marks a warm layer stale for refresh; `warmAll()` loads every cold or stale layer in parallel.
+- **`assemble(agentPrompt?, filter?)`:** Returns ordered `blocks` (system prompt, per-layer prompt, and layer content) alongside joined `text`, letting middleware or agents slice the stack with a `LayerFilter`.
+
+### Structural tool gate (`CapabilityGate`)
+
+Runtime permission modes vary by CLI, and you or your host app can relax them per session. Foundry enforces structural tool rules (`allow`, `prompt`, `deny`, plus `protectedPaths`) on top of every permission mode, built on `CapabilityGate` and `ActionQueue`:
+
+```ts
+import { ActionQueue, CapabilityGate, type PermissionPolicy } from '@inixiative/foundry-core';
+
+const policy: PermissionPolicy = {
+  defaults: 'prompt',
+  capabilities: {
+    'file:read': 'allow',
+    'file:delete': 'deny',
+  },
+  protectedPaths: ['.env', 'packages/auth/'],
+};
+
+const queue = new ActionQueue();
+const gate = new CapabilityGate(policy, queue);
+
+// Resolves immediately: 'file:read' is allowed
+await gate.require('file:read', {
+  agentId: 'executor',
+  threadId: 'billing-auth',
+  detail: 'Reading packages/auth/session.ts',
+});
+
+// Enqueues an approval request on `queue` and waits for a decision (throws CapabilityDeniedError if rejected)
+await gate.require('file:write', {
+  agentId: 'executor',
+  threadId: 'billing-auth',
+  detail: 'Editing packages/auth/session.ts',
+  meta: { path: 'packages/auth/session.ts' },
+});
 ```
 
-Core is usable standalone. It includes context layers, agents, middleware, signals, thread, harness, tracing, and lightweight adapters (file, sqlite, http, markdown).
+- **`capabilities` and `defaults`:** Map built-in capabilities (`file:read`, `file:write`, `file:delete`, `exec:shell`, `net:api`, `browser:execute`, and custom `tool:<Name>` keys) to `allow`, `prompt`, or `deny`.
+- **`protectedPaths`:** Forces `prompt` on `file:write` and `file:delete` whenever `meta.path` contains a listed path fragment, even if that capability is set to `allow`.
+- **Viewer and ACP approval:** In the Foundry app, `prompt` requests surface simultaneously in the viewer and any connected ACP host; the first answer settles the request.
 
-Foundry adds opinions: native Claude Code and Codex sessions via `@inixiative/agent-session`, API providers behind `apiTokens` (Anthropic, OpenAI, Gemini), the viewer, heavy-infra adapters (Postgres, MuninnDB), and the middleware roles (Wardens, thread state).
+### Thread execution (`Harness`)
 
-## Setup
+`Thread` holds the `ContextStack` and registered agents; `Harness` dispatches messages through the default executor and records a `Trace` for every turn. Continuing with `stack` from the context-layers example above:
 
-Requires [Bun](https://bun.sh) 1.4.4 (the version in `packageManager`).
+```ts
+import { Executor, Harness, Thread } from '@inixiative/foundry-core';
 
-Run `bun run setup` to choose a worker and model. Setup creates `.foundry/settings.json` with one executor. On a fresh install, Foundry sends your message to the native session as you typed it. Context layers and sources are optional. Hosted reminders require separate setup for your project.
+const thread = new Thread('billing-auth', stack);
+thread.register(
+  new Executor({
+    id: 'executor',
+    stack,
+    handler: async (context, payload: string) => {
+      return `Handled "${payload}" with ${context.length} chars of context`;
+    },
+  }),
+);
 
-The default worker uses your Claude Code subscription. Log in with `claude` first. To run a Codex worker, use `codex login`. You can choose a worker for each thread.
+const harness = new Harness(thread, { dedup: true });
+harness.setDefaultExecutor('executor');
 
-For API-key providers, set `"apiTokens": true` in `.foundry/settings.json`. Setup writes the provider key to `.env.local`. See [subscription decisions](docs/subscription-decisions.md).
+const { result, trace } = await harness.send({
+  id: 'msg-1',
+  payload: 'Fix session expiry on password reset',
+});
+// result.output -> 'Handled "Fix session expiry on password reset" with 97 chars of context'
+// trace         -> execution spans, timing, and active layer metadata
+```
 
-### Environment variables
+- **`Executor`:** Receives the assembled context string and message payload; Foundry's app layer backs this handler with native CLI sessions (`ClaudeCodeSessionAdapter`, `CodexSessionAdapter`) or API providers.
+- **`Harness.send`:** Runs registered stages, deduplicates repeated message IDs when `{ dedup: true }` is passed, and returns `{ result, trace, invokedAgents, activeLayers }`. For multi-stage pipelines, middleware, and signals, see [docs/api/PRIMITIVES.md](docs/api/PRIMITIVES.md).
+
+### Secret scratch pad
+
+Pasting an API key or token into an agent chat normally writes the secret into provider prompts and local session transcripts. Foundry uses [`@inixiative/secret-scratch`](https://github.com/inixiative/secret-scratch) to intercept `$$value` tokens (and recognized credential formats) before the model or transcript sees them, replacing each secret with an opaque reference (`†<message>.<n>`).
+
+The agent then uses the secret through two local MCP tools without ever reading the raw value:
+
+- **`secret_scratch`:** Writes the referenced secret to an `.env` key (`action: "env"`), writes a key file (`action: "write"`), lists pending references (`action: "list"`), or moves it into Foundry's local keychain (`action: "keep"`) for future threads and scheduled runs.
+- **`secret_pipe`:** Pipes the secret to a shell command's stdin (for example, `gh secret set API_TOKEN`), discards stdout so the value cannot echo back into context, and returns only the exit code.
+
+### MCP bridge, ACP hosts, and shared threads
+
+- **Local MCP bridge:** Main threads on Claude Code, Codex, Antigravity, and Gemini CLI receive Foundry's local MCP tools: plans (`set_plan`, `get_plan`, `clear_plan`), execution loops (`set_loop`, `loop_round`, `stop_loop`), thread management (`fork_thread`, `rename_thread`, `set_status`, `set_artifact`, `foundry_threads`), schedules (`set_schedule`, `list_schedules`, `remove_schedule`), secrets (`secret_scratch`, `secret_pipe`), and conversation controls. Feedback threads also receive `feedback_inbox`, `feedback_item`, and `feedback_status`. Muse Code threads run without the MCP bridge because Muse sessions do not yet support session MCP.
+- **ACP hosts (`foundry-acp`):** Runs as a stdio ACP agent (`bun run acp` or installed `foundry-acp`) so Paseo, T3 Code, and Zed drive the same daemon, thread tree, approvals, and Archive capture as the viewer. Pass `--permission-mode <default|acceptEdits|plan|bypassPermissions>` to set a default session mode for hosts that do not send one ([docs/reference/FOUNDRY-ACP.md](docs/reference/FOUNDRY-ACP.md)).
+- **Shared threads:** Conversations wrap a main thread with floor modes, conch handoff, and per-member tool limits enforced through Kingdom ([docs/reference/CONVERSATIONS.md](docs/reference/CONVERSATIONS.md)).
+
+### Archive capture, Kingdom, and Oracle
+
+- **Local Archive capture:** Foundry keeps no archive database of its own. It writes durable session snapshots into this machine's local [Archive](https://github.com/inixiative/archive) (`bun run archive setup` starts it on Docker Compose), which syncs onward to hosted Archives through Kingdom ([docs/session-archives.md](docs/session-archives.md)).
+- **Kingdom:** Pair Foundry with Kingdom (`bun run kingdom pair`) to manage identity, enrolled Signet credentials, shared-thread relay, subscription pools, and read access to external tools such as GitHub, Slack, Linear, Notion, Jira, Drive, and Confluence ([docs/kingdom-access.md](docs/kingdom-access.md)).
+- **Oracle:** Optional hosted service connected through Kingdom that evaluates real sessions and adds project context reminders to the agent's messages. Open Foundry ships standalone with no hosted reminders, and repository checkouts carry no local reminder configuration.
+
+### How the stack composes
+
+1. `@inixiative/agent-session` launches native CLI sessions (`claude`, `codex`, `muse`, `agy`, `gemini`) and preserves full token and cache telemetry.
+2. `@inixiative/secret-scratch` strips pasted `$$value` secrets from prompts and replaces them with opaque references before the model or transcript sees them.
+3. `@inixiative/foundry-core` turns those inputs into cached `ContextLayer` stacks, `CapabilityGate` checks, and traced `Harness` runs.
+4. `@inixiative/foundry` wires core into the local daemon, Preact viewer, MCP tool bridge, local `@inixiative/archive` capture, and `@inixiative/signet` Kingdom transport.
+5. `@inixiative/foundry-acp` exposes that local daemon over stdio so any ACP host drives the same threads and approval queue.
+
+## CLI, API, and configuration
 
 ```bash
-# Only with "apiTokens": true — pick one provider
-ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...
-GEMINI_API_KEY=AI...
-
-# Optional
-DATABASE_URL=postgresql://...   # Postgres memory tool (optional)
-VIEWER_PORT=4500                # Dashboard port (default: 4500)
+bun run setup            # Interactive wizard for .foundry/settings.json (providers, layers, sources, projects)
+bun run start            # Load settings and start the viewer + harness on port 4500
+bun run dev              # Start with file watching
+bun run doctor           # Check settings, paired Kingdom Signets, and local Archive without starting agents
+bun run doctor --offline # Check local settings only (skip Kingdom, Archive, and Muse checks)
+bun run acp              # Run the stdio ACP agent directly
+bun run archive setup    # Start local Archive (Docker Compose) and verify reachability
+bun run kingdom pair     # Pair this machine with Kingdom (also: status, disconnect, login, capacity, project)
 ```
 
-Local ports come from the `@inixiative/config` port registry (Foundry is block 5: viewer 4500, Postgres 5932, Redis 6879, MuninnDB 8975/8976; `bunx @inixiative/config ports foundry`).
-
-## Running
-
-```bash
-bun run doctor       # Inspect existing setup without starting agents or making provider calls
-bun run doctor --chorus  # Ask the running daemon for each chorus's Layer 1 and Layer 2 health; exit 1 if one is failing
-bun run start        # Production — loads config, starts viewer + harness
-bun run setup        # Reconfigure (additive — edit agents, layers, sources, projects)
-bun run acp          # ACP agent on stdio (what hosts launch)
-```
-
-Send messages through the viewer chat or the API:
+Send a message to a running Foundry instance over HTTP:
 
 ```bash
 curl -X POST http://localhost:4500/api/messages \
@@ -123,106 +198,103 @@ curl -X POST http://localhost:4500/api/messages \
   -d '{"message": "What is the project structure?"}'
 ```
 
-### Daemon
+`POST /api/messages` accepts `message` (or `payload` / `content`), an optional `threadId`, and an optional `delivery` (`"steer"` or `"queue"`).
 
-`bun run daemon:install` runs Foundry as a LaunchAgent. Before boot it starts the docker-compose services your `DATABASE_URL` and `MUNINN_URL` point at on this machine.
+### Environment variables and ports
 
-The daemon runs a release, not your working checkout: an exported commit with its own install under `.foundry/releases/<sha>`. With `"daemon": { "autoUpdate": "apply" }` in settings, it builds `origin/main` as a candidate (at startup and every `updateCheckSeconds`, default 300) and spins down to restart onto it: new messages are still accepted but wait ("waiting for restart"), and nothing new starts. Turns already running get a minute to finish on their own; a turn waiting on you (an approval or a question) is paused at once. Past that minute each turn still running is paused: stopped with its native session kept, and Foundry queues a continuation on its thread. Once they have stopped the daemon restarts; the continuations run first, picking up where each turn left off, then the waiting turns in the order they arrived, each thread resuming its native session. A runtime that can't stop a turn lets it run to its end. The header shows "Update ready: pausing N turns in m:ss unless they finish", with **Pause now**, **Restart now** once every turn is pausing (it names the turns that would be cut), and **Not now** (postpone this update; Settings › About offers **Update now**). An open viewer reloads itself when the restarted daemon is up. `drainTimeoutSeconds` (default 3600) is only a backstop. A turn a restart does cut off is settled on the next boot from the native session's own record (the Claude Code transcript or Codex rollout); one that record can't settle shows Continue and Retry on the thread. The update watcher ships with the release (the supervisor loads it from the booted release), so a change to how updates restart takes effect with the release itself. Update checks wait until the daemon has finished booting, so a slow boot on a loaded machine is never restarted mid-way. A candidate that boots becomes stable. One that fails to boot (it throws, or is still booting after `bootTimeoutSeconds`, default 3600; a stable boot that runs that long just relaunches) is marked failed and the daemon relaunches on stable; that commit is not tried again, the next commit on `main` is. A boot cut off before it finishes (a restart, a kill, a reboot) is tried again; only a third cut-off boot in a row marks the candidate failed, since a crash on boot repeats and an interruption doesn't. `"check"` only logs that `origin/main` moved. Release state is in `.foundry/releases/state.json`.
+Subscription workers run by default with no API keys. To enable API-key providers, set `"apiTokens": true` in `.foundry/settings.json` and add the provider key to `.env.local` (see [.env.local.example](./.env.local.example) and [docs/subscription-decisions.md](docs/subscription-decisions.md)):
 
-The daemon's port always answers. From its first moment the daemon serves a **status page** there (what it is doing: checking for an update, starting services, booting a release), and hands the port to the viewer as the viewer binds it, so an open tab shows the restart and returns to Foundry at the same address when it is up. While Foundry runs the same page is at `/status` (Settings › About links it), with the release it runs and its recent starts. A stable release that fails to boot twice in a row with the same error (it throws, exits, or dies within a minute of starting; a boot that only runs past its deadline still just relaunches) is **held** instead of relaunched for ever: the page shows the error and **Try again**, and the boot is also tried again when `settings.json` changes, when a new release is staged, and by itself after a minute, then 5, 15 and every 60 minutes, so a failure that clears on its own (a service still starting at login) recovers without you. `bun run daemon:stop` is the same hold, asked for: the page says Foundry is stopped and **Start Foundry** (or `bun run daemon:start`) brings it back, and an ACP host asking for Foundry is told it is stopped rather than starting it; `bun run daemon:uninstall` removes the LaunchAgent and frees the port, and installing again starts with no hold. These commands act on the installed daemon wherever you run them from. Why: on 2026-11-16 a repository file no release could boot on relaunched the daemon 1,600 times in five hours with nothing on the port to say so. Boots are recorded in `.foundry/releases/boots.jsonl`, a hold in `.foundry/releases/hold.json`.
+```bash
+# Required only when "apiTokens": true in .foundry/settings.json
+ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-...
+GEMINI_API_KEY=AI...
 
-A boot of stable that fails on changed settings sets them aside as `.foundry/settings.rejected-<ts>.json` and restores the last settings that booted.
+# Optional local services
+DATABASE_URL=postgresql://postgres:postgres@localhost:5932/foundry
+MUNINN_URL=http://localhost:8975
+VIEWER_PORT=4500
+```
+
+Ports follow the `@inixiative/config` port registry (`bunx @inixiative/config ports foundry`): viewer `4500`, Postgres `5932`, and MuninnDB `8975` (REST) / `8976` (Web UI). `docker-compose.yml` provisions Postgres (`pgvector/pgvector:pg17`) and MuninnDB locally.
+
+### Usage telemetry and context budgets
+
+Claude cache reads, cache writes, and original usage tags flow through sessions, traces, token tracking, and viewer analytics. Foundry configures Claude Code with a 200,000-token native auto-compaction window and an `0.8` trigger (~160k tokens) by default. See [docs/usage-and-context.md](docs/usage-and-context.md) for overrides, counter semantics, and standing instruction composition.
+
+## Viewer and daemon
+
+### Viewer
+
+The viewer at `http://localhost:4500` is a Preact dashboard served by Hono with no frontend build step (vanilla JavaScript and `htm` tagged templates).
+
+- **Workspace switch:** **Threads** (`t`), **Board** (`b`, attention board grouped by status color and shape: green working, orange waiting on you, red blocked), **Watchtower** (`h`, work by stage), and **Scheduled** (`d`).
+- **Right panel:** **Plan**, **Loop**, **Artifacts**, **Work**, **Context**, **Participants**, **Permissions**, **Heralds**, **Reminders**, and **Feedback**. Selecting an activity event, span, turn trace, or layer opens the inspector in the same panel.
+- **Shortcuts:** Press `?` for all hotkeys, or `⌘K` for the command palette.
+
+### Daemon (macOS LaunchAgent)
+
+```bash
+bun run daemon:install    # Install LaunchAgent and start Foundry
+bun run daemon:start      # Clear any hold and start or restart the daemon
+bun run daemon:stop       # Hold the daemon on its status page
+bun run daemon:status     # Show launchd PID, exit code, and hold state
+bun run daemon:logs       # Tail ~/Library/Logs/foundry/foundry.out.log
+bun run daemon:uninstall  # Remove LaunchAgent and free port 4500
+```
+
+The installed daemon executes an exported commit under `.foundry/releases/<sha>` rather than your working tree, and starts any local Postgres or MuninnDB compose services referenced by `DATABASE_URL` or `MUNINN_URL`.
+
+- **Auto-updates:** Off by default. Add this block to `.foundry/settings.json` to enable automatic release updates (use `"check"` instead of `"apply"` to log updates without restarting):
+
+```json
+{
+  "daemon": {
+    "autoUpdate": "apply",
+    "updateCheckSeconds": 300,
+    "bootTimeoutSeconds": 3600
+  }
+}
+```
+
+  `updateCheckSeconds` (default `300`) sets how often the supervisor polls `origin/main` to stage a candidate release, pausing active turns with automatic continuation on restart. `bootTimeoutSeconds` (default `3600`) sets how long a candidate has to finish booting before rolling back to the previous stable commit.
+- **Status page and boot hold:** Port `4500` serves a status page from startup (and at `/status` while running). If a stable release fails to boot twice in a row with the same error, the supervisor holds it with automatic backoff retries (1, 5, 15, then every 60 minutes) rather than crash-looping; if changed settings break boot, the daemon moves them to `.foundry/settings.rejected-<ts>.json` and restores the last booting configuration.
 
 ## Testing
 
 ```bash
-bun run check          # The full check: typecheck (5 targets) + lint + test
-bun run test           # Core + Foundry tests
-bun run test:core      # Core engine tests
-bun run test:foundry   # Framework tests
-bun run test:acp       # foundry-acp tests
-bun run test:browser   # Viewer browser suite (needs `bunx playwright install chromium`)
-bun run test:db        # Postgres tests (localhost:5932, the compose Postgres)
+bun run check          # Bounded full check: typecheck + lint + atlas:check + test
+bun run typecheck      # Typecheck core, foundry, acp, scripts, and browser targets
+bun run lint           # Biome check
+bun run atlas:check    # Verify Atlas graph and 100% coverage
+bun run test           # Core, foundry unit/gate, acp, and daemon tests
+bun run test:core      # @inixiative/foundry-core tests
+bun run test:foundry   # @inixiative/foundry unit tests
+bun run test:acp       # @inixiative/foundry-acp tests
+bun run test:browser   # Viewer Playwright suite (requires `bunx playwright install chromium`)
+bun run test:db        # Postgres integration tests on localhost:5932
 ```
 
-## Key concepts
+## Documentation
 
-Every part of Foundry, its name, where it lives and whether it is on: [the anatomy sheet](docs/ANATOMY.md).
-
-### Context layers
-
-```typescript
-import { ContextLayer, ContextStack } from "@inixiative/foundry-core";
-
-const system = new ContextLayer({ id: "system" });
-await system.load(mySource);
-
-const stack = new ContextStack();
-stack.add(system);
-
-const context = stack.assemble({ maxTokens: 8000 });
-```
-
-### Capability gate
-
-```typescript
-import { ActionQueue, CapabilityGate } from "@inixiative/foundry-core";
-
-const queue = new ActionQueue();
-const gate = new CapabilityGate({ defaults: "prompt", capabilities: { "file:read": "allow" } }, queue);
-
-// This blocks until a human approves in the viewer
-await gate.require("file:write", {
-  agentId: "code-writer",
-  threadId: "main",
-  detail: "Writing to /src/index.ts",
-});
-```
-
-### Harness (foundry-core)
-
-Core's `Harness` sends a message through the agents you register on a thread: the default executor runs it, after any stages an explicit flow adds. Foundry threads run the executor directly by default.
-
-```typescript
-import { ContextStack, Executor, Harness, Thread } from "@inixiative/foundry-core";
-
-const stack = new ContextStack();
-const thread = new Thread("main", stack);
-thread.register(new Executor({ id: "executor", stack, handler: async (context, message) => myAgent(context, message) }));
-
-const harness = new Harness(thread);
-harness.setDefaultExecutor("executor");
-
-const result = await harness.send({ id: "m1", payload: "Fix the login bug" });
-// result.trace — full execution trace with timing
-// result.result.output — agent response
-```
-
-## Viewer
-
-The viewer is a Preact dashboard served by Hono, with no build step (vanilla JS with htm tagged templates). It uses Kingdom's tokens and type.
-
-- **Left rail:** Active threads (yours and shared), then Projects and the selected scope's threads.
-- **Centre:** the thread's header band and tabs (Thread · Brief · Work · Loop), with the message box and pending approval cards.
-- **Right panel:** Context · Participants · Permissions · Heralds · Pointers · Feedback; the inspector takes it over.
-- **Board** (`b`): every thread by status, with filters. Status is colour, then shape: green working, orange needs you, red can't proceed.
-
-Press `?` for every shortcut, or hold ⌥ while typing. `⌘K` opens the command palette.
+- [System anatomy (`docs/ANATOMY.md`)](docs/ANATOMY.md): Every Foundry concept, source location, and live status.
+- [Headless ACP guide (`docs/reference/FOUNDRY-ACP.md`)](docs/reference/FOUNDRY-ACP.md): Pointing Paseo, T3 Code, and Zed at `foundry-acp`.
+- [Shared conversations (`docs/reference/CONVERSATIONS.md`)](docs/reference/CONVERSATIONS.md): Multi-member threads, floor modes, conch handoff, and Kingdom boundaries.
+- [Core primitives (`docs/api/PRIMITIVES.md`)](docs/api/PRIMITIVES.md) and [adapters (`docs/api/ADAPTERS.md`)](docs/api/ADAPTERS.md): Standalone `@inixiative/foundry-core` API reference.
+- [Thread tree (`docs/THREAD-TREE.md`)](docs/THREAD-TREE.md) and [feedback loop (`docs/FEEDBACK-LOOP.md`)](docs/FEEDBACK-LOOP.md): Subagent stitching and `/feedback` lifecycle.
+- [Session archives (`docs/session-archives.md`)](docs/session-archives.md): Local Archive setup and Kingdom sync.
+- [Kingdom access (`docs/kingdom-access.md`)](docs/kingdom-access.md): Integration discovery and Signet grants.
+- [Subscription decisions (`docs/subscription-decisions.md`)](docs/subscription-decisions.md) and [native authentication (`docs/native-authentication.md`)](docs/native-authentication.md): Worker login selection, API-token overrides, and launch credential binding.
+- [Usage telemetry and context budgets (`docs/usage-and-context.md`)](docs/usage-and-context.md): Cache counters, native compaction, and instruction composition.
+- [Scheduler (`docs/scheduler.md`)](docs/scheduler.md) and [execution environments (`docs/EXECUTION_ENVIRONMENTS.md`)](docs/EXECUTION_ENVIRONMENTS.md): Scheduled threads and tool execution adapters.
 
 ## Acknowledgements
 
-Big thanks to **[T3 Code](https://github.com/pingdotgg/t3code)** (Theo and the Ping team) and **[Paseo](https://github.com/getpaseo/paseo)**, open-source agent runners that helped shape the language Foundry uses and gave us a reference to check our work against. Thank you for working in the open.
+Thanks to **[T3 Code](https://github.com/pingdotgg/t3code)** (Theo and the Ping team) and **[Paseo](https://github.com/getpaseo/paseo)**, open-source agent runners whose open design informed Foundry's ACP integration and UX vocabulary.
 
 Thanks to **UserEvidence** for supporting open-source software.
 
-## Session archives
+## License
 
-Foundry captures its durable sessions into this machine's local Archive (`bun run archive setup` starts it), which publishes onward to hosted Archives reached through Kingdom. See [setup and retrieval](docs/session-archives.md).
-
-## Usage telemetry and context budgets
-
-Claude cache reads/writes and original usage tags flow through sessions, providers,
-traces, token tracking, and persisted analytics. Foundry defaults Claude Code to a
-200k native compaction window with an 80% trigger (roughly 160k).
-See [usage telemetry and native context budgets](docs/usage-and-context.md) for
-configuration, counter semantics, and the limits of native compaction.
+- `@inixiative/foundry-core` (`packages/core/`) and `@inixiative/foundry-acp` (`packages/acp/`) are licensed under [MIT](./LICENSE-MIT).
+- `@inixiative/foundry` (`packages/foundry/`) is source-available under [BSL 1.1](./LICENSE-BSL): free to use, including internally inside your organization, not to offer as a commercial service. It converts to MIT on 2030-04-06. See [LICENSE](./LICENSE).
