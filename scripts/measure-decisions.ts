@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // The measured Foundry captures to a fake Archive, never the machine's (ARCHIVE_URL/TOKEN inherited).
 import '../packages/foundry/tests/helpers/isolate-archive';
+import { writeRegions } from '../packages/foundry/tests/helpers/regions';
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -48,6 +49,8 @@ const DOMAINS = ['api', 'db', 'ui', 'auth', 'security', 'testing', 'performance'
   wardenCount,
 );
 const project = mkdtempSync(join(tmpdir(), 'foundry-measure-'));
+// The throwaway project's Chorus working copy lives under a throwaway home, never the machine's.
+process.env.CHORUS_HOME = mkdtempSync(join(tmpdir(), 'foundry-measure-chorus-'));
 mkdirSync(join(project, 'docs')); // the starter conventions source reads <project>/docs
 writeFileSync(
   join(project, 'docs', 'README.md'),
@@ -88,8 +91,8 @@ async function start(label: string) {
   };
 }
 
-// 1. Starter configuration, then N region Wardens: the throwaway project's own regions, its chorus
-// enabled in its .foundry/project.json (settings declare no Wardens since the roster was retired).
+// 1. Starter configuration, then N region Wardens: the throwaway project's regions, its chorus
+// enabled in its Chorus working copy (settings declare no Wardens since the roster was retired).
 const first = await start('generate');
 await first.stop();
 // The main thread runs in the first enabled project: register the throwaway one.
@@ -107,18 +110,13 @@ const knowledge = (d: string) =>
     (_, i) =>
       `- ${d} rule ${i}: changes under src/${d}/module${i} must keep the ${d} contract ${i % 3 === 0 ? 'backward compatible' : 'tested'}.`,
   ).join('\n');
-for (const d of DOMAINS) {
-  const dir = join(project, '.foundry', 'regions', d);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, 'region.json'),
-    JSON.stringify({ id: d, title: `${d} rules`, routing: `Is this about ${d}?`, concepts: [d] }),
-  );
-  writeFileSync(join(dir, 'knowledge.md'), `# ${d} rules\n\n${knowledge(d)}\n`);
-}
-writeFileSync(
-  join(project, '.foundry', 'project.json'),
-  JSON.stringify({ chorus: { enabled: true } }, null, 2),
+writeRegions(
+  project,
+  DOMAINS.map((d) => ({
+    id: d,
+    title: `${d} rules`,
+    knowledge: `# ${d} rules\n\n${knowledge(d)}\n`,
+  })),
 );
 
 // 2. Measure.

@@ -346,7 +346,7 @@ const writeChorus = (
           )
         : v,
     );
-  // The chorus settings as this thread used them, after the machine's settings over the repository's.
+  // The chorus settings as this thread used them, after the machine's settings over the working copy's.
   const settings = {
     enabled: view.chorus.enabled,
     enabledBy: view.chorus.enabledBy,
