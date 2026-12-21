@@ -14,7 +14,6 @@ import {
   type LLMProvider,
   type ScriptResult,
   type ScriptTool,
-  type Signal,
   ToolRegistry,
   type ToolResult,
 } from '@inixiative/foundry-core';
@@ -23,7 +22,7 @@ import { buildAgents, ThreadFactory } from '../../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../../src/agents/thread-runtime';
 import type { SessionAdapter } from '../../src/providers/session-adapter';
 import { SessionBackedProvider } from '../../src/providers/session-backed';
-import { ConfigStore, type FoundryConfig, starterConfig } from '../../src/viewer/config';
+import { ConfigStore, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
 import { fakeChorus } from './fake-chorus';
 
@@ -41,9 +40,8 @@ export const interpretation = (thread: string, d: Domain) =>
     : `TEST_${thread}: retain a display_name projection regression when preferred_name is populated.`;
 
 export interface Call {
-  phase: 'pre' | 'guard' | 'post' | 'central';
+  phase: 'pre' | 'guard' | 'central';
   thread: string;
-  domain?: Domain;
   messages: LLMMessage[];
   options: Pick<
     CompletionOpts,
@@ -71,19 +69,9 @@ export async function bounded<T>(promise: Promise<T>, label: string, ms = 1500):
     clearTimeout(timer);
   }
 }
-export async function until(predicate: () => boolean, label: string, ms = 1500) {
-  const deadline = performance.now() + ms;
-  while (!predicate()) {
-    if (performance.now() >= deadline) throw Error(`M0 observation deadline: ${label}`);
-    await Bun.sleep(1);
-  }
-}
 export interface ScenarioOptions {
-  failExecutor?: boolean;
   /** Run the executor on a native session through this adapter (warm-cache delivery) instead of the controlled provider. */
   session?: () => SessionAdapter;
-  /** Change the scenario's settings before the viewer starts (a role's budget, say). */
-  configure?: (config: FoundryConfig) => void;
 }
 
 /** No model calls. Production factory, tool loop, HTTP dispatch, runtime and SQLite; the
@@ -94,13 +82,7 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
   const parent = process.env.FOUNDRY_M0_OUTPUT_DIR ?? tmpdir();
   await mkdir(parent, { recursive: true });
   const dir = await mkdtemp(join(parent, 'm0-warden-loop-'));
-  const calls: Call[] = [],
-    signals: Array<{ thread: string; signal: Signal }> = [],
-    turns: unknown[] = [],
-    checkpoints: unknown[] = [];
-  const closers: Array<() => void> = [];
-  const releases: Array<() => void> = [];
-  let active: Awaited<ReturnType<typeof construct>>;
+  const calls: Call[] = [];
   async function construct() {
     const config = starterConfig('controlled', 'controlled');
     config.setupComplete = true;
@@ -122,7 +104,6 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
         enabled: true,
       },
     };
-    options.configure?.(config);
     const stack = new ContextStack(
       domains.map((d) => {
         const layer = new ContextLayer({
@@ -174,12 +155,10 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
       phase: Call['phase'],
       messages: LLMMessage[],
       opts: CompletionOpts = {},
-      domain?: Domain,
     ): Call => {
       const call: Call = {
         phase,
         thread: opts.threadId?.split(':aux:')[0] ?? 'missing',
-        domain,
         messages: structuredClone(messages),
         options: {
           threadId: opts.threadId,
@@ -197,7 +176,6 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
       id: 'controlled',
       async complete(messages, opts = {}) {
         const call = copyCall('central', messages, opts);
-        if (options.failExecutor) throw Error('CONTROLLED_EXECUTOR_FAILURE');
         const user = messages.find((m) => m.role === 'user')?.content ?? '';
         const toolReply = messages.findLast(
           (m) => m.role === 'user' && m.content.startsWith('[Tool Result '),
@@ -255,9 +233,6 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
       warn() {},
       chorusRemote: () => chorus.remote,
     });
-    const detach = manager.addSignalSink((signal, owner) => {
-      signals.push({ thread: owner.threadId ?? 'missing', signal: structuredClone(signal) });
-    });
     const factory = new ThreadFactory({
       stack,
       runtime: manager,
@@ -292,29 +267,16 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
       if (closed) return;
       closed = true;
       manager.disposeAll();
-      detach();
       viewer.localStore?.close();
       sql.close();
     };
-    closers.push(close);
     return { ...viewer, manager, factory, stack, close };
   }
-  try {
-    active = await construct();
-  } catch (error) {
-    for (const close of closers.reverse()) close();
-    throw error;
-  }
-  const inspect = () => ({ calls, signals, turns, checkpoints });
+  const active = await construct();
   return {
     dir,
     calls,
-    signals,
-    turns,
-    releases,
-    get current() {
-      return active;
-    },
+    current: active,
     async send(thread: string, id: string, message = 'Continue') {
       const response = await bounded(
         Promise.resolve(
@@ -327,7 +289,7 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
         id,
       );
       const body = await response.json();
-      const record = {
+      return {
         thread,
         id,
         message,
@@ -335,30 +297,9 @@ export async function m0Scenario(options: ScenarioOptions = {}) {
         body: structuredClone(body),
         trace: active.localStore!.traceForTurn(id),
       };
-      turns.push(record);
-      return record;
-    },
-    async checkpoint(label: string) {
-      checkpoints.push({ label, at: Date.now() });
-      await Bun.write(join(dir, 'evidence.json'), JSON.stringify(inspect(), null, 2));
-    },
-    async restart() {
-      await this.checkpoint('before reconstruction');
-      active.close();
-      active = await construct();
-      await this.checkpoint('after reconstruction');
     },
     async close() {
-      for (const release of releases) release();
-      await this.checkpoint('final before cleanup');
-      for (const close of closers.reverse()) close();
-      await Bun.write(
-        join(dir, 'cleanup.json'),
-        JSON.stringify({
-          runtimesDisposed: ['a', 'b', 'outside'].every((id) => !active.manager.get(id)),
-          journalAndSqlClosed: true,
-        }),
-      );
+      active.close();
     },
   };
 }

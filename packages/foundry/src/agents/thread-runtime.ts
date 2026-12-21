@@ -1793,8 +1793,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
         turnId: retry.turnId,
         wraps: `retry:${retry.of}`,
         label: `retry of ${retry.of}`,
-        ask: (flow) =>
-          flow.resendAdvice(trigger, retry.call, retry.turnId, retry.namedByOtherRetries),
+        ask: (flow) => flow.resendAdvice(trigger, retry.call, retry.turnId, retry.readElsewhere),
         record: { retryOf: retry.of },
         notes: (report) => retryNotes(retry.of, trigger, report),
       });

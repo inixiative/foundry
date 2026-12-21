@@ -33,11 +33,11 @@ any TBD remains (SKILL.md step 1). Worked example: ~/.foundry/evals/experiments/
 
 ## Cost ceiling and stop rules
 
-<fill: window points per arm and in total; estimate from per-call parts on WARM calls (cold prefix writes reported apart). Tiny test first (2–3 moments, few regions): window % before/after. Stop an arm when warm cost > 2× estimate or parse errors > 5%. --pause-at <n> on the five-hour window; halt at ≥ 90% of the seven-day window. ≤ 3 agents on the account while it runs.>
+<fill: window points per arm and in total; estimate from per-call parts on WARM calls (cold prefix writes reported apart). Tiny test first (2–3 moments, few regions): window % before/after. Stop an arm when warm cost > 2× estimate or parse errors > 5%. Halt at ≥ 90% of the seven-day window. ≤ 3 agents on the account while it runs.>
 
 ## Provenance
 
-<fill: content hashes of everything the run reads — regions set (hash of the files, not a commit that may not contain them), charter file(s), fixtures file, labels; Foundry commit of the eval scripts; model ids and effort.>
+<fill: content hashes of everything the run reads — regions set (hash of the files, not a commit that may not contain them), charter file(s), fixtures file, labels; the Oracle commit of the runner; model ids and effort.>
 
 ## What would make the result wrong
 

@@ -569,14 +569,14 @@ export class FlowOrchestrator {
 
   /**
    * Ask a call that brought back no result again, exactly as it was sent (FEAT-008). A user
-   * message's call that answers moves the cursors it would have moved. A Warden another retry of
-   * the same moment names is read from that retry.
+   * message's call that answers moves the cursors it would have moved. A Warden the
+   * moment has read, or another retry of it reads (`readElsewhere`), is left out of the whole chorus's.
    */
   async resendAdvice(
     trigger: AdviceTrigger,
     unanswered: UnansweredChorusCall,
     turnId: string | null,
-    namedByOtherRetries: readonly string[] = [],
+    readElsewhere: readonly string[] = [],
   ): Promise<BriefReport> {
     const start = Date.now();
     const sent = chorusMoment.sentMomentAndEarlier(unanswered);
@@ -595,7 +595,7 @@ export class FlowOrchestrator {
               adviceCall: chorusMoment.resendAdvice(remote, unanswered),
             },
           ],
-          namedByOtherRetries,
+          readElsewhere,
         )
       : NO_MOMENT_ANSWERS;
     return this._retryReport(trigger, input, answers, turnId, start);
@@ -677,18 +677,18 @@ export class FlowOrchestrator {
 
   /**
    * Each answered call's Wardens as contributions, each call that brought nothing back once. A
-   * Warden another call of the moment names (here, or in another retry of the moment) is read from that
-   * call, never from the whole chorus's.
+   * Warden another call of the moment names, or the moment read elsewhere (`readElsewhere`), is
+   * never read from the whole chorus's.
    */
   private async _answers(
     trigger: AdviceTrigger,
     input: PlanInput,
     asked: ReadonlyArray<{ readonly call: MomentCall; readonly adviceCall: Promise<AdviceCall> }>,
-    namedElsewhere: readonly string[] = [],
+    readElsewhere: readonly string[] = [],
   ): Promise<MomentAnswers> {
     const startedAt = Date.now();
     const known = [...this.catchUp.known.keys()];
-    const named = new Set([...asked.flatMap(({ call }) => call.domains ?? []), ...namedElsewhere]);
+    const named = new Set([...asked.flatMap(({ call }) => call.domains ?? []), ...readElsewhere]);
     const settled = await Promise.all(
       asked.map(async ({ call, adviceCall }) => ({ call, adviceCall: await adviceCall })),
     );

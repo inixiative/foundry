@@ -380,7 +380,7 @@ test('one Retry of a message whose two calls both went unanswered reads the lagg
   const reports = await Promise.all(
     retries.map((retry) => {
       if (retry.kind !== 'resend') throw Error('expected a resend');
-      return o.flow.resendAdvice('user-message', retry.call, 'm3', retry.namedByOtherRetries);
+      return o.flow.resendAdvice('user-message', retry.call, 'm3', retry.readElsewhere);
     }),
   );
   expect(reports.map((report) => report.contributions.map((c) => c.domain))).toEqual([
@@ -419,7 +419,7 @@ test('one Retry of an unanswered whole-chorus call beside a failed named Warden 
   const [resend, again] = retries;
   if (resend?.kind !== 'resend' || again?.kind !== 'advice') throw Error('unexpected retries');
   const [whole, named] = await Promise.all([
-    o.flow.resendAdvice('user-message', resend.call, 'm3', resend.namedByOtherRetries),
+    o.flow.resendAdvice('user-message', resend.call, 'm3', resend.readElsewhere),
     o.flow.retry('user-message', again.moment, again.domains, 'm3'),
   ]);
   expect(whole.contributions.map((c) => c.domain)).toEqual(['schema', 'queues']);
@@ -453,7 +453,7 @@ test('a second Retry, after one whose two calls went unanswered again, reads the
   const first = resends();
   const refused = await Promise.all(
     first.map((retry) =>
-      o.flow.resendAdvice('user-message', retry.call, 'm3', retry.namedByOtherRetries),
+      o.flow.resendAdvice('user-message', retry.call, 'm3', retry.readElsewhere),
     ),
   );
   refused.forEach((report, i) => {
@@ -462,13 +462,13 @@ test('a second Retry, after one whose two calls went unanswered again, reads the
 
   // The second Retry: the whole chorus's row and the named call's row are the same moment's.
   const second = resends();
-  expect(second.map((retry) => [retry.of, retry.namedByOtherRetries])).toEqual([
+  expect(second.map((retry) => [retry.of, retry.readElsewhere])).toEqual([
     ['retry1-0', ['locks']],
     ['retry1-1', undefined],
   ]);
   const reports = await Promise.all(
     second.map((retry) =>
-      o.flow.resendAdvice('user-message', retry.call, 'm3', retry.namedByOtherRetries),
+      o.flow.resendAdvice('user-message', retry.call, 'm3', retry.readElsewhere),
     ),
   );
   expect(reports.map((report) => report.contributions.map((c) => c.domain))).toEqual([
@@ -504,7 +504,7 @@ test('a second Retry, after the Warden asked again by name answered, does not re
     'user-message',
     resend.call,
     'm3',
-    resend.namedByOtherRetries,
+    resend.readElsewhere,
   );
   const spoke = await o.flow.retry('user-message', again.moment, again.domains, 'm3');
   expect(spoke.contributions.map((c) => [c.domain, c.outcome.status])).toEqual([
@@ -539,18 +539,75 @@ test('a second Retry, after the Warden asked again by name answered, does not re
 
   // The second Retry: only the whole chorus's row is open, and locks has already been read.
   const second = retries();
-  expect(
-    second.map((retry) => [retry.of, retry.kind === 'resend' && retry.namedByOtherRetries]),
-  ).toEqual([['retry1-0', ['locks']]]);
+  expect(second.map((retry) => [retry.of, retry.kind === 'resend' && retry.readElsewhere])).toEqual(
+    [['retry1-0', ['locks']]],
+  );
   const [whole] = second;
   if (whole?.kind !== 'resend') throw Error('expected a resend');
-  const report = await o.flow.resendAdvice(
-    'user-message',
-    whole.call,
-    'm3',
-    whole.namedByOtherRetries,
-  );
+  const report = await o.flow.resendAdvice('user-message', whole.call, 'm3', whole.readElsewhere);
   expect(report.contributions.map((c) => c.domain)).toEqual(['schema', 'queues']);
+});
+
+test('a Warden that left the roster at its own retry and came back is read by the next Retry of the whole chorus', async () => {
+  const o = await laggingLocks();
+  o.chorus.refuseNext(1);
+  const plan = await o.flow.preMessage('three', o.turn('m3'));
+  const phases: Array<{ id: string; phase: string; record: Record<string, unknown> }> = [
+    {
+      id: 'row3',
+      phase: 'advice',
+      record: {
+        trigger: 'user-message',
+        moment: 'three',
+        unanswered: plan.unanswered,
+        degraded: [{ domain: 'locks', kind: 'error', layer: null, reason: 'stage error' }],
+      },
+    },
+  ];
+  const retries = () => chorusRetries({ turnId: 'm3', nativeHistory: [], phases }).retries;
+
+  // The first Retry: the whole chorus's call is refused again, and the Chorus no longer has locks.
+  o.chorus.speak.locks = ['Look over here: lock primitive (docs/locks.md) — use it'];
+  o.chorus.roster = ['schema', 'queues'];
+  const [resend, again] = retries();
+  if (resend?.kind !== 'resend' || again?.kind !== 'advice') throw Error('unexpected retries');
+  o.chorus.refuseNext(1);
+  const refused = await o.flow.resendAdvice(
+    'user-message',
+    resend.call,
+    'm3',
+    resend.readElsewhere,
+  );
+  const gone = await o.flow.retry('user-message', again.moment, again.domains, 'm3');
+  expect(gone.contributions).toEqual([]);
+  phases.push(
+    {
+      id: 'retry1-0',
+      phase: 'advice',
+      record: {
+        trigger: 'user-message',
+        moment: 'three',
+        retryOf: 'row3',
+        unanswered: refused.unanswered,
+      },
+    },
+    {
+      id: 'retry1-1',
+      phase: 'advice',
+      record: { trigger: 'user-message', moment: 'three', retryOf: 'row3', participants: [] },
+    },
+  );
+
+  // The second Retry: locks is back and was never read at this moment, so the whole chorus reads it.
+  o.chorus.roster = ['schema', 'queues', 'locks'];
+  const second = retries();
+  expect(second.map((retry) => [retry.of, retry.kind === 'resend' && retry.readElsewhere])).toEqual(
+    [['retry1-0', undefined]],
+  );
+  const [whole] = second;
+  if (whole?.kind !== 'resend') throw Error('expected a resend');
+  const report = await o.flow.resendAdvice('user-message', whole.call, 'm3', whole.readElsewhere);
+  expect(report.contributions.map((c) => c.domain)).toEqual(['schema', 'queues', 'locks']);
 });
 
 test('a Retry of a turn many messages back reads no Warden that later messages caught up', async () => {

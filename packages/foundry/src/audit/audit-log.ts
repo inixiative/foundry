@@ -88,11 +88,6 @@ export class AuditLog {
     return [...this.byId.values()];
   }
 
-  get(id: string): SourceVersion | undefined {
-    this.refresh();
-    return this.byId.get(id);
-  }
-
   latest(subject: string): SourceVersion | undefined {
     this.refresh();
     return this.bySubject.get(subject)?.at(-1);

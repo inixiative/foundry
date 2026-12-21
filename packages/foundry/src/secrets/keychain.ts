@@ -107,15 +107,14 @@ export function memoryKeychainBackend(): KeychainBackend {
  * The environment the API providers read their keys from: the process's own, then, for a key it
  * lacks, the provider's keychain entry named after the registry's `envKey` (`ANTHROPIC_API_KEY`),
  * read as `provider:<id>`. A copy: nothing is written to `process.env`, so no child inherits it.
- * `keys` names other entries to read the same way, each with its reader (dev mode's Chorus token).
  */
 export async function providerKeyEnvironment(
   keychain: Keychain,
   environment: Record<string, string | undefined> = process.env,
-  keys: ReadonlyArray<readonly [key: string, reader: string]> = Object.entries(MODEL_REGISTRY)
-    .filter(([, provider]) => provider.envKey)
-    .map(([id, provider]) => [provider.envKey!, `provider:${id}`] as const),
 ): Promise<Record<string, string | undefined>> {
+  const keys = Object.entries(MODEL_REGISTRY)
+    .filter(([, provider]) => provider.envKey)
+    .map(([id, provider]) => [provider.envKey!, `provider:${id}`] as const);
   const merged = { ...environment };
   let entries: Map<string, KeychainEntry>;
   try {

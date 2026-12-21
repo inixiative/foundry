@@ -182,7 +182,8 @@ export class WardenCatchUp {
   }
 }
 
-function rowAnswers(value: unknown): CatchUpAnswer[] {
+/** An advice row's journalled participants, decoded; one that does not parse is left out. */
+export function rowAnswers(value: unknown): CatchUpAnswer[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((p) => {
     const outcome = parseCallOutcome(p?.outcome, ADVICE_RESULTS);

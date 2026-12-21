@@ -11,6 +11,7 @@ import type {
 } from '@inixiative/foundry-core';
 import type { ClassifiedSummary, UnansweredChorusCall } from './chorus-moment';
 import type { ToolObservation } from './tool-activity';
+import { rowAnswers } from './warden-catch-up';
 import type { AdviceTrigger } from './warden-triggers';
 
 /**
@@ -119,8 +120,8 @@ export type ChorusRetry =
       /** The row's trigger point; `agent-action` for a guard call. */
       readonly trigger: AdviceTrigger | 'agent-action';
       readonly call: UnansweredChorusCall;
-      /** A whole-chorus call: the Wardens the moment's other retries name, read from those, never from this one. */
-      readonly namedByOtherRetries?: readonly string[];
+      /** A whole-chorus call: the Wardens its moment has read or another open retry of it reads, left out of this one. */
+      readonly readElsewhere?: readonly string[];
       /** A guard call's tool activity as the journal holds it, so the retry's rows name the same calls. */
       readonly observations?: readonly ToolObservation[];
     }
@@ -147,6 +148,8 @@ export interface ChorusRow {
   readonly trigger?: string;
   readonly degraded?: readonly DegradedWarden[];
   readonly unanswered?: readonly UnansweredChorusCall[];
+  /** The Wardens whose answer the row holds (spoke or no comment): read at its moment. */
+  readonly answered?: readonly string[];
   readonly retryOf?: string;
   /** `chorus-dismiss`: the rows it dismissed. */
   readonly of?: readonly string[];
@@ -226,6 +229,13 @@ export function chorusRows(phases: readonly PhaseRow[]): ChorusRow[] {
       ...(Array.isArray(p.record.unanswered)
         ? { unanswered: p.record.unanswered as UnansweredChorusCall[] }
         : {}),
+      ...(p.phase === 'advice'
+        ? {
+            answered: rowAnswers(p.record.participants)
+              .filter((answer) => answer.outcome.status === 'answered')
+              .map((answer) => answer.domain),
+          }
+        : {}),
       ...(typeof p.record.retryOf === 'string' ? { retryOf: p.record.retryOf } : {}),
       ...(Array.isArray(p.record.of)
         ? { of: p.record.of.filter((id): id is string => typeof id === 'string') }
@@ -283,12 +293,12 @@ export function journalActivity(
 
 /**
  * The retries Retry starts for a turn: for each open row, each unanswered call asked again as it was
- * sent, and one call naming its degraded Wardens on its own moment. A Warden one of the moment's
- * retries names is read from that retry, as at the moment itself (`FlowOrchestrator._answers`); the
- * moment's retries are those of every row that goes back to the same first row, closed ones included:
- * a Retry whose calls go unanswered again leaves one row per call, and a Warden asked again by name
- * that answered has closed its row without the whole chorus's call having been heard. A row whose moment the journal does not
- * hold is reported, not guessed.
+ * sent, and one call naming its degraded Wardens on its own moment. A moment reads each Warden
+ * once, so the whole chorus's call asked again leaves out (`readElsewhere`) every Warden the moment
+ * has already read (an answer in any row that goes back to the same first row, closed ones
+ * included) and every Warden another open row of it names, which that row's own retry reads. Names
+ * in closed rows do not count: a Warden that left the roster at its retry and came back was never
+ * read. A row whose moment the journal does not hold is reported, not guessed.
  */
 export function chorusRetries(source: RetrySource): {
   retries: ChorusRetry[];
@@ -303,13 +313,17 @@ export function chorusRetries(source: RetrySource): {
     const earlier = retryOf.get(rowId);
     return earlier ? firstRowOf(earlier) : rowId;
   };
-  const namedAtMoment = new Map<string, Set<string>>();
+  const open = new Set(health?.open ?? []);
+  const readElsewhere = new Map<string, Set<string>>();
   for (const row of rows) {
-    const named = namedAtMoment.get(firstRowOf(row.id)) ?? new Set<string>();
-    for (const call of row.unanswered ?? [])
-      for (const domain of call.domains ?? []) named.add(domain);
-    for (const warden of row.degraded ?? []) named.add(warden.domain);
-    namedAtMoment.set(firstRowOf(row.id), named);
+    const read = readElsewhere.get(firstRowOf(row.id)) ?? new Set<string>();
+    for (const domain of row.answered ?? []) read.add(domain);
+    if (open.has(row.id)) {
+      for (const call of row.unanswered ?? [])
+        for (const domain of call.domains ?? []) read.add(domain);
+      for (const warden of row.degraded ?? []) read.add(warden.domain);
+    }
+    readElsewhere.set(firstRowOf(row.id), read);
   }
   for (const rowId of health?.open ?? []) {
     const notice = health!.notices.find((n) => n.rowId === rowId)!;
@@ -321,7 +335,7 @@ export function chorusRetries(source: RetrySource): {
     const observations = activity && 'observations' in activity ? activity.observations : undefined;
     const unanswered = (record.unanswered ?? []) as UnansweredChorusCall[];
     const domains = [...new Set(notice.degraded.map((d) => d.domain))];
-    const named = [...namedAtMoment.get(firstRowOf(rowId))!];
+    const elsewhere = [...readElsewhere.get(firstRowOf(rowId))!];
     for (const call of unanswered)
       retries.push({
         kind: 'resend',
@@ -329,7 +343,7 @@ export function chorusRetries(source: RetrySource): {
         turnId: source.turnId,
         trigger,
         call,
-        ...(!call.domains && named.length ? { namedByOtherRetries: named } : {}),
+        ...(!call.domains && elsewhere.length ? { readElsewhere: elsewhere } : {}),
         ...(observations ? { observations } : {}),
       });
     if (!domains.length) continue;

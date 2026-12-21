@@ -795,16 +795,6 @@ export class LocalSessionStore {
     ).map((row) => row.thread_id);
   }
 
-  /** Store text in the content store; returns its hash. */
-  putContent(text: string): string {
-    return this.content.put(text);
-  }
-
-  /** Text stored under `hash` (throws when it is missing). */
-  contentText(hash: string): string {
-    return this.content.get(hash);
-  }
-
   /**
    * Run `work` in one synchronous transaction (a savepoint inside the caller's). Callers keep it
    * free of `await`: under single-threaded JS over synchronous SQLite that makes it atomic, no lock.
