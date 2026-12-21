@@ -92,7 +92,7 @@ const SETTABLE_PROJECT_ROOTS: ReadonlySet<string> = new Set<string>([
 
 /** Why `chorus` can't be set for everyone here: it is shared from the Chorus working copy. */
 const CHORUS_SHARED_FROM_WORKING_COPY =
-  'the chorus is shared from its Chorus working copy, not the repository: edit it there and run `chorus store publish`';
+  'the chorus is shared from its Chorus working copy, not the repository; only Oracle writes it';
 
 /** Why `path` can't be set for everyone (a machine's or person's own, or the chorus), else undefined. */
 const notForEveryone = (path: string): string | undefined =>

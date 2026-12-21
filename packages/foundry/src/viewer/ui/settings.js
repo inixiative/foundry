@@ -503,7 +503,7 @@ function ProjectChorus({ projectId }) {
         <summary>How Foundry selects Wardens</summary>
         <p class="settings-desc">This view is read-only. Each Warden covers one topic. If two layers define the same topic ID, the later definition wins.</p>
         <p class="settings-desc">The Chorus host keeps the shared copy in <code>~/.chorus/projects/&lt;owner&gt;/&lt;repo&gt;/</code>.
-          Set <code>"chorus": { "enabled": true }</code> in its <code>project.json</code> and publish changes with <code>chorus store publish</code>.
+          Its <code>project.json</code> says whether the chorus is on (<code>"chorus": { "enabled": true }</code>). Only Oracle writes the shared copy.
           This machine’s <code>projects[id].chorus</code> in <code>settings.json</code> overrides the shared setting.</p>
       </details>
       ${

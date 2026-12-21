@@ -208,7 +208,7 @@ test('every shared project setting has a repository layer; machine and person se
     expect(refused.body.error).toContain("can't be set for everyone");
   }
   // The chorus is shared from its Chorus working copy: yours here, never written for everyone.
-  expect((await get('chorus.enabled')).notForEveryone).toContain('chorus store publish');
+  expect((await get('chorus.enabled')).notForEveryone).toContain('only Oracle writes it');
   const chorusRefused = await put('everyone', { 'chorus.enabled': true });
   expect(chorusRefused.status).toBe(400);
   expect(chorusRefused.body.error).toContain('Chorus working copy');

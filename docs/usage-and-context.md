@@ -657,8 +657,8 @@ Foundry only reads it. The Chorus host
 (or `chorus store pull`) keeps it at the version the checkout resolves to in the
 region store: a bucket of write-once bundles per repository and commit, resolved
 commit, then branch, then merge-base, then main's head (chorus
-`docs/REGION-STORE.md`). Only inixiative edits regions: `chorus store publish`
-writes the copy back. Nothing in a checkout reaches a Warden (R-2026-12-21-01).
+`docs/REGION-STORE.md`). Only Oracle writes regions: no command publishes a
+copy (R-2026-12-21-04). Nothing in a checkout reaches a Warden (R-2026-12-21-01).
 
 The regions:
 
