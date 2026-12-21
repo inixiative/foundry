@@ -267,13 +267,14 @@ export interface ThreadRuntime {
   /** Apply edited settings from the next turn (the scope brief, the session briefing). */
   reconfigure(config: FoundryConfig): void;
   /**
-   * Ask again what a journalled chorus row did not hear (FEAT-008): an unanswered call exactly as it
-   * was sent, or the degraded Wardens of an answered one, named, on the same moment. An advice row's
-   * chimes ride with the next turn, a guard row's findings take the guard's path. Journalled as a row
-   * with `retryOf`. Null when nothing was started: that retry is already running, or no hosted
-   * Chorus serves the thread now (no call, so no row, and the notice stays open).
+   * Ask again what a turn's journalled chorus rows did not hear (FEAT-008), one Retry's whole plan:
+   * an unanswered call exactly as it was sent, or the degraded Wardens of an answered one, named, on
+   * the same moment. An advice row's chimes ride with the next turn, a guard row's findings take the
+   * guard's path. Each is journalled as a row with `retryOf`. Null when nothing was started: a Retry
+   * of the turn is still running (the next plan is read from what it journals), or no hosted Chorus
+   * serves the thread now (no call, so no row, and the notice stays open).
    */
-  retryChorus(retry: ChorusRetry): Promise<void> | null;
+  retryChorus(retries: readonly ChorusRetry[]): Promise<void> | null;
   /**
    * The subagent-spawn trigger before the subagent starts (Aron, 2026-11-02: every turn that would get
    * injection calls the Wardens, subagents included): the chorus briefs the handoff a tool call is
@@ -1754,19 +1755,25 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     this._subagents.set(key, node ?? this._subagents.get(key));
   }
 
-  /** Retries running now, by row and what they ask: a second Retry of the same waits for the first (FEAT-008). */
-  private _retrying = new Set<string>();
+  /** The turns a Retry is running on now: the next Retry of one waits, since its plan is read from what this one journals (FEAT-008). */
+  private _retryingTurns = new Set<string | null>();
 
-  retryChorus(retry: ChorusRetry): Promise<void> | null {
-    const key = JSON.stringify([
-      retry.of,
-      retry.kind,
-      retry.kind === 'resend' ? (retry.call.domains ?? null) : retry.domains,
-    ]);
-    if (this._disposed || !this.hasChorus() || this._retrying.has(key)) return null;
-    this._retrying.add(key);
-    const run = this._retry(retry);
-    return run.then(() => undefined).finally(() => this._retrying.delete(key));
+  retryChorus(retries: readonly ChorusRetry[]): Promise<void> | null {
+    const first = retries[0];
+    if (!first || this._disposed || !this.hasChorus()) return null;
+    const turnId = first.turnId;
+    if (this._retryingTurns.has(turnId)) return null;
+    this._retryingTurns.add(turnId);
+    const runs = retries.map((retry) =>
+      this._retry(retry).catch((error) =>
+        this._warn(
+          `  [flow:${this.thread.id}] retry of ${retry.of} failed: ${(error as Error)?.message ?? error}`,
+        ),
+      ),
+    );
+    return Promise.all(runs).then(() => {
+      this._retryingTurns.delete(turnId);
+    });
   }
 
   private _retry(retry: ChorusRetry): Promise<unknown> {

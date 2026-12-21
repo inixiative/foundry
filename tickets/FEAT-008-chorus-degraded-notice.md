@@ -70,7 +70,7 @@ Guard checks map the same way: a guard's outcome is the same list (`answered: fi
 **Shared rules for both kinds:**
 - The moment is the same. The thread state and knowledge are the current ones.
 - The thread's runtime must be live; otherwise 409 "open the thread to retry".
-- A row already being retried is reported as `busy`. The lock is in memory, per thread, and does not survive a restart.
+- One Retry asks everything the turn's open rows did not hear, as one batch. While it runs, another Retry of that turn asks nothing and reports its rows as `busy` (409): the next plan is read from what the batch journals, and a row one of its calls has closed cannot say whether the others are still being answered. The lock is in memory, per thread and turn, and does not survive a restart.
 - Rows on an observed subagent's node (its briefs and guards) live on that node and are not shown on the main thread.
 - Retry is offered while the raw rows exist. They age out after `journal.rawMiddlewareDays`, and the reduced entries do not carry `degraded`.
 

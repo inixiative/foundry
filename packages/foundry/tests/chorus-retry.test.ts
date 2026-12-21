@@ -192,9 +192,9 @@ test('a failed Warden on the message is degraded, shown on the turn, and Retry a
       domains: ['architecture'],
     },
   ]);
-  const run = f.runtime.retryChorus(retries[0]!)!;
-  // A second Retry of the same while the first runs is refused.
-  expect(f.runtime.retryChorus(retries[0]!)).toBeNull();
+  const run = f.runtime.retryChorus(retries)!;
+  // A second Retry of the turn while the first runs is refused.
+  expect(f.runtime.retryChorus(retries)).toBeNull();
   await run;
   const asked = f.calls('chorus.advise');
   expect(asked).toHaveLength(2);
@@ -255,7 +255,7 @@ test('a call that brought nothing back is one entry on the row and one line on t
   });
   expect(retries).toHaveLength(1);
   expect(retries[0]).toMatchObject({ kind: 'resend', of: sealed.id, trigger: 'user-message' });
-  await f.runtime.retryChorus(retries[0]!);
+  await f.runtime.retryChorus(retries);
   const asked = f.calls('chorus.advise');
   // The same input, the thread state of then included; this time it answered.
   expect(asked[1]!.input).toEqual(asked[0]!.input);
@@ -270,6 +270,55 @@ test('a call that brought nothing back is one entry on the row and one line on t
   expect(f.calls('chorus.advise').at(-1)!.input.earlier).toBeUndefined();
 });
 
+test('a second Retry of a turn while its first still runs asks nothing, so the Warden the first is reading is read once', async () => {
+  const f = fixture();
+  f.chorus.roster = ['a', 'b', 'c'];
+  // a lags one message behind b and c; then both calls of message three bring nothing back.
+  await f.turn('turn-1', 'one');
+  f.chorus.speak.a = { outcome: 'not-sent', catchesUp: true };
+  await f.turn('turn-2', 'two');
+  f.chorus.speak.a = ['Use the lock primitive.'];
+  f.chorus.refuseNext(2);
+  await f.turn('turn-3', 'three');
+  const advice = () => f.rows('turn-3').filter((r) => r.phase === 'advice');
+  const plan = () => {
+    const detail = f.store.turnDetail(f.thread.id, 'turn-3')!;
+    return chorusRetries({
+      turnId: 'turn-3',
+      phases: detail.phases,
+      nativeHistory: detail.nativeHistory,
+    }).retries;
+  };
+  expect(plan()).toHaveLength(2);
+
+  // The first Retry: the whole chorus's call is refused at once, a's own is still being answered.
+  let answerA!: () => void;
+  const held = new Promise<void>((resolve) => {
+    answerA = resolve;
+  });
+  f.chorus.before = async () => {
+    const domains = f.chorus.sent.at(-1)!.input.domains as string[] | undefined;
+    if (domains?.includes('a')) await held;
+    return undefined;
+  };
+  f.chorus.refuseNext(1);
+  const first = f.runtime.retryChorus(plan())!;
+  await until(() => advice().length === 2, "the whole chorus's resend journalled");
+  // The journal now reads as a asked again and never read; it is being read.
+  const sent = f.calls('chorus.advise').length;
+  expect(f.runtime.retryChorus(plan())).toBeNull();
+  expect(f.calls('chorus.advise')).toHaveLength(sent);
+  answerA();
+  await first;
+
+  // Settled, the next Retry asks the whole chorus without reading a again.
+  await f.runtime.retryChorus(plan());
+  expect(plan()).toEqual([]);
+  await f.turn('turn-4', 'four');
+  const delivered = f.central.at(-1)!.match(/The a Warden chimed in on your earlier message/g);
+  expect(delivered).toHaveLength(1);
+});
+
 test('Retry while no hosted Chorus serves the project asks nothing and leaves the notice open', async () => {
   const f = fixture();
   f.chorus.refuseNext(1, 'unknown_project');
@@ -282,7 +331,7 @@ test('Retry while no hosted Chorus serves the project asks nothing and leaves th
     nativeHistory: detail.nativeHistory,
   });
   f.stopServing();
-  expect(f.runtime.retryChorus(retries[0]!)).toBeNull();
+  expect(f.runtime.retryChorus(retries)).toBeNull();
   expect(f.calls('chorus.advise')).toHaveLength(1);
   expect(f.rows('turn-1').some((r) => r.record.retryOf)).toBe(false);
   const agent = f.store.messageIndex(f.thread.id).messages.find((m) => m.actor === 'agent')!;
@@ -331,7 +380,7 @@ test('a guard call that brought nothing back is asked again as sent, and the ret
     trigger: 'agent-action',
     observations: [{ tool: 'Edit', callId: 'call-1' }],
   });
-  await f.runtime.retryChorus(retries[0]!);
+  await f.runtime.retryChorus(retries);
   const guards = f.calls('chorus.guard');
   expect(guards[1]!.input).toEqual(guards[0]!.input);
   const retried = f.rows('turn-1').filter((r) => r.phase === 'guard-outcome')[1]!;
@@ -356,15 +405,17 @@ test('a guard that did not conclude is degraded; Retry guards the same calls nam
     degraded: [{ domain: 'architecture', kind: 'error', layer: null }],
   });
   delete f.chorus.guard.architecture;
-  await f.runtime.retryChorus({
-    kind: 'guard',
-    of: outcome.id,
-    turnId: 'turn-1',
-    observations: [
-      { tool: 'Edit', input: { file_path: 'schema.prisma' }, callId: 'call-1', ok: true },
-    ],
-    domains: ['architecture'],
-  });
+  await f.runtime.retryChorus([
+    {
+      kind: 'guard',
+      of: outcome.id,
+      turnId: 'turn-1',
+      observations: [
+        { tool: 'Edit', input: { file_path: 'schema.prisma' }, callId: 'call-1', ok: true },
+      ],
+      domains: ['architecture'],
+    },
+  ]);
   expect(f.calls('chorus.guard').at(-1)!.input.domains).toEqual(['architecture']);
   const retried = f.rows('turn-1').filter((r) => r.phase === 'guard-outcome')[1]!;
   expect(retried.record).toMatchObject({

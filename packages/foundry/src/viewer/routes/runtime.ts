@@ -793,22 +793,11 @@ export function registerRuntimeRoutes(
       phases: detail.phases,
       nativeHistory: detail.nativeHistory,
     });
-    const started: string[] = [];
-    const busy: string[] = [];
-    for (const retry of retries) {
-      const run = runtime.retryChorus(retry);
-      if (!run) {
-        busy.push(retry.of);
-        continue;
-      }
-      started.push(retry.of);
-      void run.catch((error) =>
-        console.warn(`[chorus] retry of ${retry.of} failed: ${(error as Error)?.message ?? error}`),
-      );
-    }
-    if (!started.length && !busy.length && !unavailable.length)
+    if (!retries.length && !unavailable.length)
       return c.json({ error: 'nothing on this turn is degraded' }, 409);
-    return c.json({ started, busy, unavailable }, started.length ? 202 : 409);
+    const rows = retries.map((retry) => retry.of);
+    if (!runtime.retryChorus(retries)) return c.json({ started: [], busy: rows, unavailable }, 409);
+    return c.json({ started: rows, busy: [], unavailable }, 202);
   });
 
   app.post('/api/threads/:threadId/turns/:turnId/chorus/dismiss', (c) => {
