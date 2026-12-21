@@ -642,8 +642,8 @@ working copy's file) or `default`), so a surface can show a personal value overr
 Direction (Aron, 2026-10-16): a project's shared Foundry settings live in the
 repo's `.foundry/` and personal settings cascade over them; each setting in the
 settings view offers "set this for me" and "set this for everyone" and shows
-an override. The `chorus` key is the exception: it lives in the same file of
-the Chorus working copy, never in the repository (R-2026-12-20-07).
+an override. The `chorus` key is the exception: it lives in the Chorus working
+copy's `project.json`, never in the repository (R-2026-12-20-07).
 
 **Where a chorus lives: the Chorus working copy.** Regions, the shared Warden
 brief and the `chorus` settings left the public repositories (2026-11-27), so the
@@ -652,7 +652,7 @@ is the Chorus working copy of its repository,
 `<CHORUS_HOME or ~/.chorus>/projects/<owner>/<repo>/` (`chorusWorkingCopyDir`,
 `agents/chorus-working-copy.ts`; the repository is the checkout's `origin`, so a
 checkout with none has no Wardens and the view says so). The copy holds `regions/`, `warden-brief.md`, and `project.json` (its `chorus`) at its
-root, with no `.foundry/` level since 2026-12-21 (R-2026-12-20-11: nothing in it is Foundry's).
+root, with no `.foundry/` level since 2026-12-20 (R-2026-12-20-11: nothing in it is Foundry's).
 Foundry only reads it. The Chorus host
 (or `chorus store pull`) keeps it at the version the checkout resolves to in the
 region store: a bucket of write-once bundles per repository and commit, resolved

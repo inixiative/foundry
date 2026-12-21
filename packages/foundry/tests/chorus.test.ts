@@ -366,10 +366,7 @@ test("a region Warden composes the charter's instructions, the project's Warden 
   write(join(copy, 'CLAUDE.md'), 'CLAUDE_MD_RULE');
   // The shared brief is the Chorus working copy's, its imports relative to it. An import of CLAUDE.md
   // from the brief is not a way in: a Warden takes no general file by any route.
-  write(
-    join(copy, 'warden-brief.md'),
-    '# BRIEF_PROJECT\nWhat this repo is. @../CLAUDE.md @shape.md',
-  );
+  write(join(copy, 'warden-brief.md'), '# BRIEF_PROJECT\nWhat this repo is. @CLAUDE.md @shape.md');
   write(join(copy, 'shape.md'), 'SHAPE_DOC');
   write(join(project, '.foundry', 'warden-brief.local.md'), 'BRIEF_PERSONAL');
   write(

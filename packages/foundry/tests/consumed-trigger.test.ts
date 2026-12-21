@@ -422,7 +422,7 @@ test('chorus.consumed is validated, and the machine settings win over the workin
   const root = mkdtempSync(join(tmpdir(), 'consumed-settings-'));
   closes.push(() => rmSync(root, { recursive: true, force: true }));
   const copy = prepareChorusWorkingCopy(root);
-  mkdirSync(join(copy, '.foundry'), { recursive: true });
+  mkdirSync(copy, { recursive: true });
   writeFileSync(
     join(copy, 'project.json'),
     JSON.stringify({

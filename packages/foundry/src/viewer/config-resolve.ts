@@ -128,7 +128,7 @@ export interface ResolvedChorus {
   missingDocs?: MissingRegionDoc[];
   /** Why the project's regions could not be read (`RegionsUnreadable`): its Wardens are not built. */
   unreadable?: string;
-  /** The repository's `.foundry/project.json`, when it exists: what it said, or why it was not read. */
+  /** The working copy's `project.json`, when it exists: what it said, or why it was not read. */
   repository?: { file: string; chorus?: ChorusSettings; error?: string };
   /** Regions present in the configured layers but not run, because the chorus is not enabled. */
   available?: number;
@@ -737,9 +737,14 @@ type RepositorySettingsRead =
 export const readRepositorySettings = (projectPath: string) =>
   readProjectSettingsFile(join(projectPath, REPOSITORY_SETTINGS_FILE));
 
-/** The `chorus` a project's Chorus working copy shares, read and checked as the repository's file is. */
-export const readWorkingCopySettings = (workingCopyDir: string) =>
-  readProjectSettingsFile(join(workingCopyDir, WORKING_COPY_SETTINGS_FILE));
+/**
+ * The `chorus` a project's Chorus working copy shares (`chorusWorkingCopyDir`; none without one), read
+ * and checked as the repository's file is.
+ */
+export const readWorkingCopySettings = (workingCopyDir: string | null) =>
+  workingCopyDir
+    ? readProjectSettingsFile(join(workingCopyDir, WORKING_COPY_SETTINGS_FILE))
+    : undefined;
 
 function readProjectSettingsFile(file: string): RepositorySettingsRead {
   if (!existsSync(file)) {
@@ -958,9 +963,9 @@ export function projectChorus(project: Pick<ProjectSettingsConfig, 'path' | 'cho
   workingCopyDir: string | null;
 } {
   const workingCopy = chorusWorkingCopyDir(project.path);
-  const repository = workingCopy ? readWorkingCopySettings(workingCopy) : undefined;
+  const workingCopySettings = readWorkingCopySettings(workingCopy);
   const mine = project.chorus ?? {};
-  const theirs = repository?.chorus ?? {};
+  const theirs = workingCopySettings?.chorus ?? {};
   const where = (c: ChorusSettings): ChorusSettings =>
     c.layers ? { layers: c.layers } : c.regions ? { regions: c.regions } : {};
   const directories = mine.layers || mine.regions ? where(mine) : where(theirs);
@@ -1014,7 +1019,7 @@ export function projectChorus(project: Pick<ProjectSettingsConfig, 'path' | 'cho
         : theirs.layers || theirs.regions
           ? 'repository'
           : 'default',
-    ...(repository ? { repository } : {}),
+    ...(workingCopySettings ? { repository: workingCopySettings } : {}),
     workingCopyDir: workingCopy,
   };
 }

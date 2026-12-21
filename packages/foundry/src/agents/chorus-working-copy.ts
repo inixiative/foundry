@@ -10,8 +10,8 @@ import { provenanceReferences } from '@inixiative/archive/tags';
 
 /**
  * Where a checkout's chorus lives: the Chorus working copy of its repository,
- * `<CHORUS_HOME or ~/.chorus>/projects/<owner>/<repo>/`, laid out as `.foundry/` was (`regions/`,
- * `warden-brief.md`, `project.json` with its `chorus`). Regions left the public repositories for the
+ * `<CHORUS_HOME or ~/.chorus>/projects/<owner>/<repo>/` (`regions/`, `warden-brief.md`, `project.json`
+ * with its `chorus`). Regions left the public repositories for the
  * region store; the Chorus host (or `chorus store pull`) keeps the copy at the version the checkout
  * resolves to, and Foundry only reads it. The repository is the checkout's `origin`; with none, the
  * checkout has no copy and no Wardens.

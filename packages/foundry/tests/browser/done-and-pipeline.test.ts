@@ -90,7 +90,7 @@ test('done threads, the merge setting, the Kingdom project link and the region p
     // The project's Warden brief, in its Chorus working copy, which the Knowledge page shows with
     // each Warden's layers.
     const copy = prepareChorusWorkingCopy(dir);
-    mkdirSync(join(copy, '.foundry'), { recursive: true });
+    mkdirSync(copy, { recursive: true });
     writeFileSync(join(copy, 'warden-brief.md'), '# acme-shop, for its Wardens\n\nA shop.');
     const configStore = new ConfigStore(dir);
     const config = starterConfig('controlled', 'controlled');

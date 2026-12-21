@@ -537,19 +537,16 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
     if (!project) return c.json({ error: 'project not found' }, 404);
     // The chorus is the Chorus working copy's, every other setting the checkout's.
     const isChorusSetting = path.split('.')[0] === 'chorus';
-    const workingCopy = isChorusSetting ? chorusWorkingCopyDir(project.path) : null;
     const read = isChorusSetting
-      ? workingCopy
-        ? readWorkingCopySettings(workingCopy)
-        : undefined
+      ? readWorkingCopySettings(chorusWorkingCopyDir(project.path))
       : readRepositorySettings(project.path);
-    // The cascade decides whether the team's settings build here; its verdict is the problem.
+    // The cascade decides whether the checkout's settings build here; its verdict is the problem. A
+    // working copy's file is only ever unreadable.
     effectiveProject(config, id);
-    const problem = isChorusSetting
-      ? read?.error
-        ? { kind: 'unreadable' as const, message: read.error }
-        : undefined
-      : repositorySettingsProblem(project.path);
+    const unreadable = read?.error
+      ? { kind: 'unreadable' as const, message: read.error }
+      : undefined;
+    const problem = isChorusSetting ? unreadable : repositorySettingsProblem(project.path);
     // Unreadable: none of the file applies. Unbuildable here: only conversations, steer and blueprintDiagrams do.
     const applies =
       !problem ||

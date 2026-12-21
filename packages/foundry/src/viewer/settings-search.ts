@@ -100,8 +100,7 @@ export function settingsIndex(
     const personal = config.projects?.[project.id];
     // Everyone's chorus is the Chorus working copy's; every other shared setting is the checkout's.
     const read = readRepositorySettings(project.path);
-    const workingCopy = chorusWorkingCopyDir(project.path);
-    const workingCopySettings = workingCopy ? readWorkingCopySettings(workingCopy) : undefined;
+    const workingCopySettings = readWorkingCopySettings(chorusWorkingCopyDir(project.path));
     const { chorus: _checkoutChorus, ...checkout } = read?.error ? {} : (read ?? {});
     const chorus = workingCopySettings?.error ? undefined : workingCopySettings?.chorus;
     const repository = { ...checkout, ...(chorus ? { chorus } : {}) };
