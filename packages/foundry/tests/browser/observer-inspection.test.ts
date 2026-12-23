@@ -421,6 +421,8 @@ test('a reply on the thread you have open stays in it while its seen mark is sti
     );
     await observer.waitForTimeout(300);
     // Still the conversation, not the project page a dealt-with Attention thread leaves to.
+    // The message sent from outside comes with the thread's next history refresh.
+    await observer.locator('.chat-user').nth(1).waitFor();
     expect(await observer.locator('.chat-agent:not(.chat-thinking)').count()).toBe(2);
     expect(await observer.locator('.chat-user').count()).toBe(2);
     expect(f.report.errors).toEqual([]);
