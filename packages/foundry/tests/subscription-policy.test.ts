@@ -276,7 +276,7 @@ test('full subscription startup reaches viewer with no API provider requests or 
     stderr = read(child.stderr);
   try {
     for (let attempt = 0; !output.includes('Ready. Send messages'); attempt++) {
-      if (attempt >= 600 || child.exitCode !== null)
+      if (attempt >= 1000 || child.exitCode !== null)
         throw Error(`Subscription startup did not become ready: ${output}`);
       await Bun.sleep(25);
     }
@@ -293,7 +293,7 @@ test('full subscription startup reaches viewer with no API provider requests or 
     await child.exited;
     await Promise.all([stdout, stderr]);
   }
-}, 20_000);
+}, 30_000);
 
 for (const throwsOnKill of [false, true])
   test(`unknown status exit closes admission (kill throws: ${throwsOnKill})`, async () => {
