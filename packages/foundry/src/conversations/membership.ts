@@ -53,7 +53,7 @@ export function conversationHoldings(signet: HostedSignet): { face: Set<string>;
   return { face, scoped };
 }
 
-export const rowScope = (row: ConversationRow): OperationScope =>
+const rowScope = (row: ConversationRow): OperationScope =>
   row.full ? { full: true } : { full: false, operations: row.operations ?? [] };
 
 /** Whether any of the rows permits one of the operations (`full`, or a picked leaf). */

@@ -1079,19 +1079,25 @@ export class LocalSessionStore {
   }
 
   /**
-   * Held outbound items no answer has settled, across threads, oldest first: the prompts to raise
-   * again after a restart (docs/reference/CONVERSATIONS.md §4.5).
+   * Held outbound items still unsettled, of one thread or across threads, oldest first: the prompts
+   * to raise again after a restart (docs/reference/CONVERSATIONS.md §4.5). A released `post` settles
+   * once what Kingdom said of it is recorded, so one a restart cut off is still here.
    */
-  pendingHeld(): StoredPhase[] {
+  pendingHeld(threadId?: string): StoredPhase[] {
     const rows = this.query(
       `SELECT p.id, p.thread_id, p.turn_id, p.dispatch_id, p.record, p.checksum, p.stored_at
          FROM session_phase p
-        WHERE p.phase='outbound-held' AND json_extract(p.record, '$.status')='pending'
+        WHERE p.phase='outbound-held' AND json_extract(p.record, '$.status')='pending'${threadId ? ' AND p.thread_id=?' : ''}
           AND NOT EXISTS (SELECT 1 FROM session_phase r WHERE r.thread_id=p.thread_id
             AND r.phase='outbound-resolution'
-            AND json_extract(r.record, '$.heldId') = json_extract(p.record, '$.heldId'))
+            AND json_extract(r.record, '$.heldId') = json_extract(p.record, '$.heldId')
+            AND (json_extract(p.record, '$.kind') <> 'post'
+              OR json_extract(r.record, '$.action') = 'withdrawn'))
+          AND NOT EXISTS (SELECT 1 FROM session_phase d WHERE d.thread_id=p.thread_id
+            AND d.phase='outbound-delivered'
+            AND json_extract(d.record, '$.heldId') = json_extract(p.record, '$.heldId'))
         ORDER BY p.seq`,
-    ).all() as Array<{
+    ).all(...(threadId ? [threadId] : [])) as Array<{
       id: string;
       thread_id: string;
       turn_id: string | null;

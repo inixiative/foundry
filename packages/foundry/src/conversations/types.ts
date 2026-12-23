@@ -12,7 +12,6 @@ import {
   conversationPermissionSchema,
   floorModeSchema,
   type ThreadCommission,
-  threadTextLimit,
 } from '@inixiative/integrations/contracts';
 import type { RequestAudience } from '@inixiative/signet';
 import { z } from 'zod';
@@ -24,6 +23,9 @@ import { z } from 'zod';
 
 /** The owner as a party: posts and sends from this side of the thread. */
 export const OWNER_MEMBER: ConversationMember = Object.freeze({ kind: 'owner', id: 'owner' });
+
+/** The owner as the author of an aside. */
+export const OWNER_AUTHOR = Object.freeze({ member: OWNER_MEMBER, displayName: 'the owner' });
 
 /** The `conversations` setting (§4.6): one key in the existing cascade. */
 export const conversationSettingsSchema = z.strictObject({
@@ -41,7 +43,7 @@ export const conversationSettingsSchema = z.strictObject({
     })
     .optional(),
   agents: z.enum(['silent', 'drafting']).optional(),
-  /** How long a commissioned task's report may still enter the thread (§4.9 point 8, M2). */
+  /** How long a commissioned task's report may still enter the thread (§4.10). */
   commissionHours: z
     .number()
     .int()
@@ -178,7 +180,7 @@ export interface Invitation {
   standing: boolean;
   expiresAt: string | null;
   /**
-   * A commissioned task's report (§4.9 point 8): admitted by its reply in every floor mode, the conch
+   * A commissioned task's report (§4.10): admitted by its reply in every floor mode, the conch
    * included, until it expires; kept across a mode change. `notify`: the report reaches only the
    * owner, never the other members.
    */
@@ -201,12 +203,17 @@ export interface ConversationRecord {
    */
   sharedFromSeq?: number;
   /**
-   * Members on this machine (§4.11 point 2): another Foundry thread of the owner's, his Codex or a
+   * Signets Kingdom let in here through a scope row. Which threads such a row reaches is Kingdom's to
+   * say, so after a restart or a revision this is all that says the thread is still theirs too.
+   */
+  scopeRowSignetIds?: string[];
+  /**
+   * Members on this machine (§4.11): another Foundry thread of the owner's, his Codex or a
    * second Claude, joined in-process with no Signet. Each one's record carries its permissions.
    */
   locals?: LocalMemberRecord[];
   /**
-   * Each agent's voice where the owner set it (§4.11 point 1): `host` is the thread's own main
+   * Each agent's voice where the owner set it (§4.11): `host` is the thread's own main
    * agent, a local member is keyed `local:<threadId>`. Unset: the `agents` default.
    */
   voices?: Record<string, Voice>;
@@ -226,9 +233,9 @@ export interface ConversationRecord {
 export type Voice = 'speaking' | 'listening';
 
 /**
- * The owner's own agents talk to the host's agent by default (§4.11 point 2): they read the log
+ * The owner's own agents talk to the host's agent by default (§4.11): they read the log
  * (`member.log`) and their posts wake it (`member.wake`); they don't take the conch. The log they
- * hear is what was posted: the host agent's own answers stay the host's side (§4.9 point 2, M8).
+ * hear is what was posted: the host agent's own answers stay the host's side (§4.10).
  */
 export const DEFAULT_LOCAL_PERMISSIONS: readonly ConversationPermission[] = Object.freeze([
   'member.log',
@@ -248,6 +255,14 @@ export interface LocalMemberRecord {
   mirroredSeq?: number;
   /** The newest mirrored host seq a wake covered: it is woken again only for something newer. */
   wokenSeq?: number;
+}
+
+/** The local member a thread is in this conversation, if it is one. */
+export function localOf(
+  record: ConversationRecord,
+  memberThreadId: string,
+): LocalMemberRecord | undefined {
+  return record.locals?.find((local) => local.threadId === memberThreadId);
 }
 
 /** A stored local member, read when its conversation record is: one in another shape is dropped. */
@@ -305,7 +320,7 @@ export interface AsidePromotedRecord {
   postSeq?: number;
 }
 
-/** A plain-text control the host's agent carried out for the owner (§4.11 point 4), shown and reversible. */
+/** A plain-text control the host's agent carried out for the owner (§4.11), shown and reversible. */
 export interface ConversationControlRecord {
   action: 'voice' | 'floor' | 'conch' | 'join' | 'leave' | 'outbound';
   /** The agent or member it changed (`host`, or a member's display name). */
@@ -329,6 +344,12 @@ export interface TurnActor {
   permissions: ConversationPermission[];
 }
 
+/** An outside member (its Signet), and a thread whose conversation it is or was in. */
+export interface MemberPlace {
+  threadId: string;
+  signetId: string;
+}
+
 /** A member's post as the journal holds it (phase `member-post`). */
 export interface MemberPostRecord {
   postId: string;
@@ -339,13 +360,16 @@ export interface MemberPostRecord {
   displayName: string;
   text: string;
   delivery: 'note' | 'turn';
-  /** Admitted while agents were silent: a person talking, so it costs no agent turn (§4.9). */
+  /** Admitted while agents were silent: a person talking, so it costs no agent turn (§4.10). */
   silent?: boolean;
   /** The Kingdom `AccessExecution` the post arrived under (a Signet member's post). */
   executionId?: string;
   /** The grant revision the post's frame carried (a Signet member's post). */
   acceptedRevision?: number;
-  /** The conversation permissions that frame carried: what a member there by a scope row holds. */
+  /**
+   * The conversation permissions a Signet member's post was admitted under: that frame's, or what the
+   * member held when the owner promoted its aside.
+   */
   permissions?: ConversationPermission[];
   inReplyTo?: string;
   /** The turn the post opened (`delivery: 'turn'`). */
@@ -354,6 +378,8 @@ export interface MemberPostRecord {
   notify?: boolean;
   /** Admitted as instructions (`agent.instruct`, §4.12); absent, the post is data. */
   posts?: 'instructions';
+  /** A local member's post: the outside members whose words it may carry (§4.12), as it was posted. */
+  mayCarry?: MemberPlace[];
 }
 
 /**
@@ -367,7 +393,7 @@ export interface HeldRecord {
   kind: 'send' | 'post';
   text: string;
   /** `review`: held until the owner answers. `auto`: released as it was written. */
-  outbound: 'review' | 'auto';
+  outbound: ConversationOutbound;
   status: 'pending' | 'released';
   /** `send`: the member it is addressed to. */
   to?: ConversationMember;
@@ -445,21 +471,27 @@ export function lateConversationWrapper(
   };
 }
 
-export const MAX_HELD_TEXT = threadTextLimit;
+/** What the main agent changes on the owner's word (§4.11). */
+export type AgentControl =
+  | { action: 'voice'; agent: string; voice: Voice | null }
+  | { action: 'floor'; floor: ConversationSettings['floor'] | null }
+  | { action: 'conch'; member: string | null };
 
 /** A member's key in maps and journal matches: `<kind>:<id>`. */
 export const memberKey = (member: ConversationMember) => `${member.kind}:${member.id}`;
 
-/** The journal rows a conversation writes on its main thread (the ordered ones: `JOURNAL_ORDERED_PHASES`). */
-export type ConversationPhase =
-  | 'aside'
-  | 'aside-promoted'
-  | 'shared-entry'
-  | 'shared-entry-delivered'
-  | 'conversation-control'
-  | 'member-post'
-  | 'member-post-withdrawn'
-  | 'member-post-delivered'
-  | 'outbound-held'
-  | 'outbound-resolution'
-  | 'outbound-delivered';
+/** The journal rows a conversation writes, by phase (the ordered ones: `JOURNAL_ORDERED_PHASES`). */
+export interface ConversationPhaseRecords {
+  aside: AsideRecord;
+  'aside-promoted': AsidePromotedRecord;
+  'shared-entry': SharedEntryRecord;
+  'shared-entry-delivered': Pick<SharedEntryRecord, 'hostThreadId' | 'hostSeq'>;
+  'conversation-control': ConversationControlRecord;
+  'member-post': MemberPostRecord;
+  'member-post-withdrawn': Pick<MemberPostRecord, 'postId' | 'memberKey'> & { reason: 'revoked' };
+  'member-post-delivered': Pick<MemberPostRecord, 'postId' | 'memberKey'>;
+  'outbound-held': HeldRecord;
+  'outbound-resolution': HeldResolutionRecord;
+  'outbound-delivered': HeldDeliveryRecord;
+}
+export type ConversationPhase = keyof ConversationPhaseRecords;

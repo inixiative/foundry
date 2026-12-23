@@ -137,7 +137,7 @@ One sheet naming every part of Foundry, so people and agents use the same words.
 |---|---|---|---|
 | conversation | A wrapper of a main thread, not a chat: one post-in point, one read-off point, and floor state. Always wrapped, so posts reach the executor. | `packages/foundry/src/conversations/`; [CONVERSATIONS.md](reference/CONVERSATIONS.md) | live |
 | shared thread | A thread with a member grant from someone other than its owner. | | live |
-| post-in point | Kingdom's relay frame, admitted in one synchronous transaction (dedupe, pause, depth, floor), then delivered as a note or a turn and labelled as untrusted data from that member. | `packages/foundry/src/conversations/service.ts` | live |
+| post-in point | Kingdom's relay frame, admitted in one synchronous transaction (dedupe, pause, depth, floor), then delivered as a note or a turn and labelled as untrusted data from that member. | `packages/foundry/src/conversations/admission.ts` | live |
 | read-off point | A member reads the main thread's journal as its grant allows: the whole log with `member.log`, else its own posts and the sends to it. Never tool I/O or Warden entries. | `thread.read`, `visibleTo` | live |
 | floor modes | `talk` (anyone posts), `speak-when-spoken-to` (one reply per invitation), `conch` (only the holder posts); all built on invitations. A shared thread defaults to `conch`, an unshared one to `talk`. | `conversations.floor`; `SHARED_CONVERSATION_DEFAULTS` | live |
 | invitation | The one floor mechanism: `{ to, by, standing, expiresAt }`. | `Invitation`, `packages/foundry/src/conversations/types.ts` | live |

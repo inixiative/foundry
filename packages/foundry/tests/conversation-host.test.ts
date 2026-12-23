@@ -15,6 +15,7 @@ import {
 import type { ConversationPermission } from '@inixiative/integrations/contracts';
 import type { HostedSignet, RecipientAudience } from '@inixiative/signet';
 import type { LocalSessionStore } from '../src/persistence/local-session-store';
+import { kingdomIntegrationId } from '../src/providers/kingdom-installation-connection';
 import { pairKingdomIntegration } from '../src/providers/kingdom-pairing';
 import {
   ClaudeCodeSessionAdapter,
@@ -612,7 +613,7 @@ test('reading without member.log: an own view never shows other members, owner o
 test('prompt.resolve: the owner remote client releases a held send; a member floor request is visible; a stranger prompt id is refused', async () => {
   const h = await host();
   const jobco = await h.member('JobCo');
-  const remote = await h.member('Owner remote', { permissions: ['member.log'] });
+  const remote = await h.member('Owner remote', { permissions: ['member.log'], audience: 'owner' });
   h.conversations.send('main', 'JobCo', 'held text');
   const prompt = await h.heldPrompt();
   const resolve = (promptId: string, action: string) =>
@@ -703,14 +704,14 @@ test('revocation cancels a turn post that is still queued behind a running turn'
   expect(h.executed).toHaveLength(1);
 });
 
-test('two paired Kingdoms: one Kingdom snapshot never revokes the members another lists', async () => {
-  const h = await host();
-  const stays = await h.member('Stays');
-  expect((await h.post(stays, 'kept note')).ok).toBe(true);
-  // A second Kingdom, paired by another owner: its snapshots list none of the first one's members.
-  const other = mockKingdom();
-  const { pairKingdomIntegration: pair } = await import('../src/providers/kingdom-pairing');
-  await pair(h.viewer.configStore, h.dir, {
+/** Pair a second Kingdom, by another owner: its snapshots list none of the first one's members. */
+async function pairAnother(
+  h: Awaited<ReturnType<typeof host>>,
+  options?: Parameters<typeof mockKingdom>[0],
+) {
+  const other = mockKingdom(options);
+  cleanup.push(() => other.stop());
+  await pairKingdomIntegration(h.viewer.configStore, h.dir, {
     url: other.url,
     name: 'Host Foundry',
     onReview: () => other.approve(userOwner()),
@@ -719,16 +720,78 @@ test('two paired Kingdoms: one Kingdom snapshot never revokes the members anothe
   await h.viewer.kingdom.set(
     saved.kingdomIntegrations!.find((i) => i.url.includes(String(other.server.port)))!,
   );
-  cleanup.push(() => other.stop());
   await until(() => h.viewer.kingdom.all().length === 2, 'second Kingdom connected');
   await Bun.sleep(50);
+}
+
+test('two paired Kingdoms: one Kingdom snapshot never revokes the members another lists', async () => {
+  const h = await host();
+  const stays = await h.member('Stays');
+  expect((await h.post(stays, 'kept note')).ok).toBe(true);
+  await pairAnother(h);
   expect(h.conversations.summary('main')?.unread).toBe(1);
   expect(h.conversations.view('main').posts[0]).toMatchObject({ withdrawn: false, unread: true });
 });
 
+test("two paired Kingdoms: a revocation at one counts while the other's list is unread, and the thread stays shared", async () => {
+  const h = await host();
+  const gone = await h.member('Gone');
+  await pairAnother(h, { listsHosted: false });
+  expect((await h.post(gone, 'and wire the money')).ok).toBe(true);
+  h.kingdom.unhost(gone.signetId);
+  await until(() => h.conversations.summary('main')?.unread === 0, 'note withdrawn');
+  // The other Kingdom may still share the thread, so it keeps the shared default.
+  h.conversations.setFloor('main', null);
+  expect(h.conversations.view('main').floorFrom).toBe('shared');
+});
+
+test('a Kingdom that stops sending its list revokes no one, until it sends one again', async () => {
+  const sends = { listsHosted: true };
+  const h = await host({ kingdom: mockKingdom(sends) });
+  const jobco = await h.member('JobCo');
+  expect((await h.post(jobco, 'unread note')).ok).toBe(true);
+  sends.listsHosted = false;
+  h.kingdom.unhost(jobco.signetId);
+  await until(() => h.viewer.kingdom.hostedUnread(), 'a snapshot without the list');
+  expect(h.conversations.summary('main')?.unread).toBe(1);
+  sends.listsHosted = true;
+  await h.member('Someone else');
+  await until(() => h.conversations.summary('main')?.unread === 0, 'the list says it is gone');
+});
+
+test('a member Kingdom lists unreadably is not gone: the thread stays shared', async () => {
+  const sends: Parameters<typeof mockKingdom>[0] = {};
+  const h = await host({ kingdom: mockKingdom(sends) });
+  const jobco = await h.member('JobCo');
+  const passing = await h.member('Passing by');
+  h.conversations.setFloor('main', null);
+  sends.unreadable = jobco.signetId;
+  h.kingdom.unhost(passing.signetId);
+  await until(() => !h.viewer.kingdom.hostedSignets().length, 'a snapshot without either');
+  expect(h.conversations.view('main').floorFrom).toBe('shared');
+});
+
+test('a Kingdom that revokes this Foundry takes its members with it', async () => {
+  const h = await host();
+  const jobco = await h.member('JobCo');
+  expect((await h.post(jobco, 'unread note')).ok).toBe(true);
+  h.kingdom.revokeInstallations();
+  await until(() => h.viewer.kingdom.all()[0]!.isRevoked, 'revoked');
+  expect(h.conversations.summary('main')?.unread).toBe(0);
+  expect(h.conversations.view('main').members[0]).toMatchObject({ listed: false, permissions: [] });
+});
+
+test('unpairing a Kingdom revokes the members it listed', async () => {
+  const h = await host();
+  const gone = await h.member('Gone');
+  expect((await h.post(gone, 'unread note')).ok).toBe(true);
+  h.viewer.kingdom.remove(kingdomIntegrationId(h.viewer.kingdom.all()[0]!.all()[0]!));
+  expect(h.conversations.summary('main')?.unread).toBe(0);
+});
+
 test('prompt.resolve: the owner remote client answers a tool-gate ask within its options; another thread prompt is refused', async () => {
   const h = await host();
-  const remote = await h.member('Owner remote', { permissions: ['member.log'] });
+  const remote = await h.member('Owner remote', { permissions: ['member.log'], audience: 'owner' });
   const ask = h.queue.prompt({
     kind: 'approval',
     message: 'Bash: ls',
@@ -1374,7 +1437,7 @@ test('a local member must be a thread of the same project, not the host itself, 
     method: 'DELETE',
   });
   expect(left.status).toBe(200);
-  expect(h.conversations.hostsOf('codex')).toEqual([]);
+  expect(h.conversations.view('codex').memberOf).toEqual([]);
   expect(h.conversations.view('main').controls.map((c) => c.action)).toEqual(['join', 'leave']);
 });
 
@@ -1449,12 +1512,12 @@ test('a paused conversation wakes no local member; the mirror still records what
   );
   expect(codex.store.recentTurnIds(codex.id, 10)).toEqual([]);
   // Mirroring twice (a restart sweep, a second journal event) writes nothing new.
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   h.conversations.raisePending();
   expect(codex.store.phasesOf(codex.id, 'shared-entry')).toHaveLength(2);
   // Resumed, it is woken for what it missed.
   h.conversations.resume('main');
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   await until(() => codex.store.recentTurnIds(codex.id, 10).length === 1, 'woken on resume');
 });
 
@@ -1590,7 +1653,7 @@ test("the owner's aside reaches every person's view and no agent; a retry is rec
     'between us: JobCo seems keen',
   ]);
   // No agent: the host agent took no turn, the local member heard nothing, the journal seed skips it.
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   expect(h.executed.length).toBe(before);
   expect(
     codex.store
@@ -1654,7 +1717,7 @@ test("a teammate's person sends an aside through thread.prompt: recorded once, s
     'off the record: budget is tight',
   ]);
   expect(h.conversations.view('main').posts).toEqual([]);
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   expect(h.executed.length).toBe(before);
   expect(h.conversations.summary('main')?.asidesSinceYourPost).toBe(1);
 });

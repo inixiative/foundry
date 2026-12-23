@@ -1,5 +1,5 @@
 {
-  "version": "1.5.1",
+  "version": "1.5.4",
   "transport": "process",
   "status": 0,
   "body": {
@@ -29,12 +29,12 @@
   "recorded": {
     "service": "muse",
     "transport": "process",
-    "recordedAt": "2026-12-21T19:53:07.643Z",
+    "recordedAt": "2026-12-23T18:36:43.247Z",
     "environment": "terminal",
     "cli": "muse",
-    "durationMs": 1451,
+    "durationMs": 1243,
     "metadata": {
-      "@inixiative/agent-session": "0.30.1"
+      "@inixiative/agent-session": "0.31.2"
     }
   }
 }
