@@ -7,11 +7,13 @@ import type {
   SessionEvent,
   SessionEventHandler,
   SessionResult,
+  TaskLifecycle,
 } from '@inixiative/agent-session';
 import limitTerminal from '../../../fixtures/native/claude-limit-terminal.json';
 import type { CreateSessionOpts, SessionAdapter } from '../src/providers/session-adapter';
 import { SessionBackedProvider } from '../src/providers/session-backed';
 import { ThreadLaunchSettings } from '../src/providers/thread-launch';
+import { RunningTasks } from '../src/turns/running-tasks';
 
 class FakeSession implements HarnessSession {
   alive = false;
@@ -112,6 +114,48 @@ describe('SessionBackedProvider', () => {
     });
     await expect(provider.complete([{ role: 'user', content: 'Work' }])).rejects.toThrow('429');
   });
+  test("a session's end ends the background jobs it left running, and no other session's", async () => {
+    const adapter = new FakeAdapter();
+    const create = adapter.createSession.bind(adapter);
+    const emit = new Map<string, SessionEventHandler>();
+    adapter.createSession = async (opts) => {
+      const session = await create(opts);
+      session.onEvent = (handler) => {
+        emit.set(opts.threadId, handler);
+        return () => {};
+      };
+      return session;
+    };
+    const provider = new SessionBackedProvider({ id: 'claude', adapter, defaultModel: 'fable' });
+    const jobs = new RunningTasks();
+    provider.observeTasks((threadId, task, at, stop) => jobs.observe(threadId, task, at, stop));
+    for (const threadId of ['run', 'other'])
+      await provider.complete([{ role: 'user', content: 'Work' }], { threadId });
+    const report = (threadId: string, taskId: string, phase: TaskLifecycle['phase'], at: number) =>
+      emit.get(threadId)!({
+        kind: 'task',
+        timestamp: at,
+        task: { phase, taskId, taskType: 'local_bash' },
+      });
+    report('run', 'finished', 'started', 1);
+    report('run', 'finished', 'ended', 2);
+    report('run', 'left', 'started', 3);
+    report('other', 'left', 'started', 3);
+    emit.get('run')!({ kind: 'session_end', timestamp: 4 });
+    expect(jobs.runningCount('run')).toBe(0);
+    expect(jobs.list('run').map(({ taskId, state, endedAt }) => [taskId, state, endedAt])).toEqual([
+      ['left', 'killed', 4],
+      ['finished', 'completed', 2],
+    ]);
+    expect(jobs.runningCount('other')).toBe(1);
+    // What a killed process had left to say is read after its session's end.
+    report('run', 'late', 'started', 5);
+    expect(jobs.runningCount('run')).toBe(0);
+    emit.get('run')!({ kind: 'session_start', timestamp: 6 });
+    report('run', 'restarted', 'started', 7);
+    expect(jobs.runningCount('run')).toBe(1);
+  });
+
   test('a native terminal error cannot masquerade as successful empty content', async () => {
     const adapter = new FakeAdapter();
     const create = adapter.createSession.bind(adapter);

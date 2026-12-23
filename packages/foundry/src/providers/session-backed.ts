@@ -223,7 +223,8 @@ export class SessionBackedProvider implements LLMProvider {
 
   /**
    * Observe the background tasks (shells, monitors) the executor's sessions run, for the thread they
-   * run under. `stop` asks the session that runs the task to stop it, when its runtime can.
+   * run under. Each one ends, at the latest with its session (`killed`). `stop` asks the session that
+   * runs the task to stop it, when its runtime can.
    */
   observeTasks(sink: TaskSink): () => void {
     this._taskSinks.add(sink);
@@ -1192,6 +1193,23 @@ export class SessionBackedProvider implements LLMProvider {
         if (bridge) this._bridges.set(session, bridge);
         const observations = new Map<string, NativeObservation>();
         this._observations.set(session, observations);
+        const runningTasks = new Map<string, TaskLifecycle>();
+        let sessionEnded = false;
+        const reportTask = (task: TaskLifecycle, at: number) => {
+          if (sessionEnded && task.phase !== 'ended') return;
+          if (task.phase === 'ended') runningTasks.delete(task.taskId);
+          else runningTasks.set(task.taskId, task);
+          const stop = session.stopTask
+            ? () => session.stopTask!(task.taskId, { timeoutMs: 5_000 })
+            : undefined;
+          for (const sink of this._taskSinks) {
+            try {
+              sink(threadId, task, at, stop);
+            } catch {
+              /* an observer's failure never touches the session */
+            }
+          }
+        };
         session.onEvent?.((event) => {
           // Thinking is live display for the executor's own turn, never evidence.
           if (event.kind === 'thinking') {
@@ -1222,18 +1240,17 @@ export class SessionBackedProvider implements LLMProvider {
           }
           // A background task belongs to no admission either: it goes to the task observers.
           if (!requested.textOnly && event.kind === 'task' && event.task) {
-            const task = event.task;
-            const stop = session.stopTask
-              ? () => session.stopTask!(task.taskId, { timeoutMs: 5_000 })
-              : undefined;
-            for (const sink of this._taskSinks) {
-              try {
-                sink(threadId, task, event.timestamp, stop);
-              } catch {
-                /* an observer's failure never touches the session */
-              }
-            }
+            reportTask(event.task, event.timestamp);
             return;
+          }
+          // The session's end ends the tasks it left running, and none starts after it: what a killed
+          // process had left to say is still read, and nothing would end that task. A killed session can
+          // be started again.
+          if (event.kind === 'session_start') sessionEnded = false;
+          if (event.kind === 'session_end') {
+            sessionEnded = true;
+            for (const task of runningTasks.values())
+              reportTask({ ...task, phase: 'ended', status: 'killed' }, event.timestamp);
           }
           // A subagent's activity belongs to no admission (it can outlive the turn that spawned it):
           // it goes to the thread's subagent observers, never into a turn.
