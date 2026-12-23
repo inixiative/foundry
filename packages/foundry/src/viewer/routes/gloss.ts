@@ -4,7 +4,7 @@
  * @partOf feature:viewer, integration:gloss
  */
 import { Hono } from 'hono';
-import type { ConfigStore } from '../config';
+import type { ConfigStore, ProjectSettingsConfig } from '../config';
 import { effectiveProject } from '../config-resolve';
 import { type GlossAction, GlossError, GlossService } from '../gloss/service';
 
@@ -62,7 +62,7 @@ export function registerGlossRoutes(
   app.put(`${base}/settings`, async (c) => {
     const id = c.req.param('id') ?? '';
     await project(id);
-    const body = await c.req.json();
+    const body = await c.req.json<NonNullable<ProjectSettingsConfig['gloss']>>();
     if (
       !body ||
       typeof body.enabled !== 'boolean' ||
@@ -93,7 +93,7 @@ export function registerGlossRoutes(
   }
   app.post(`${base}/actions`, async (c) => {
     const p = await project(c.req.param('id') ?? '');
-    const body = await c.req.json();
+    const body = await c.req.json<{ action: string; file?: string; confirmed?: boolean }>();
     if (
       !body ||
       !actions.has(body.action) ||

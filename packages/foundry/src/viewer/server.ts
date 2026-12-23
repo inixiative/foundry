@@ -5,6 +5,7 @@
  */
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { serveStatic } from '@hono/bun';
 import type {
   ActionQueue,
   EventStream,
@@ -20,7 +21,6 @@ import { newId, threadTitle } from '@inixiative/foundry-core';
 import { conversationActLevel } from '@inixiative/integrations/contracts';
 import type { Server } from 'bun';
 import { Hono } from 'hono';
-import { serveStatic } from 'hono/bun';
 import { invalidateComposition } from '../agents/role-layers';
 import { registerArchiveRoutes } from '../archives/routes';
 import { ThreadContextTracker } from '../archives/thread-context';
