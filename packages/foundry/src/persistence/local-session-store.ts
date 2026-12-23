@@ -1079,8 +1079,9 @@ export class LocalSessionStore {
   }
 
   /**
-   * Held outbound items no answer has settled, of one thread or across threads, oldest first: the
-   * prompts to raise again after a restart (docs/reference/CONVERSATIONS.md §4.5).
+   * Held outbound items still unsettled, of one thread or across threads, oldest first: the prompts
+   * to raise again after a restart (docs/reference/CONVERSATIONS.md §4.5). A released `post` settles
+   * once what Kingdom said of it is recorded, so one a restart cut off is still here.
    */
   pendingHeld(threadId?: string): StoredPhase[] {
     const rows = this.query(
@@ -1088,8 +1089,10 @@ export class LocalSessionStore {
          FROM session_phase p
         WHERE p.phase='outbound-held' AND json_extract(p.record, '$.status')='pending'${threadId ? ' AND p.thread_id=?' : ''}
           AND NOT EXISTS (SELECT 1 FROM session_phase r WHERE r.thread_id=p.thread_id
-            AND r.phase='outbound-resolution'
-            AND json_extract(r.record, '$.heldId') = json_extract(p.record, '$.heldId'))
+            AND json_extract(r.record, '$.heldId') = json_extract(p.record, '$.heldId')
+            AND (r.phase='outbound-delivered' OR (r.phase='outbound-resolution'
+              AND (json_extract(p.record, '$.kind') <> 'post'
+                OR json_extract(r.record, '$.action') = 'withdrawn'))))
         ORDER BY p.seq`,
     ).all(...(threadId ? [threadId] : [])) as Array<{
       id: string;

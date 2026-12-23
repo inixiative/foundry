@@ -85,7 +85,8 @@ export class Asides {
     const became = own
       ? startTurn(this.deps, { threadId, payload: aside.text })
       : this.postAsMember(thread, asideId, aside);
-    appendConversationPhase(store, thread, 'aside-promoted', { asideId, ...became });
+    const live = this.threads.live(thread);
+    appendConversationPhase(store, live, 'aside-promoted', { asideId, ...became });
     this.deps.changed?.(threadId);
     return own
       ? 'Posted your aside to the thread.'

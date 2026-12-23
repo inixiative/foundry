@@ -50,7 +50,7 @@ const outboundBody = z.strictObject({
 const agentsBody = z.strictObject({ mode: z.enum(['silent', 'drafting']).nullable() });
 const answerBody = z.strictObject({
   action: z.enum(['release', 'edit', 'withdraw']),
-  input: z.string().max(16_000).optional(),
+  input: z.string().max(threadTextLimit).optional(),
 });
 
 /**

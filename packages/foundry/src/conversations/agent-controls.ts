@@ -34,7 +34,7 @@ function describeControl(control: AgentControl): string {
 /** What the main agent carries out on the owner’s word: voices, the floor, the conch, a fork. */
 export class AgentControls {
   /** Confirmations the owner has open, one per thread and change: an agent can't stack them. */
-  private readonly confirming: OwnerPrompts;
+  readonly prompts: OwnerPrompts;
 
   constructor(
     private readonly deps: ConversationServiceDeps,
@@ -45,7 +45,7 @@ export class AgentControls {
     private readonly ownerSettings: OwnerSettings,
     private readonly ownerAuthority: OwnerAuthority,
   ) {
-    this.confirming = new OwnerPrompts(deps, 'control not applied');
+    this.prompts = new OwnerPrompts(deps, 'control not applied');
   }
 
   /**
@@ -58,7 +58,7 @@ export class AgentControls {
     this.requireTarget(thread, control);
     return this.onOwnersWord(thread, {
       what: describeControl(control),
-      apply: (by) => this.apply(thread, control, by),
+      apply: (by) => this.apply(this.threads.live(thread), control, by),
       asked: 'Asked the owner to confirm; it applies once he does.',
     });
   }
@@ -101,7 +101,7 @@ export class AgentControls {
     if (this.ownerAuthority.ownerInstructed(thread.id)) return change.apply('owner');
     if (!this.deps.queue)
       throw Error('No owner prompt is available to confirm this; ask the owner to say it');
-    this.confirming.ask(
+    this.prompts.ask(
       `${thread.id}:${change.what}`,
       thread,
       {

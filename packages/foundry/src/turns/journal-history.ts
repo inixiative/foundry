@@ -7,6 +7,7 @@
 import { MODEL_REGISTRY, type ThreadFork, type ThreadPlan } from '@inixiative/foundry-core';
 import { memberPostReception } from '../agents/chorus-reception';
 import { conversationPhasesOf, conversationRecordOf } from '../conversations/conversation-journal';
+import { quotedName } from '../conversations/roster';
 import {
   releasedSend,
   sharedEntryKey,
@@ -282,7 +283,7 @@ function render(entry: JournalEntry, currentTurnId: string | undefined): string 
     }
     case 'send': {
       const send = releasedSend(entry)!;
-      return `## Assistant, sent to ${JSON.stringify(send.toName ?? send.to?.id ?? 'a member')}\n${view.text}`;
+      return `## Assistant, sent to ${quotedName(send.toName ?? send.to?.id ?? '')}\n${view.text}`;
     }
     // People only (M6): an aside never reaches an agent, a fresh or forked session included.
     case 'aside':

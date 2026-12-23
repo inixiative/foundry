@@ -4,6 +4,7 @@
  * @partOf feature:wardens
  */
 import { computeHash } from '@inixiative/foundry-core';
+import { quotedName } from '../conversations/roster';
 import { SCOPE_BRIEF_LAYER } from './scope-roles';
 import { ALL_OF_CAVEAT, CHOOSE_ONE_CAVEAT } from './warden-pointer';
 
@@ -48,8 +49,7 @@ export function memberPostReception(
   text: string,
   posts?: 'instructions',
 ): string {
-  // The name is the recipient's own in Kingdom: quoted, so it can't extend the framing.
-  const name = JSON.stringify(displayName.replace(/\s+/g, ' ').trim().slice(0, 200) || 'a member');
+  const name = quotedName(displayName);
   // Every line break a renderer honours starts a quoted line.
   const quoted = text
     .split(/\r\n|[\r\n\u2028\u2029]/)

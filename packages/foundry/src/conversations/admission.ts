@@ -199,7 +199,7 @@ export class Admission {
     // An archived thread is revived by an admitted post (a `turn` post was reopened by the turn
     // path already); from here on its live object is the one the runtime runs.
     if (thread.disposed) this.deps.reopen?.(thread.id);
-    const live = this.deps.thread(thread.id) ?? thread;
+    const live = this.threads.live(thread);
     this.pump.pump(thread.id);
     this.deps.journalChanged?.(live);
     this.deps.changed?.(thread.id);

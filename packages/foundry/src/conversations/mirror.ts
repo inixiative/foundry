@@ -13,6 +13,7 @@ import {
 } from './conversation-journal';
 import type { ConversationThreads } from './conversation-threads';
 import { hostName } from './host-name';
+import { localOf } from './local-member';
 import { localMember } from './member-keys';
 import type { MemberViews } from './member-views';
 import { quotedName } from './roster';
@@ -36,27 +37,26 @@ export class Mirror {
     const record = this.threads.stored(hostThreadId);
     if (!record?.locals?.length) return;
     const host = this.deps.thread(hostThreadId);
-    if (!host) return;
-    const now = this.deps.store.journalSeq(host.id);
-    let moved = false;
-    for (const local of record.locals) {
-      const member = this.deps.thread(local.threadId);
-      const after = Math.max(local.fromSeq, local.mirroredSeq ?? 0);
-      if (!member || after >= now) continue;
-      const rows = this.deps.store.journalEntries(host.id, { after, limit: 10_000 });
-      const entries = rows.flatMap((row) => this.sharedEntries(host, local, row));
-      // The cursor moves past every row read, readable or not, so a long unreadable run never
-      // stalls it (the same rule as a live view's push).
-      local.mirroredSeq = rows.length ? rows.at(-1)!.seq : now;
-      moved = true;
-      if (!entries.length) continue;
-      this.deps.store.transaction(() => {
-        for (const entry of entries)
-          appendConversationPhase(this.deps.store, member, 'shared-entry', entry);
-      });
-      this.deps.changed?.(member.id);
-    }
-    if (moved) this.threads.save(host, record);
+    if (host) for (const local of record.locals) this.mirrorTo(host, local);
+  }
+
+  private mirrorTo(host: Thread, local: LocalMemberRecord): void {
+    const { store } = this.deps;
+    const member = this.deps.thread(local.threadId);
+    const now = store.journalSeq(host.id);
+    const after = Math.max(local.fromSeq, local.mirroredSeq ?? 0);
+    if (!member || after >= now) return;
+    const rows = store.journalEntries(host.id, { after, limit: 10_000 });
+    const entries = rows.flatMap((row) => this.sharedEntries(host, local, row));
+    // The entries and how far it has heard go together: a write that fails repeats and loses nothing.
+    this.threads.change(host, (record) => {
+      for (const entry of entries) appendConversationPhase(store, member, 'shared-entry', entry);
+      // Past every row read, readable or not, so a long unreadable run never stalls it (the same rule
+      // as a live view's push).
+      const heard = localOf(record, member.id);
+      if (heard) heard.mirroredSeq = rows.at(-1)?.seq ?? now;
+    });
+    if (entries.length) this.deps.changed?.(member.id);
   }
 
   /** Mirrored entries not yet delivered to a turn of this member thread, oldest first. */

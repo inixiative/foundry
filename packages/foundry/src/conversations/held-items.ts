@@ -5,7 +5,11 @@
  */
 import { type ActionResolution, newId, type Thread } from '@inixiative/foundry-core';
 import { boundedText } from './bounded-text';
-import { appendConversationPhase, pendingHeldPhases } from './conversation-journal';
+import {
+  appendConversationPhase,
+  conversationPhasesOf,
+  pendingHeldPhases,
+} from './conversation-journal';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
 import type { JournalPump } from './journal-pump';
@@ -24,14 +28,17 @@ const HELD_OPTIONS = [
 const releasedText = (written: string, { action, input }: { action: string; input?: string }) =>
   action === 'edit' ? boundedText(input ?? '') : written;
 
+/** An unsettled item as it would leave: `cutOff` once released, when no answer from Kingdom was recorded. */
+type Unsettled = HeldRecord & { cutOff?: true };
+
 /** The owner's prompt for a held item: what would leave, and to whom. */
-function heldPrompt(held: HeldRecord) {
+function heldPrompt(held: Unsettled) {
   const { heldId, kind, text, to, toName, commission, accessId, remoteThreadId } = held;
   const name = toName ?? to?.id;
   const report = commission?.report === 'post' ? 'posts to the thread' : 'notifies only you';
   const what =
     kind === 'post'
-      ? `Post to conversation thread ${remoteThreadId} (access ${accessId})`
+      ? `${held.cutOff ? 'A restart cut this off; if it did arrive, it is not posted twice. ' : ''}Post to conversation thread ${remoteThreadId} (access ${accessId})`
       : commission
         ? `Ask ${name} for a task (its report ${report})`
         : `Send to ${name}`;
@@ -126,16 +133,23 @@ export class HeldItems {
     this.prompts.submit(heldId, { action, input }, surface);
   }
 
-  /** Held items no answer has settled, oldest first. */
+  /** Held items still unsettled, oldest first. */
   heldPending(threadId: string): HeldRecord[] {
     return pendingHeldPhases(this.deps.store, threadId).map(({ record }) => record);
   }
 
-  /** Raise every pending item's prompt again: at startup, it survives in the journal (§4.5). */
+  /** Raise every unsettled item's prompt again: at startup, it survives in the journal (§4.5). */
   raisePending(): void {
-    for (const { threadId, record } of pendingHeldPhases(this.deps.store)) {
+    const { store } = this.deps;
+    for (const { threadId, record } of pendingHeldPhases(store)) {
       const thread = this.deps.thread(threadId);
-      if (thread) this.raise(thread, record);
+      if (!thread) continue;
+      const match = { key: 'heldId', value: record.heldId };
+      const released = conversationPhasesOf(store, threadId, 'outbound-resolution', match).at(-1);
+      this.raise(
+        thread,
+        released ? { ...record, text: released.record.text, cutOff: true } : record,
+      );
     }
   }
 
@@ -201,9 +215,9 @@ export class HeldItems {
     this.threads.save(thread, record);
   }
 
-  private raise(thread: Thread, held: HeldRecord): void {
+  private raise(thread: Thread, held: Unsettled): void {
     this.prompts.ask(held.heldId, thread, heldPrompt(held), (resolution, surface) =>
-      this.answer(thread, held, resolution, surface),
+      this.answer(this.threads.live(thread), held, resolution, surface),
     );
   }
 
@@ -234,25 +248,27 @@ export class HeldItems {
       if (action === 'released') this.invite(thread, held, rowId, commission);
     });
     this.deps.journalChanged?.(thread);
-    if (action === 'released' && held.kind === 'post') await this.deliver(thread, held, text);
+    if (action === 'released' && held.kind === 'post')
+      await this.deliver(thread, { ...held, text });
     this.pump.pump(thread.id);
     this.deps.changed?.(thread.id);
   }
 
   /** Post a released item through its held Signet; Kingdom's answer is journalled either way. */
-  private async deliver(thread: Thread, held: HeldRecord, text: string): Promise<void> {
+  private async deliver(thread: Thread, held: HeldRecord): Promise<void> {
     let delivered: { executionId?: string; error?: string };
     try {
       delivered = this.deps.deliverPost
-        ? await this.deps.deliverPost({ ...held, text })
+        ? await this.deps.deliverPost(held)
         : { error: 'No Kingdom access is configured to post with' };
     } catch (error) {
       delivered = { error: (error as Error).message };
     }
-    appendConversationPhase(this.deps.store, thread, 'outbound-delivered', {
+    const live = this.threads.live(thread);
+    appendConversationPhase(this.deps.store, live, 'outbound-delivered', {
       heldId: held.heldId,
       ...delivered,
     });
-    this.deps.journalChanged?.(thread);
+    this.deps.journalChanged?.(live);
   }
 }

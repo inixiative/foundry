@@ -27,6 +27,11 @@ export class ConversationThreads {
     appendConversationPhase(this.deps.store, thread, 'conversation-control', row, turnId);
   }
 
+  /** The thread as it runs now: one brought back from the archive is another object, and a write through the old one archives it again. */
+  live(thread: Thread): Thread {
+    return this.deps.thread(thread.id) ?? thread;
+  }
+
   requireThread(threadId: string): Thread {
     const thread = this.deps.thread(threadId);
     if (!thread) throw Error('Thread not found');

@@ -47,6 +47,7 @@ export class ConversationService implements ConversationWrapper {
     this.unsubscribe?.();
     this.parts.held.prompts.withdrawAll();
     this.parts.hands.prompts.withdrawAll();
+    this.parts.controls.prompts.withdrawAll();
   }
 
   /** At startup: held items and raised hands ask the owner again, and local members catch up. */

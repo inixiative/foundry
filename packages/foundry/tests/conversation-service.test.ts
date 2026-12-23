@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { ContextStack, Thread } from '@inixiative/foundry-core';
+import type { HeldRecord } from '../src/conversations/types';
 import { conversationFixture as fixture, signet } from './helpers/conversation-service';
 import { conversationGrant, conversationScope } from './helpers/kingdom-installation';
 
@@ -373,4 +374,101 @@ test("the floor of one thread moving leaves another's raised hands alone", () =>
   f.floor(jobco, { action: 'request' }, 'main:2');
   f.service.setFloor('main', 'talk');
   expect(f.queue.pending()).toMatchObject([{ threadId: 'main:2' }]);
+});
+
+test('a released kingdom_post cut off by a restart is put to the owner again, as he released it', async () => {
+  const sent: HeldRecord[] = [];
+  let stopping = true;
+  const f = fixture(['main'], {
+    deliverPost: async (record) => {
+      sent.push(record);
+      return stopping ? new Promise(() => {}) : { executionId: 'x' };
+    },
+  });
+  f.service.holdPost('main', { accessId: 'a', remoteThreadId: 't', text: 'we start Monday' });
+  const answer = (action: string, input?: string) => {
+    f.queue.resolve(f.queue.pending()[0]!.id, action, { by: 'human', input });
+    return tick();
+  };
+  await answer('edit', 'we start Tuesday');
+  f.service.dispose();
+  stopping = false;
+  const restarted = f.make();
+  restarted.raisePending();
+  expect(f.queue.pending()[0]?.message).toContain('A restart cut this off');
+  await answer('release');
+  expect(sent.map(({ text }) => text)).toEqual(['we start Tuesday', 'we start Tuesday']);
+  // The same post id, so the far side keeps one.
+  expect(sent[1]!.postId).toBe(sent[0]!.postId);
+  restarted.raisePending();
+  expect(f.queue.pending()).toEqual([]);
+});
+
+/** A thread that can come back from the archive, as `ViewerThreadDirectory.reopen` brings it: another live Thread in its place. */
+function reopening() {
+  const f = fixture(['main'], {
+    canReopen: () => true,
+    reopen: () => {
+      const live = new Thread('main', new ContextStack());
+      live.meta.status = 'waiting';
+      f.threads.set('main', live);
+      f.store.saveThread(live);
+    },
+  });
+  const archive = () => {
+    f.main().archive();
+    f.store.saveThread(f.main());
+  };
+  const status = () => f.store.threads().find((thread) => thread.id === 'main')?.meta.status;
+  return { f, archive, status };
+}
+
+test('a prompt answered after its thread came back does not archive the thread again', async () => {
+  const { f, archive, status } = reopening();
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  f.service.send('main', jobco.signetId, 'the plan');
+  archive();
+  f.post(jobco, 'are you there?');
+  expect(status()).toBe('waiting');
+  f.queue.resolve(f.queue.pending()[0]!.id, 'release', { by: 'human' });
+  await tick();
+  expect(status()).toBe('waiting');
+});
+
+test('an aside promoted on an archived thread leaves it open', () => {
+  const { f, archive, status } = reopening();
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  f.post(jobco, 'one more thing', [], { aside: true });
+  archive();
+  f.service.promoteAside('main', f.service.view('main').asides[0]!.id);
+  expect(status()).toBe('waiting');
+});
+
+test('stopping the wrapper withdraws the confirmations it asked for', async () => {
+  const f = fixture();
+  f.service.agentControl('main', { action: 'floor', floor: 'conch' });
+  f.service.dispose();
+  await tick();
+  expect(f.queue.pending()).toEqual([]);
+});
+
+test('a mirror that fails for one local member repeats nothing to another', () => {
+  const f = fixture(['main', 'codex', 'claude']);
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.service.joinLocal('main', 'claude', 'Claude');
+  f.store.beginTurn(f.main(), 'turn_1', 'hello both');
+  const append = f.store.appendPhase.bind(f.store);
+  f.store.appendPhase = (thread, ...rest) => {
+    if (thread.id === 'claude') throw Error('disk full');
+    return append(thread, ...rest);
+  };
+  expect(() => f.service.pump('main')).toThrow('disk full');
+  f.store.appendPhase = append;
+  f.service.pump('main');
+  for (const id of ['codex', 'claude'])
+    expect(f.store.phasesOf(id, 'shared-entry')).toHaveLength(1);
 });
