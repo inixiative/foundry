@@ -344,7 +344,10 @@ export interface MemberPostRecord {
   executionId?: string;
   /** The grant revision the post's frame carried (a Signet member's post). */
   acceptedRevision?: number;
-  /** The conversation permissions that frame carried: what a member there by a scope row holds. */
+  /**
+   * The conversation permissions a Signet member's post was admitted under: that frame's, or what the
+   * member held when the owner promoted its aside.
+   */
   permissions?: ConversationPermission[];
   inReplyTo?: string;
   /** The turn the post opened (`delivery: 'turn'`). */

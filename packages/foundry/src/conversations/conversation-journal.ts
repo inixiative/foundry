@@ -69,6 +69,16 @@ export function authoredPhase<P extends 'member-post' | 'aside'>(
   );
 }
 
+/** The entry at one journal seq of a thread, if it holds one. */
+export function journalEntryAt(
+  store: LocalSessionStore,
+  threadId: string,
+  seq: number,
+): JournalEntry | undefined {
+  const [entry] = store.journalEntries(threadId, { after: seq - 1, limit: 1 });
+  return entry?.seq === seq ? entry : undefined;
+}
+
 /** A journal entry's record when it is a row of this conversation phase. */
 export const conversationRecordOf = <P extends ConversationPhase>(
   entry: JournalEntry,

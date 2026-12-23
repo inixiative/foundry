@@ -143,9 +143,8 @@ export class Admission {
         ? { posts: 'instructions' as const }
         : {}),
       ...(post.executionId ? { executionId: post.executionId } : {}),
-      ...(post.acceptedRevision !== undefined
-        ? { acceptedRevision: post.acceptedRevision, permissions: [...post.permissions] }
-        : {}),
+      ...(post.acceptedRevision !== undefined ? { acceptedRevision: post.acceptedRevision } : {}),
+      ...(post.member.kind === 'signet' ? { permissions: [...post.permissions] } : {}),
       ...(post.inReplyTo ? { inReplyTo: post.inReplyTo } : {}),
       ...(delivery === 'turn' ? { turnId: newId('turn') } : {}),
     };
