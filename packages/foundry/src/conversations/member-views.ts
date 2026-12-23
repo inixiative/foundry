@@ -11,7 +11,6 @@ import type {
 import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import { conchOf } from './floor-rules';
 import type { LiveViews } from './live-views';
 import { localMember, ownersClient, signetMember } from './member-keys';
 import type { ConversationServiceDeps } from './service-deps';
@@ -121,7 +120,7 @@ export class MemberViews {
       });
     }
     const viewing = new Set(this.views.on(threadId).map((view) => view.signetId));
-    const holder = record ? conchOf(record)?.to : undefined;
+    const holder = thread ? this.rules.floorState(thread).holder : null;
     return [...known].map(([key, view]) => {
       const { member } = view;
       const present =
@@ -132,7 +131,7 @@ export class MemberViews {
         ...view,
         present,
         lastSeen: seenAt ? new Date(seenAt).toISOString() : null,
-        holdsConch: sameMember(holder ?? null, member),
+        holdsConch: sameMember(holder, member),
       };
     });
   }

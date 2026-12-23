@@ -45,8 +45,8 @@ export class ConversationService implements ConversationWrapper {
 
   dispose(): void {
     this.unsubscribe?.();
-    this.parts.held.prompts.withdraw();
-    this.parts.hands.prompts.withdraw();
+    this.parts.held.prompts.withdrawAll();
+    this.parts.hands.prompts.withdrawAll();
   }
 
   /** At startup: held items and raised hands ask the owner again, and local members catch up. */
@@ -56,7 +56,7 @@ export class ConversationService implements ConversationWrapper {
       // A restart: mirror what local members missed, and wake who should answer.
       this.pump(threadId);
       const thread = this.deps.thread(threadId);
-      if (thread) this.parts.hands.raiseStanding(thread);
+      if (thread) this.parts.hands.settle(thread);
     }
   }
 

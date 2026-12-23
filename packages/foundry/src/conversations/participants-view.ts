@@ -101,7 +101,7 @@ export class ParticipantsView {
       ...this.asides.asides(threadId),
       held: this.held.heldPending(threadId).map((held) => ({
         ...held,
-        promptId: this.held.prompts.get(held.heldId)?.promptId ?? null,
+        promptId: this.held.prompts.promptId(held.heldId) ?? null,
       })),
     };
   }

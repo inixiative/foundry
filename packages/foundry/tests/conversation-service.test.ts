@@ -220,3 +220,157 @@ test("a revoked member's notes are withdrawn at once, and a stop meanwhile rejec
   process.off('unhandledRejection', caught);
   expect({ taken: taken.length, unhandled: unhandled.length }).toEqual({ taken: 0, unhandled: 0 });
 });
+
+test('a member passing the conch to a local member wakes it', () => {
+  const f = fixture(['main', 'codex']);
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.service.giveConch('main', { kind: 'signet', id: jobco.signetId });
+  f.post(jobco, 'Codex, take it from here');
+  f.floor(jobco, { action: 'pass', to: { kind: 'local', id: 'codex' } });
+  expect(f.service.view('main').floor.holder).toEqual({ kind: 'local', id: 'codex' });
+  expect(f.woken()).toEqual(['codex']);
+});
+
+test('letting the agents speak again wakes the local member that waited', () => {
+  const f = fixture(['main', 'codex']);
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.service.setAgents('main', 'silent');
+  f.post(jobco, 'what do you think, Codex?');
+  f.service.setAgents('main', null);
+  expect(f.woken()).toEqual(['codex']);
+});
+
+test('people talking while the agents listen spend no agent turns, one short of the bound', () => {
+  const f = fixture();
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  for (let i = 0; i < 5; i++) f.post(jobco, `post ${i}`);
+  f.service.setAgents('main', 'silent');
+  f.post(jobco, 'just us talking');
+  expect(f.service.view('main')).toMatchObject({ depth: { count: 5, max: 6 }, paused: null });
+  expect(f.post(jobco, 'still talking')).toMatchObject({ ok: true });
+});
+
+test('the holder cannot start its hold again by passing the conch to itself', () => {
+  const f = fixture();
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  const me = { kind: 'signet' as const, id: jobco.signetId };
+  f.service.giveConch('main', me);
+  const soon = new Date(Date.now() + 5_000).toISOString();
+  const record = f.record();
+  record.invitations[0]!.expiresAt = soon;
+  f.store.saveConversation(f.main(), record);
+  f.floor(jobco, { action: 'pass', to: me });
+  expect(f.service.view('main').floor.expiresAt).toBe(soon);
+});
+
+test('the holder asking for the conch it holds raises no hand', () => {
+  const f = fixture();
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.giveConch('main', { kind: 'signet', id: jobco.signetId });
+  f.floor(jobco, { action: 'request' });
+  expect(f.queue.pending()).toEqual([]);
+  expect(f.service.view('main').requests).toEqual([]);
+});
+
+test('a retry of an admitted post is a duplicate, whatever the worker is now', () => {
+  let gates = true;
+  const f = fixture(['main'], { gatesEachCall: () => gates });
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  const postId = Bun.randomUUIDv7();
+  f.post(jobco, 'hello', [], { postId });
+  gates = false; // the owner moved the thread to Codex
+  expect(f.post(jobco, 'hello', [], { postId })).toMatchObject({ result: { duplicate: true } });
+});
+
+test('the participants list and the floor agree on who holds the conch', () => {
+  let floor = 'conch';
+  const project = () => ({ path: tmpdir(), conversations: { floor } }) as never;
+  const f = fixture(['main'], { project });
+  const work = new Thread('work', new ContextStack());
+  work.meta.projectId = 'p1';
+  f.threads.set('work', work);
+  f.store.saveThread(work);
+  const jobco = signet('JobCo', ['work']);
+  f.snapshot([jobco]);
+  f.service.giveConch('work', { kind: 'signet', id: jobco.signetId });
+  floor = 'talk'; // the owner changes the project's setting
+  const view = f.service.view('work');
+  expect(view.floor.holder).toBeNull();
+  expect(view.members.some((member) => member.holdsConch)).toBe(false);
+});
+
+test("a local member called main has its own voice, not the host agent's", () => {
+  const f = fixture(['work', 'main']);
+  f.service.joinLocal('work', 'main');
+  f.service.setVoice('work', 'main', 'listening');
+  const view = f.service.view('work');
+  expect([view.hostVoice, view.members[0]!.voice]).toEqual(['speaking', 'listening']);
+});
+
+test('blank text is refused, as a post and as an aside', () => {
+  const f = fixture();
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  expect(f.post(jobco, '  ', ['member.wake'])).toMatchObject({ ok: false });
+  expect(f.post(jobco, '  ', [], { aside: true })).toMatchObject({ ok: false });
+});
+
+test('an observed subagent thread refuses a read as it refuses a post', () => {
+  const f = fixture();
+  f.main().meta.spawn = { observed: true } as never;
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  expect(f.post(jobco, 'hi')).toMatchObject({ refusal: 'unknown_thread' });
+  expect(f.read(jobco, ['member.log'])).toMatchObject({ refusal: 'unknown_thread' });
+});
+
+test('a local member is not woken for a post the depth bound would refuse', () => {
+  const f = fixture(['main', 'codex']);
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.service.setVoice('main', 'Codex', 'listening');
+  for (let i = 0; i < 5; i++) f.post(jobco, `post ${i}`);
+  f.service.setVoice('main', 'Codex', 'speaking');
+  for (const _ of f.woken()) f.service.postFromLocal('codex', 'my two cents');
+});
+
+test('give_conch where there is no conch is refused, not put to the owner', () => {
+  const f = fixture();
+  f.snapshot([signet('JobCo', ['main'])]);
+  f.service.setFloor('main', 'talk');
+  expect(() => f.service.agentControl('main', { action: 'conch', member: 'JobCo' })).toThrow();
+});
+
+test('an answer a prompt does not offer settles nothing: the owner is asked again', async () => {
+  const f = fixture();
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.floor(jobco, { action: 'request' });
+  const [asked] = f.queue.pending();
+  f.queue.resolve(asked!.id, 'sure', { by: 'human' });
+  await tick();
+  expect(f.queue.pending()).toMatchObject([{ message: 'JobCo asks for the conch.' }]);
+});
+
+test("the floor of one thread moving leaves another's raised hands alone", () => {
+  const f = fixture(['main', 'main:2']);
+  const jobco = signet('JobCo', ['main', 'main:2']);
+  f.snapshot([jobco]);
+  f.floor(jobco, { action: 'request' }, 'main:2');
+  f.service.setFloor('main', 'talk');
+  expect(f.queue.pending()).toMatchObject([{ threadId: 'main:2' }]);
+});

@@ -4,7 +4,7 @@
  * @partOf feature:conversations
  */
 import type { Thread } from '@inixiative/foundry-core';
-import type { ConversationRules } from './conversation-rules';
+import { agentTurns, type ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
 import { takeFloor } from './floor-rules';
 import { hostName } from './host-name';
@@ -97,7 +97,7 @@ export class LocalWakes {
   }
 
   /**
-   * Never while the conversation is paused or at its depth bound. A send addressed to it always
+   * Never while the conversation is paused or an answer would go past its depth bound. A send addressed to it always
    * wakes it; anything else only while it speaks, its posts wake the host, and the floor would
    * admit a post from it now.
    */
@@ -108,10 +108,11 @@ export class LocalWakes {
     addressed: boolean,
   ): boolean {
     const settings = this.rules.settings(host, record);
-    if (this.rules.paused(host.id, record)) return false;
-    if (this.rules.depth(host.id, record) + 1 > settings.maxAgentTurns) return false;
-    if (addressed) return true;
     const me = localMember(local.threadId);
+    const answer = agentTurns(this.rules.arrival(record, settings, me, local.permissions));
+    if (this.rules.paused(host.id, record)) return false;
+    if (this.rules.depth(host.id, record) + answer > settings.maxAgentTurns) return false;
+    if (addressed) return true;
     return (
       this.rules.voice(record, settings, memberKey(me)) === 'speaking' &&
       memberDelivery(local.permissions) === 'turn' &&

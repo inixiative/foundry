@@ -82,7 +82,7 @@ export class LocalMembers {
       });
     });
     this.memberIndex = null;
-    this.hands.settleHands(host.id);
+    this.hands.settle(host);
     this.deps.changed?.(host.id);
     this.deps.changed?.(memberThreadId);
   }

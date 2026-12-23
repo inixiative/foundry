@@ -17,6 +17,8 @@ const FLOOR_REQUEST_OPTIONS = [
   { id: 'not-now', label: 'Not now' },
 ] as const;
 
+type FloorRequest = ConversationRecord['requests'][number];
+
 const handKey = (threadId: string, member: ConversationMember) =>
   `${threadId}:${memberKey(member)}`;
 
@@ -34,13 +36,21 @@ export class RaisedHands {
   }
 
   /**
-   * A raised hand is attention (§4.8): a Needs-you prompt beside the request the record keeps.
-   * "Give it" runs the owner's own pass; "Not now" drops the request. Raised again at startup.
+   * The prompts follow the requests the record keeps: one raised for each that stands (at startup
+   * too), and withdrawn once it doesn't (the conch moved, the mode changed).
    */
-  raiseHand(
-    thread: Thread,
-    { member, displayName }: { member: ConversationMember; displayName: string },
-  ): void {
+  settle(thread: Thread): void {
+    const standing = this.standing(thread);
+    const kept = new Set(standing.map(({ member }) => handKey(thread.id, member)));
+    this.prompts.withdrawBut(thread.id, kept);
+    for (const request of standing) this.raise(thread, request);
+  }
+
+  /**
+   * A raised hand is attention (§4.8): a Needs-you prompt beside the request. "Give it" runs the
+   * owner's own pass; "Not now" drops the request.
+   */
+  private raise(thread: Thread, { member, displayName }: FloorRequest): void {
     this.prompts.ask(
       handKey(thread.id, member),
       thread,
@@ -51,27 +61,13 @@ export class RaisedHands {
       },
       ({ action }) => {
         if (action === 'give') this.giveConch(thread.id, member);
-        else if (action === 'not-now') this.dropRequest(thread.id, member);
+        else this.dropRequest(thread.id, member);
       },
     );
   }
 
-  /** Raise every standing request that has no prompt: at startup, and after a snapshot. */
-  raiseStanding(thread: Thread): void {
-    for (const request of this.standing(thread)) this.raiseHand(thread, request);
-  }
-
-  /** Withdraw the prompts of hands the record no longer holds (the conch moved, the mode changed). */
-  settleHands(threadId: string): void {
-    const thread = this.deps.thread(threadId);
-    const standing = thread
-      ? this.standing(thread).map((request) => handKey(threadId, request.member))
-      : [];
-    this.prompts.withdraw((key) => key.startsWith(`${threadId}:`) && !standing.includes(key));
-  }
-
   /** The requests that stand: a request means something only while the floor is the conch. */
-  private standing(thread: Thread): ConversationRecord['requests'] {
+  private standing(thread: Thread): FloorRequest[] {
     const record = this.threads.record(thread.id);
     return this.rules.settings(thread, record).floor === 'conch' ? record.requests : [];
   }

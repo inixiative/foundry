@@ -14,16 +14,20 @@ import {
 import { relayedOperationRefusal, relayedOperationResult } from '@inixiative/signet';
 import type { TurnRequest } from '../turns/turn-service';
 import { appendConversationPhase, authoredPhase } from './conversation-journal';
-import type { ConversationRules } from './conversation-rules';
+import { agentTurns, type ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
 import { takeFloor } from './floor-rules';
 import type { JournalPump } from './journal-pump';
-import { memberDelivery } from './membership';
 import { namedSend } from './named-send';
 import { Refusal } from './refusal';
 import type { ConversationServiceDeps } from './service-deps';
 import { startTurn } from './start-turn';
-import { type MemberPostRecord, memberKey } from './types';
+import {
+  type ConversationRecord,
+  type ConversationSettings,
+  type MemberPostRecord,
+  memberKey,
+} from './types';
 
 /** One post as its member sent it. */
 interface IncomingPost {
@@ -39,6 +43,29 @@ interface IncomingPost {
 
 /** What the admission transaction decided; `admitted` is missing when the post was already here. */
 type Decision = { refusal: ThreadRefusal } | { seq: number; admitted?: MemberPostRecord };
+
+/** The post as the journal keeps it: who, what, how it arrives, and what it was admitted under. */
+const postRecord = (
+  post: IncomingPost,
+  arrival: Pick<MemberPostRecord, 'delivery' | 'silent'>,
+  commission: 'post' | 'notify' | undefined,
+): MemberPostRecord => ({
+  postId: post.postId,
+  member: post.member,
+  memberKey: memberKey(post.member),
+  displayName: post.displayName,
+  text: post.text,
+  ...arrival,
+  ...(commission === 'notify' ? { notify: true } : {}),
+  ...(post.member.kind === 'signet' ? { permissions: [...post.permissions] } : {}),
+  ...(post.member.kind === 'signet' && post.permissions.includes('agent.instruct')
+    ? { posts: 'instructions' as const }
+    : {}),
+  ...(post.executionId ? { executionId: post.executionId } : {}),
+  ...(post.acceptedRevision !== undefined ? { acceptedRevision: post.acceptedRevision } : {}),
+  ...(post.inReplyTo ? { inReplyTo: post.inReplyTo } : {}),
+  ...(arrival.delivery === 'turn' ? { turnId: newId('turn') } : {}),
+});
 
 const turnRequest = (threadId: string, post: MemberPostRecord, turnId: string): TurnRequest => ({
   threadId,
@@ -71,21 +98,9 @@ export class Admission {
    * member's on this conversation: the frame's, or a local member's record.
    */
   admitPost(thread: Thread, post: IncomingPost): RelayedOperationOutcomeOf<'thread.prompt'> {
-    const outside = post.member.kind === 'signet';
-    // A member whose word may not have the agent act freely needs a gate before every tool call
-    // (§4.12); a worker without one never hears them, rather than failing at launch.
-    if (
-      outside &&
-      conversationActLevel(post.permissions) !== 'full' &&
-      this.deps.gatesEachCall?.(thread) === false
-    )
-      return relayedOperationRefusal(
-        'failed',
-        `This thread runs on ${thread.meta.worker ?? 'a worker'}, which cannot ask before each tool call, so it takes posts only from members who may have its agent act freely.`,
-      );
     let decided: Decision;
     try {
-      decided = this.deps.store.transaction(() => this.decide(thread, post, outside));
+      decided = this.deps.store.transaction(() => this.decide(thread, post));
     } catch (error) {
       if (error instanceof Refusal) return relayedOperationRefusal(error.refusal, error.message);
       throw error;
@@ -103,74 +118,80 @@ export class Admission {
   }
 
   /** Inside the admission transaction: refused, already here, or recorded (and its turn accepted). */
-  private decide(thread: Thread, post: IncomingPost, outside: boolean): Decision {
-    const prior = authoredPhase(
-      this.deps.store,
-      thread.id,
-      'member-post',
-      post.member,
-      post.postId,
-    );
-    if (prior) return { seq: this.deps.store.phaseSeq(prior.id) ?? 0 };
+  private decide(thread: Thread, post: IncomingPost): Decision {
+    const { store } = this.deps;
+    const prior = authoredPhase(store, thread.id, 'member-post', post.member, post.postId);
+    if (prior) return { seq: store.phaseSeq(prior.id) ?? 0 };
+    this.requireGate(thread, post);
     const record = this.threads.record(thread.id);
     const settings = this.rules.settings(thread, record);
-    if (this.rules.paused(thread.id, record)) return { refusal: 'conversation_paused' };
-    // A post that wakes the agent is two agent turns: the member's, and the agent's answer. A
-    // post that would go past the bound is refused, and the conversation pauses.
-    const depth = this.rules.depth(thread.id, record);
-    // A listening host agent hears everything and is woken by nothing: a post is a note (§4.9
-    // M7, §4.11 point 1).
-    const hostListening = this.rules.voice(record, settings, 'host') === 'listening';
-    const delivery = hostListening ? 'note' : memberDelivery(post.permissions);
-    const after = depth + (delivery === 'turn' ? 2 : 1);
-    if (after > settings.maxAgentTurns) {
-      // At the bound the conversation pauses; a `turn` post with one turn left is refused
-      // alone, so a note may still take that turn.
-      if (depth >= settings.maxAgentTurns) this.rules.pause(thread, record, 'depth');
-      return { refusal: 'conversation_paused' };
-    }
-    const floor = takeFloor(record, settings, post.member, post.inReplyTo);
-    if (floor.refusal) {
-      // A conch that lapsed at this admission is the host's now, refused or not.
-      if (floor.changed) this.threads.save(thread, record);
-      return { refusal: floor.refusal };
-    }
-    // A reply naming a notify commission whose invitation is gone (expired, already used) would
-    // otherwise go public under talk; it never posts (round 5, M1).
-    if (
-      !floor.commission &&
-      namedSend(this.deps.store, thread.id, post.inReplyTo, post.member)?.commission?.report ===
-        'notify'
-    )
-      return { refusal: 'not_invited' };
-    if (record.sharedFromSeq === undefined && outside)
-      record.sharedFromSeq = this.deps.store.journalSeq(thread.id);
-    const admitted: MemberPostRecord = {
-      postId: post.postId,
-      member: post.member,
-      memberKey: memberKey(post.member),
-      displayName: post.displayName,
-      text: post.text,
-      delivery,
-      // People talking while the agents listen spend no agent turns; an agent's post always does.
-      ...(hostListening && post.member.kind === 'signet' ? { silent: true } : {}),
-      ...(floor.commission === 'notify' ? { notify: true } : {}),
-      ...(outside && post.permissions.includes('agent.instruct')
-        ? { posts: 'instructions' as const }
-        : {}),
-      ...(post.executionId ? { executionId: post.executionId } : {}),
-      ...(post.acceptedRevision !== undefined ? { acceptedRevision: post.acceptedRevision } : {}),
-      ...(post.member.kind === 'signet' ? { permissions: [...post.permissions] } : {}),
-      ...(post.inReplyTo ? { inReplyTo: post.inReplyTo } : {}),
-      ...(delivery === 'turn' ? { turnId: newId('turn') } : {}),
-    };
-    const { store } = this.deps;
+    const arrival = this.rules.arrival(record, settings, post.member, post.permissions);
+
+    const depth = this.withinDepth(thread, record, settings, agentTurns(arrival));
+    if (!depth) return { refusal: 'conversation_paused' };
+    const floor = this.onFloor(thread, record, settings, post);
+    if (floor.refusal) return { refusal: floor.refusal };
+
+    if (post.member.kind === 'signet') record.sharedFromSeq ??= store.journalSeq(thread.id);
+    const admitted = postRecord(post, arrival, floor.commission);
     const seq = store.phaseSeq(appendConversationPhase(store, thread, 'member-post', admitted))!;
-    if (after >= settings.maxAgentTurns) this.rules.pause(thread, record, 'depth');
+    if (depth.reached) this.rules.pause(thread, record, 'depth');
     else this.threads.save(thread, record);
     // A turn not accepted throws, which takes the post back.
     if (admitted.turnId) startTurn(this.deps, turnRequest(thread.id, admitted, admitted.turnId));
     return { seq, admitted };
+  }
+
+  /**
+   * A member whose word may not have the agent act freely needs a gate before every tool call
+   * (§4.12); a worker without one never hears them, rather than failing at launch.
+   */
+  private requireGate(thread: Thread, { member, permissions }: IncomingPost): void {
+    if (member.kind !== 'signet' || conversationActLevel(permissions) === 'full') return;
+    if (this.deps.gatesEachCall?.(thread) !== false) return;
+    throw new Refusal(
+      'failed',
+      `This thread runs on ${thread.meta.worker ?? 'a worker'}, which cannot ask before each tool call, so it takes posts only from members who may have its agent act freely.`,
+    );
+  }
+
+  /**
+   * Whether the post fits the bound (§4.4), and whether it reaches it, which pauses the conversation.
+   * With one turn left a post that wakes the agent is refused alone, so a note may still take it.
+   */
+  private withinDepth(
+    thread: Thread,
+    record: ConversationRecord,
+    settings: ConversationSettings,
+    turns: number,
+  ): { reached: boolean } | undefined {
+    if (this.rules.paused(thread.id, record)) return undefined;
+    if (!turns) return { reached: false };
+    const depth = this.rules.depth(thread.id, record);
+    const after = depth + turns;
+    if (after <= settings.maxAgentTurns) return { reached: after === settings.maxAgentTurns };
+    if (depth >= settings.maxAgentTurns) this.rules.pause(thread, record, 'depth');
+    return undefined;
+  }
+
+  private onFloor(
+    thread: Thread,
+    record: ConversationRecord,
+    settings: ConversationSettings,
+    post: IncomingPost,
+  ): Pick<ReturnType<typeof takeFloor>, 'refusal' | 'commission'> {
+    const floor = takeFloor(record, settings, post.member, post.inReplyTo);
+    if (floor.refusal) {
+      // A conch that lapsed at this admission is the host's now, refused or not.
+      if (floor.changed) this.threads.save(thread, record);
+      return floor;
+    }
+    // A reply naming a notify commission whose invitation is gone (expired, already used) would
+    // otherwise go public under talk; it never posts (round 5, M1).
+    const named = namedSend(this.deps.store, thread.id, post.inReplyTo, post.member);
+    if (!floor.commission && named?.commission?.report === 'notify')
+      return { refusal: 'not_invited' };
+    return floor;
   }
 
   /** What an admitted post sets off: its thread back from the archive, the pump, the Wardens' pass on a note. */

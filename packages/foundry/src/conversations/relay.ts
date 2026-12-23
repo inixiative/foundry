@@ -73,6 +73,8 @@ export class Relay {
   ): RelayedOperationOutcomeOf<'thread.prompt'> {
     return this.onOpenThread(frame, (thread) => {
       const { input } = frame;
+      if (!input.text.trim())
+        return relayedOperationRefusal('invalid_request' as const, 'The text is empty');
       const owner = this.signets.isOwnerSignet(frame.signetId);
       const by = owner
         ? OWNER_AUTHOR
@@ -104,7 +106,8 @@ export class Relay {
   /** What a member may still do on a closed thread: read it, and answer a prompt it holds. */
   private onThread<O>(frame: MemberFrame, act: (thread: Thread) => O): O | Refused {
     const thread = this.deps.thread(frame.threadId);
-    if (!thread) return relayedOperationRefusal('unknown_thread' as const);
+    if (!thread || this.threads.closedReason(thread) === 'unknown_thread')
+      return relayedOperationRefusal('unknown_thread' as const);
     this.signets.noteFrame(frame);
     try {
       return act(thread);

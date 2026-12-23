@@ -84,8 +84,7 @@ export class HostedChanges {
     }
     const conchGone = this.rules.settings(thread, record).floor !== 'conch' && clearConch(record);
     if (unshared || conchGone) this.threads.save(thread, record);
-    this.hands.settleHands(threadId);
-    this.hands.raiseStanding(thread);
+    this.hands.settle(thread);
     if (unshared || conchGone) this.pump.pump(threadId);
   }
 
@@ -104,7 +103,7 @@ export class HostedChanges {
     const record = this.threads.record(thread.id);
     if (leaveFloor(record, gone)) {
       this.threads.save(thread, record);
-      this.hands.settleHands(thread.id);
+      this.hands.settle(thread);
     }
     const theirs = (post: MemberPostRecord) => post.memberKey === memberKey(gone);
     // The notes first, at once: stopping a turn takes a moment, and a turn starting meanwhile would

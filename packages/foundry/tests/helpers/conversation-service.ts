@@ -108,8 +108,10 @@ export function conversationFixture(ids = ['main'], over: Partial<ConversationSe
           threadId,
         ),
       ),
-    floor: (from: HostedSignet, floor: object): unknown =>
-      service.host().handlers['thread.floor']!(f.frame(from, 'thread.floor', { floor }, [])),
+    floor: (from: HostedSignet, floor: object, threadId = 'main'): unknown =>
+      service.host().handlers['thread.floor']!(
+        f.frame(from, 'thread.floor', { floor }, [], threadId),
+      ),
     read: (from: HostedSignet, permissions: Permissions, by = service): any =>
       by.read(f.frame(from, 'thread.read', {}, permissions)),
     texts: (from: HostedSignet, by = service): string[] =>

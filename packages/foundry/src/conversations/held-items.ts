@@ -20,12 +20,9 @@ const HELD_OPTIONS = [
   { id: 'withdraw', label: 'Withdraw' },
 ] as const;
 
-/** The text an answer gives (none: as written). Throws on an answer the prompt doesn't offer, and on an edit without text. */
-function editedText(action: string, input?: string): string | undefined {
-  if (!HELD_OPTIONS.some((option) => option.id === action))
-    throw Error(`${action} is not an answer this prompt offers`);
-  return action === 'edit' ? boundedText(input ?? '') : undefined;
-}
+/** The text an answer releases: an edit's own (which throws without one), else as written. */
+const releasedText = (written: string, { action, input }: { action: string; input?: string }) =>
+  action === 'edit' ? boundedText(input ?? '') : written;
 
 /** The owner's prompt for a held item: what would leave, and to whom. */
 function heldPrompt(held: HeldRecord) {
@@ -41,6 +38,7 @@ function heldPrompt(held: HeldRecord) {
   return {
     message: `${what}:\n${text}`,
     options: HELD_OPTIONS,
+    check: (answer: { action: string; input?: string }) => void releasedText(text, answer),
     meta: {
       conversationHeld: {
         heldId,
@@ -125,12 +123,7 @@ export class HeldItems {
    * Only a valid answer settles the prompt (the feedback service's `submit`).
    */
   submitHeld(heldId: string, action: string, input?: string, surface?: string): void {
-    const open = this.prompts.get(heldId);
-    if (!open) throw Error('No open prompt for this held item');
-    editedText(action, input);
-    if (surface) open.surface = surface;
-    if (!this.deps.queue?.resolve(open.promptId, action, { by: 'human', input }))
-      throw Error('The prompt was already answered');
+    this.prompts.submit(heldId, { action, input }, surface);
   }
 
   /** Held items no answer has settled, oldest first. */
@@ -209,8 +202,8 @@ export class HeldItems {
   }
 
   private raise(thread: Thread, held: HeldRecord): void {
-    this.prompts.ask(held.heldId, thread, heldPrompt(held), (resolution, open) =>
-      this.answer(thread, held, resolution, open.surface),
+    this.prompts.ask(held.heldId, thread, heldPrompt(held), (resolution, surface) =>
+      this.answer(thread, held, resolution, surface),
     );
   }
 
@@ -221,15 +214,7 @@ export class HeldItems {
     resolution: ActionResolution,
     surface: string | undefined,
   ): Promise<void> {
-    let text: string;
-    try {
-      text = editedText(resolution.action, resolution.input) ?? held.text;
-    } catch {
-      // An invalid answer from a surface that skipped validation settles nothing: ask again.
-      this.prompts.forget(held.heldId);
-      this.raise(thread, held);
-      return;
-    }
+    const text = releasedText(held.text, resolution);
     const action = resolution.action === 'withdraw' ? 'withdrawn' : 'released';
     const commission =
       held.commission && action === 'released'

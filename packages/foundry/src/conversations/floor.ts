@@ -50,12 +50,17 @@ export class Floor {
       if (error instanceof Refusal) return relayedOperationRefusal(error.refusal, error.message);
       throw error;
     }
-    const floor = this.rules.floorState(thread);
-    if (!refusal && frame.input.floor.action === 'request' && floor.mode === 'conch')
-      this.hands.raiseHand(thread, { member: me, displayName: frame.member.displayName });
-    this.hands.settleHands(thread.id);
+    this.moved(thread);
+    return refusal
+      ? relayedOperationRefusal(refusal)
+      : relayedOperationResult(this.rules.floorState(thread));
+  }
+
+  /** What follows any change of the floor: the raised hands, the views, and whoever may speak now. */
+  private moved(thread: Thread): void {
+    this.hands.settle(thread);
     this.deps.changed?.(thread.id);
-    return refusal ? relayedOperationRefusal(refusal) : relayedOperationResult(floor);
+    this.pump.pump(thread.id);
   }
 
   /** One member's floor action, decided in one transaction: null when it stands, else its refusal (§4.3). */
@@ -69,8 +74,9 @@ export class Floor {
     const settings = this.rules.settings(thread, record);
     if (dropLapsed(record)) this.threads.save(thread, record);
     if (settings.floor !== 'conch') return asked.action === 'request' ? null : 'floor_denied';
+    const holding = sameMember(conchOf(record)?.to ?? null, me);
     if (asked.action === 'request') {
-      if (record.requests.some((request) => sameMember(request.member, me))) return null;
+      if (holding || record.requests.some((request) => sameMember(request.member, me))) return null;
       const { displayName } = frame.member;
       record.requests.push({ member: me, displayName, at: new Date().toISOString() });
     } else if (asked.action === 'take') {
@@ -78,8 +84,10 @@ export class Floor {
       if (!frame.permissions.includes('member.take')) return 'floor_denied';
       moveConch(record, settings, me, me);
     } else {
-      if (!sameMember(conchOf(record)?.to ?? null, me)) return 'floor_denied';
+      if (!holding) return 'floor_denied';
       const to = asked.action === 'pass' && asked.to.kind !== 'owner' ? asked.to : null;
+      // Passed to itself it stays as it was: its time runs from when it was given (§4.3).
+      if (sameMember(to, me)) return null;
       if (to) this.requireMember(thread, record, to);
       moveConch(record, settings, to, me);
     }
@@ -101,9 +109,7 @@ export class Floor {
   /** `pass_conch`: the main agent passes the conch, only when `conch.agentMayPass` (§4.3). */
   passConch(threadId: string, member: string | null): string {
     const thread = this.threads.requireOpen(threadId);
-    const settings = this.rules.settings(thread, this.threads.record(thread.id));
-    if (settings.floor !== 'conch') throw Error('This conversation does not use the conch');
-    if (!settings.conch.agentMayPass)
+    if (!this.requireConch(thread).conch.agentMayPass)
       throw Error(
         'The owner has not let the agent pass the conch (conversations.conch.agentMayPass)',
       );
@@ -126,23 +132,28 @@ export class Floor {
           (invitation) => invitation.standing || invitation.commission,
         );
     });
-    this.hands.settleHands(threadId);
-    this.deps.changed?.(threadId);
-    this.pump.pump(threadId);
+    this.moved(thread);
+  }
+
+  /** The settings of a conversation that uses the conch; throws for any other. */
+  requireConch(
+    thread: Thread,
+    record: ConversationRecord = this.threads.record(thread.id),
+  ): ConversationSettings {
+    const settings = this.rules.settings(thread, record);
+    if (settings.floor !== 'conch') throw Error('This conversation does not use the conch');
+    return settings;
   }
 
   /** The owner gives the conch to a member, or takes it back (null: the host holds it). */
   giveConch(threadId: string, to: ConversationMember | null): void {
     const thread = this.threads.requireThread(threadId);
     this.threads.change(thread, (record) => {
-      const settings = this.rules.settings(thread, record);
-      if (settings.floor !== 'conch') throw Error('This conversation does not use the conch');
+      const settings = this.requireConch(thread, record);
       if (to) this.requireMember(thread, record, to);
       dropLapsed(record);
       moveConch(record, settings, to, OWNER_MEMBER);
     });
-    this.hands.settleHands(threadId);
-    this.deps.changed?.(threadId);
-    this.pump.pump(threadId);
+    this.moved(thread);
   }
 }

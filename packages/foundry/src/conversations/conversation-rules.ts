@@ -4,13 +4,26 @@
  * @partOf feature:conversations
  */
 import type { Thread } from '@inixiative/foundry-core';
+import type {
+  ConversationMember,
+  ConversationPermission,
+} from '@inixiative/integrations/contracts';
 import type { ConversationThreads } from './conversation-threads';
 import { conchOf } from './floor-rules';
 import type { MemberPosts } from './member-posts';
+import { memberDelivery } from './membership';
 import type { ConversationServiceDeps } from './service-deps';
 import { resolveConversationSettings } from './settings';
 import type { SignetMembers } from './signet-members';
-import type { ConversationRecord, ConversationSettings, Voice } from './types';
+import type { ConversationRecord, ConversationSettings, MemberPostRecord, Voice } from './types';
+
+type Arrival = Pick<MemberPostRecord, 'delivery' | 'silent'>;
+
+/** The agent turns a post spends (§4.4): its member's, and the agent's answer when it wakes it. */
+export function agentTurns({ delivery, silent }: Arrival): number {
+  if (silent) return 0;
+  return delivery === 'turn' ? 2 : 1;
+}
 
 /** The rules in effect on a thread now: its settings, floor, voices, pause and depth. */
 export class ConversationRules {
@@ -20,6 +33,24 @@ export class ConversationRules {
     private readonly threads: ConversationThreads,
     private readonly signets: SignetMembers,
   ) {}
+
+  /**
+   * What a post by this member becomes here (§4.2, §4.4). A listening host agent hears everything and
+   * is woken by nothing, so a post is a note (§4.9 M7); people talking meanwhile spend no agent
+   * turns, while an agent's post always does.
+   */
+  arrival(
+    record: ConversationRecord,
+    settings: ConversationSettings,
+    member: ConversationMember,
+    permissions: readonly ConversationPermission[],
+  ): Arrival {
+    const listening = this.voice(record, settings, 'host') === 'listening';
+    return {
+      delivery: listening ? 'note' : memberDelivery(permissions),
+      ...(listening && member.kind === 'signet' ? { silent: true as const } : {}),
+    };
+  }
 
   /** An agent's voice: the owner's setting for it, else the thread's `agents` default (§4.11). */
   voice(record: ConversationRecord, settings: ConversationSettings, key: string): Voice {
@@ -57,15 +88,13 @@ export class ConversationRules {
   }
 
   /**
-   * Agent turns since the owner last spoke (or resumed), from the journal (§4.4): each member post
-   * counts one, and a post that wakes the agent counts its answer too.
+   * Agent turns since the owner last spoke (or resumed), from the journal (§4.4).
    */
   depth(threadId: string, record: ConversationRecord): number {
     const from = Math.max(this.deps.store.lastOwnerSeq(threadId), record.resumedAtSeq ?? 0);
-    // People talking while the agents listen spend no agent turns (§4.9: silent until a marker).
     return this.posts
       .posts(threadId, from)
-      .reduce((count, { post }) => count + (post.silent ? 0 : post.delivery === 'turn' ? 2 : 1), 0);
+      .reduce((count, { post }) => count + agentTurns(post), 0);
   }
 
   floorState(thread: Thread) {

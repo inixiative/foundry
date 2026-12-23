@@ -60,6 +60,7 @@ export class OwnerSettings {
       else delete record.settings.agents;
     });
     this.deps.changed?.(threadId);
+    this.pump.pump(threadId);
   }
 
   /**
