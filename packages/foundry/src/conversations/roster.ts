@@ -5,11 +5,12 @@
  */
 import {
   type ConversationActLevel,
+  type ConversationOutbound,
   type ConversationPermission,
   conversationActLevel,
 } from '@inixiative/integrations/contracts';
 import { memberDelivery, memberReads } from './membership';
-import type { ConversationSettings } from './types';
+import type { ConversationSettings, Voice } from './types';
 
 /**
  * The roster in the main thread's context (docs/reference/CONVERSATIONS.md, "F1 follow-ups"): who
@@ -35,19 +36,19 @@ export interface RosterMember {
   /** What it holds on this conversation now (none while unlisted or stale). */
   permissions: readonly ConversationPermission[];
   /** The host's setting for sends to it (§4.5). */
-  outbound: 'review' | 'auto';
+  outbound: ConversationOutbound;
   /** An outside party: what its words are and what you may do on them are listed (§4.12). */
   outside?: boolean;
   /** It reaches this thread through a standing grant over this Foundry's conversations. */
   standing?: boolean;
   /** One of the owner's own agents on this machine (a local member), with its voice. */
-  local?: { voice: 'speaking' | 'listening' };
+  local?: { voice: Voice };
 }
 
 /** A conversation this thread is a local member of, as its own agent reads it. */
 export interface MembershipInput {
   hostName: string;
-  voice: 'speaking' | 'listening';
+  voice: Voice;
   floor: string;
 }
 
@@ -134,7 +135,7 @@ function memberLines(member: RosterMember): string[] {
 export function conversationRoster(
   members: readonly RosterMember[],
   memberOf: readonly MembershipInput[] = [],
-  hostVoice: 'speaking' | 'listening' = 'speaking',
+  hostVoice: Voice = 'speaking',
 ): string {
   const listed = members.filter((member) => member.listed);
   const former = members.filter((member) => !member.listed);

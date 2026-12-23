@@ -175,6 +175,10 @@ type Presented = { signetId: string; enrollmentId: string; integrationId: string
 export function mockKingdom(
   options: {
     websocket?: boolean;
+    /** False: its snapshots leave the hosted list out, as a Kingdom before conversations does. */
+    listsHosted?: boolean;
+    /** The Signet it lists in a shape this Foundry can't read. */
+    unreadable?: string;
     /** Approve every registration request as this owner shortly after it is made. */
     autoApprove?: string;
     onSignet?: (action: string, body: any, presented: Presented) => unknown;
@@ -212,15 +216,20 @@ export function mockKingdom(
     declinedAt: installation.declinedAt,
     inquiries: installation.inquiries,
     hostedSignetRequests: [],
-    hostedSignets: [...hosted.values()].flatMap((signet) => {
-      // Kingdom lists only the rows on the installation's own integrations.
-      const resources = signet.resources.filter(
-        (grant) =>
-          grant.resourceModel !== 'Project' &&
-          integrations.get(grant.integrationId)?.thumbprint === installation.thumbprint,
-      );
-      return resources.length ? [{ ...signet, resources }] : [];
-    }),
+    hostedSignets:
+      options.listsHosted === false
+        ? undefined
+        : [...hosted.values()].flatMap((signet) => {
+            // Kingdom lists only the rows on the installation's own integrations.
+            const resources = signet.resources.filter(
+              (grant) =>
+                grant.resourceModel !== 'Project' &&
+                integrations.get(grant.integrationId)?.thumbprint === installation.thumbprint,
+            );
+            if (!resources.length) return [];
+            const unreadable = signet.signetId === options.unreadable ? { revision: 'new' } : {};
+            return [{ ...signet, resources, ...unreadable }];
+          }),
     signets: [...signets.values()]
       .filter(
         (signet) =>

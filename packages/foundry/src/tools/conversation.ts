@@ -12,6 +12,7 @@ import type {
 } from '@inixiative/foundry-core';
 import { floorModeSchema, threadTextLimit } from '@inixiative/integrations/contracts';
 import { z } from 'zod';
+import type { AgentControl } from '../conversations/types';
 
 /** What the main agent's conversation tools reach: the thread's conversation wrapper. */
 export interface ConversationTools {
@@ -24,13 +25,7 @@ export interface ConversationTools {
     options?: { conversation?: string; inReplyTo?: string },
   ): string;
   /** The owner's plain-text instruction, carried out by his agent (gated on his own message). */
-  agentControl(
-    threadId: string,
-    control:
-      | { action: 'voice'; agent: string; voice: 'speaking' | 'listening' | null }
-      | { action: 'floor'; floor: 'talk' | 'speak-when-spoken-to' | 'conch' | null }
-      | { action: 'conch'; member: string | null },
-  ): string;
+  agentControl(threadId: string, control: AgentControl): string;
   /** Fork this thread now into a new top-level thread that carries its conversation (§4.11). */
   fork(threadId: string, options?: { name?: string; task?: string }): string;
 }

@@ -15,6 +15,7 @@ import {
   type ConversationPermission,
   conversationActLevel,
   conversationPermissionSchema,
+  type RelayedOperationOutcomeOf,
   type RelayedOperationRequestFrame,
 } from '@inixiative/integrations/contracts';
 import type { HostedSignet } from '@inixiative/signet';
@@ -200,7 +201,7 @@ function fixture(opts: {
   /** Kingdom relays a read from the member now: the host learns what it holds from the frame. */
   const seen = () => {
     const now = hosted.find((s) => s.signetId === member.signetId) ?? member;
-    return service!.read({
+    return service!.host().handlers['thread.read']!({
       type: 'operation.request',
       requestId: Bun.randomUUIDv7(),
       signetId: now.signetId,
@@ -694,7 +695,7 @@ test('a local member stored in the old shape is dropped with one logged line; me
     });
     expect(f.service.members(f.thread.id).some((m) => m.member.kind === 'local')).toBe(false);
     expect(f.service.roster(f.thread.id)).not.toContain('Old Codex');
-    f.service.pump(f.thread.id);
+    f.service.turnSettled(f.thread.id);
     f.service.turnSettled('thread_old');
     await f.turn('turn_1', 'still fine');
     const lines = warn.mock.calls.map((call) => String(call[0]));
@@ -712,7 +713,7 @@ test('each permission maps to the fact it replaced: log the whole view, wake a t
   expect(f.note('first, as data').ok).toBe(true);
   await f.turn('turn_1', 'owner speaks');
   const read = (permissions: ConversationPermission[]) =>
-    f.service.read({
+    f.service.host().handlers['thread.read']!({
       type: 'operation.request',
       requestId: Bun.randomUUIDv7(),
       signetId: f.member.signetId,
@@ -722,7 +723,7 @@ test('each permission maps to the fact it replaced: log the whole view, wake a t
       permissions,
       operation: 'thread.read',
       input: {},
-    });
+    }) as RelayedOperationOutcomeOf<'thread.read'>;
   const kinds = (outcome: ReturnType<typeof read>) =>
     outcome.ok ? outcome.result.entries.map((entry) => entry.kind) : [];
   // Without member.log: only its own posts. With it: the owner's messages too.
@@ -841,7 +842,7 @@ test('a member whose row grants every permission holds nothing before a frame; e
   );
   expect(f.service.members(f.thread.id)[0]?.listed).toBe(true);
   // A new frame under the new revision carrying agent.read restores it.
-  f.service.read({
+  f.service.host().handlers['thread.read']!({
     type: 'operation.request',
     requestId: Bun.randomUUIDv7(),
     signetId: revised.signetId,

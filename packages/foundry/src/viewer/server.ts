@@ -957,6 +957,7 @@ export function createViewer(config: ViewerConfig) {
       project: (id) => configStore.config.projects[id],
       joining: () => configStore.config.conversations,
       hosted: () => kingdom.hostedSignets(),
+      hostedUnread: () => kingdom.hostedUnread(),
       subscriptions: () => kingdom.threadSubscriptions(),
       events: eventStream,
       deliverPost: kingdomPostDelivery(config.tools),

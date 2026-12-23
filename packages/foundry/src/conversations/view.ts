@@ -12,15 +12,10 @@ import {
 } from '@inixiative/integrations/contracts';
 import { memberPostReception } from '../agents/chorus-reception';
 import type { JournalEntry } from '../persistence/local-session-store';
+import { conversationPhaseRecordOf } from './conversation-journal';
 import { memberReads } from './membership';
 import { quotedName } from './roster';
-import type {
-  AsideRecord,
-  HeldRecord,
-  HeldResolutionRecord,
-  MemberPostRecord,
-  SharedEntryRecord,
-} from './types';
+import type { HeldRecord, HeldResolutionRecord, SharedEntryRecord } from './types';
 
 /**
  * The read-off point (docs/reference/CONVERSATIONS.md §4.7): a member reads a view of the main
@@ -47,60 +42,51 @@ export function threadEntryOf(entry: JournalEntry): ThreadEntry | null {
       text: clip(message.content),
     };
   }
-  const at = new Date(entry.storedAt).toISOString();
-  if (entry.phase === 'aside') {
-    const aside = entry.record as unknown as AsideRecord;
-    return {
-      journalSeq: entry.seq,
-      at,
-      kind: 'aside',
-      member: aside.member,
-      text: clip(aside.text),
-    };
-  }
-  if (entry.phase === 'member-post') {
-    const post = entry.record as unknown as MemberPostRecord;
-    return {
-      journalSeq: entry.seq,
-      at,
-      kind: 'post',
-      member: post.member,
-      text: clip(post.text),
-    };
-  }
-  // A send is an entry once it is readable: written released (`auto`), or released by the owner.
-  const send = (
-    record: Pick<HeldRecord, 'kind' | 'to'> & {
-      commission?: { report: 'post' | 'notify'; expiresAt?: string };
-    },
-    text: string,
-  ): ThreadEntry | null =>
-    record.kind === 'send' && record.to
-      ? {
-          journalSeq: entry.seq,
-          at,
-          kind: 'send',
-          member: record.to,
-          ...(record.commission?.expiresAt
-            ? {
-                commission: {
-                  report: record.commission.report,
-                  expiresAt: record.commission.expiresAt,
-                },
-              }
-            : {}),
-          text: clip(text),
-        }
-      : null;
-  if (entry.phase === 'outbound-held') {
-    const record = entry.record as unknown as HeldRecord;
-    return record.status === 'released' ? send(record, record.text) : null;
-  }
-  if (entry.phase === 'outbound-resolution') {
-    const resolution = entry.record as unknown as HeldResolutionRecord;
-    return resolution.action === 'released' ? send(resolution, resolution.text) : null;
-  }
-  return null;
+  const row = { journalSeq: entry.seq, at: new Date(entry.storedAt).toISOString() };
+  const post = conversationPhaseRecordOf(entry, 'member-post');
+  if (post) return { ...row, kind: 'post', member: post.member, text: clip(post.text) };
+  const aside = conversationPhaseRecordOf(entry, 'aside');
+  if (aside) return { ...row, kind: 'aside', member: aside.member, text: clip(aside.text) };
+  const send = releasedSend(entry);
+  if (!send?.to) return null;
+  const { report, expiresAt } = send.commission ?? {};
+  return {
+    ...row,
+    kind: 'send',
+    member: send.to,
+    ...(report && expiresAt ? { commission: { report, expiresAt } } : {}),
+    text: clip(send.text),
+  };
+}
+
+/** A send as it left, once it is readable: written released (`auto`), or released by the owner. */
+export function releasedSend(entry: JournalEntry): HeldRecord | HeldResolutionRecord | undefined {
+  const held = conversationPhaseRecordOf(entry, 'outbound-held');
+  const answer = conversationPhaseRecordOf(entry, 'outbound-resolution');
+  const left = held?.status === 'released' ? held : answer?.action === 'released' ? answer : null;
+  return left?.kind === 'send' ? left : undefined;
+}
+
+/** Who reads the journal: what it holds there, and whether it is the owner (or his own agent). */
+export interface ThreadReader {
+  member: ConversationMember;
+  permissions: readonly ConversationPermission[];
+  owner: boolean;
+}
+
+/**
+ * One journal row as this reader may see it (§4.10): its permissions first, then the per-reader rules.
+ * The host agent's own messages are the owner's private side, so only his own client (the recipient
+ * Kingdom marks `owner`) reads them (M8). A report against a `notify` commission reaches only its
+ * author and the owner (M1).
+ */
+export function readableEntries(row: JournalEntry, reader: ThreadReader): ThreadEntry[] {
+  const entry = threadEntryOf(row);
+  if (!entry || !visibleTo(entry, reader)) return [];
+  if (reader.owner) return [entry];
+  if (entry.kind === 'agent') return [];
+  const notify = conversationPhaseRecordOf(row, 'member-post')?.notify;
+  return notify && !sameMember(entry.member, reader.member) ? [] : [entry];
 }
 
 /**
@@ -153,6 +139,10 @@ export function capView(
     truncated,
   };
 }
+
+/** A mirrored entry's identity in the member's thread: the host thread, and its journal seq there. */
+export const sharedEntryKey = (entry: Pick<SharedEntryRecord, 'hostThreadId' | 'hostSeq'>) =>
+  `${entry.hostThreadId}:${entry.hostSeq}`;
 
 /** A mirrored entry as the member's agent reads it: the owner's words as his, anyone else's as data. */
 export function sharedEntryText(entry: SharedEntryRecord): string {
