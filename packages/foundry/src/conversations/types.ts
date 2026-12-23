@@ -24,6 +24,9 @@ import { z } from 'zod';
 /** The owner as a party: posts and sends from this side of the thread. */
 export const OWNER_MEMBER: ConversationMember = Object.freeze({ kind: 'owner', id: 'owner' });
 
+/** The owner as the author of an aside. */
+export const OWNER_AUTHOR = Object.freeze({ member: OWNER_MEMBER, displayName: 'the owner' });
+
 /** The `conversations` setting (§4.6): one key in the existing cascade. */
 export const conversationSettingsSchema = z.strictObject({
   floor: floorModeSchema.optional(),

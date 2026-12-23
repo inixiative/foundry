@@ -5,6 +5,8 @@ import { UNKNOWN_HOSTED } from '../src/providers/kingdom-installation-connection
 import { conversationFixture as fixture, signet } from './helpers/conversation-service';
 import { conversationGrant, conversationScope } from './helpers/kingdom-installation';
 
+const tick = () => Bun.sleep(5);
+
 test('a member revoked mid-turn, heard through a relay, still makes the turn ask', () => {
   const f = fixture(['main', 'codex']);
   const jobco = signet('JobCo', ['main']);
@@ -100,4 +102,48 @@ test('a promoted aside is gated at what its member holds', () => {
   expect(f.service.turnActors('main', f.accepted[0]!.turnId)).toMatchObject([
     { permissions: ['member.wake', 'agent.read'] },
   ]);
+});
+
+test('an outside member cannot release the send held for the owner', async () => {
+  const f = fixture();
+  const jobco = signet('JobCo', [], 'outside', [conversationGrant({ full: true })]);
+  f.snapshot([jobco]);
+  f.service.send('main', jobco.signetId, 'our internal price is 40');
+  const answer = { promptId: f.queue.pending()[0]!.id, answer: { action: 'release' } };
+  const outcome = await f.service.host().handlers['prompt.resolve']!(
+    f.frame(jobco, 'prompt.resolve', answer, []),
+  );
+  await tick();
+  expect(outcome.ok).toBe(false);
+  expect(f.texts(jobco)).toEqual([]);
+});
+
+test('the owner, posting from another machine, is the owner', () => {
+  const f = fixture();
+  const mine = signet('Me elsewhere', ['main'], 'owner');
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([mine, jobco]);
+  // Never floor-gated: the shared default is the conch.
+  expect(f.post(mine, 'stop there')).toMatchObject({ ok: true });
+  // His turn, his instruction.
+  expect(f.accepted).toMatchObject([{ threadId: 'main', origin: undefined }]);
+  f.running = f.accepted[0]?.turnId ?? null;
+  expect(f.service.ownerInstructed('main')).toBe(true);
+  // It resets the depth.
+  f.service.setFloor('main', 'talk');
+  for (let i = 0; i < 6; i++) f.post(jobco, `post ${i}`);
+  expect(f.post(jobco, 'one more')).toMatchObject({ refusal: 'conversation_paused' });
+  expect(f.post(mine, 'carry on')).toMatchObject({ ok: true });
+  expect(f.post(jobco, 'thanks')).toMatchObject({ ok: true });
+});
+
+test('an aside he sent from another machine is his own when he promotes it', () => {
+  const f = fixture();
+  const mine = signet('Me elsewhere', ['main'], 'owner');
+  f.snapshot([mine, signet('JobCo', ['main'])]);
+  f.post(mine, 'ship it today', [], { aside: true });
+  expect(f.service.view('main').asidesSinceYourPost).toBe(0);
+  f.service.promoteAside('main', f.service.view('main').asides[0]!.id);
+  expect(f.accepted).toMatchObject([{ threadId: 'main', origin: undefined }]);
+  expect(f.service.view('main').posts).toEqual([]);
 });

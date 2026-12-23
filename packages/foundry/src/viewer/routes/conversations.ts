@@ -16,7 +16,7 @@ import {
   conversationSettingSources,
   resolveConversationSettings,
 } from '../../conversations/settings';
-import { OWNER_MEMBER } from '../../conversations/types';
+import { OWNER_AUTHOR } from '../../conversations/types';
 import type { KingdomHolders } from '../../providers/kingdom-holder';
 import {
   type KingdomIntegration,
@@ -172,7 +172,7 @@ export function registerConversationRoutes(
     const result = await guard(() =>
       conversations.aside(
         c.req.param('threadId'),
-        { member: OWNER_MEMBER, displayName: 'the owner' },
+        OWNER_AUTHOR,
         parsed.data.text,
         ...(parsed.data.postId ? [parsed.data.postId] : []),
       ),

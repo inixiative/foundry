@@ -6,19 +6,15 @@
 
 import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationServiceDeps } from './service-deps';
-import type { SignetMembers } from './signet-members';
 
 /** Whether the turn running on a thread is the owner’s own word (§4.11 point 4). */
 export class OwnerAuthority {
-  constructor(
-    private readonly deps: ConversationServiceDeps,
-    private readonly signets: SignetMembers,
-  ) {}
+  constructor(private readonly deps: ConversationServiceDeps) {}
 
   /**
    * Whether the turn running on this thread is the owner's own instruction (§4.11 point 4): he typed
-   * the message that opened it, and it took in no other party's words (notes ride every turn, B1).
-   * His own remote client's posts are his.
+   * the message that opened it, here or from another machine, and it took in no other party's words
+   * (notes ride every turn, B1).
    */
   ownerInstructed(threadId: string): boolean {
     const turnId = this.deps.turns()?.runningTurn?.(threadId);
@@ -54,12 +50,8 @@ export class OwnerAuthority {
       if (seq === undefined || this.deps.store.lastOwnerSeq(threadId, seq) !== seq) return false;
     }
     const { store } = this.deps;
-    const foreign = conversationPhasesOf(store, threadId, 'member-post-delivered')
-      .filter((row) => row.turnId === turnId)
-      .some(({ record }) => !this.signets.isOwnerKey(record.memberKey));
-    const mirrored = conversationPhasesOf(store, threadId, 'shared-entry-delivered').some(
-      (row) => row.turnId === turnId,
-    );
-    return !foreign && !mirrored;
+    const tookIn = (phase: 'member-post-delivered' | 'shared-entry-delivered') =>
+      conversationPhasesOf(store, threadId, phase).some((row) => row.turnId === turnId);
+    return !tookIn('member-post-delivered') && !tookIn('shared-entry-delivered');
   }
 }

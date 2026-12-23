@@ -19,6 +19,7 @@ import type { MemberViews } from './member-views';
 import { refusalText } from './refusal';
 import { quotedName } from './roster';
 import type { ConversationServiceDeps } from './service-deps';
+import { startTurn } from './start-turn';
 import { type AsideRecord, memberKey } from './types';
 import { sameMember } from './view';
 
@@ -35,8 +36,8 @@ export class Asides {
   /**
    * An aside (ATTENTION-BOARD M6): person to person, out of the log. Recorded once per author and
    * `postId`, pushed to every person's live view, and to no agent: not floor-gated, paused or counted
-   * in depth, and it starts no turn. The owner's comes from the viewer; a member's person sends one
-   * through `thread.prompt` with `aside`.
+   * in depth, and it starts no turn. The owner's comes from the viewer; anyone else, or he from another
+   * machine, sends one through `thread.prompt` with `aside`.
    */
   aside(
     threadId: string,
@@ -81,20 +82,14 @@ export class Asides {
       throw Error('That aside was already promoted');
     const aside = row.record;
     const own = aside.member.kind === 'owner';
-    const became = own ? this.sayAsOwner(thread, aside) : this.postAsMember(thread, asideId, aside);
+    const became = own
+      ? startTurn(this.deps, { threadId, payload: aside.text })
+      : this.postAsMember(thread, asideId, aside);
     appendConversationPhase(store, thread, 'aside-promoted', { asideId, ...became });
     this.deps.changed?.(threadId);
     return own
       ? 'Posted your aside to the thread.'
       : `Posted ${quotedName(aside.displayName)}'s aside to the thread.`;
-  }
-
-  private sayAsOwner(thread: Thread, aside: AsideRecord): { turnId: string } {
-    const turns = this.deps.turns();
-    if (!turns) throw Error('Turns are not available');
-    const accepted = turns.accept({ threadId: thread.id, payload: aside.text });
-    if (!accepted.ok) throw Error(String(accepted.body.error));
-    return { turnId: accepted.turnId };
   }
 
   private postAsMember(thread: Thread, asideId: string, aside: AsideRecord): { postSeq: number } {

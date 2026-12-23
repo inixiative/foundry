@@ -612,7 +612,7 @@ test('reading without member.log: an own view never shows other members, owner o
 test('prompt.resolve: the owner remote client releases a held send; a member floor request is visible; a stranger prompt id is refused', async () => {
   const h = await host();
   const jobco = await h.member('JobCo');
-  const remote = await h.member('Owner remote', { permissions: ['member.log'] });
+  const remote = await h.member('Owner remote', { permissions: ['member.log'], audience: 'owner' });
   h.conversations.send('main', 'JobCo', 'held text');
   const prompt = await h.heldPrompt();
   const resolve = (promptId: string, action: string) =>
@@ -728,7 +728,7 @@ test('two paired Kingdoms: one Kingdom snapshot never revokes the members anothe
 
 test('prompt.resolve: the owner remote client answers a tool-gate ask within its options; another thread prompt is refused', async () => {
   const h = await host();
-  const remote = await h.member('Owner remote', { permissions: ['member.log'] });
+  const remote = await h.member('Owner remote', { permissions: ['member.log'], audience: 'owner' });
   const ask = h.queue.prompt({
     kind: 'approval',
     message: 'Bash: ls',

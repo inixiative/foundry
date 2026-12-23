@@ -49,11 +49,11 @@ export function conversationParts(deps: ConversationServiceDeps) {
   const pump = new JournalPump(views, locals, mirror, wakes);
   const floor = new Floor(deps, threads, signets, rules, memberViews, hands, pump);
   const held = new HeldItems(deps, threads, rules, memberViews, pump);
-  const admission = new Admission(deps, threads, signets, rules, pump);
+  const admission = new Admission(deps, threads, rules, pump);
   const localPosts = new LocalPosts(deps, threads, rules, locals, admission);
   const asides = new Asides(deps, threads, memberViews, pump, admission);
   const settings = new OwnerSettings(deps, threads, signets, rules, memberViews, pump);
-  const authority = new OwnerAuthority(deps, signets);
+  const authority = new OwnerAuthority(deps);
   const actors = new TurnActors(deps, signets, locals);
   const controls = new AgentControls(deps, threads, rules, memberViews, floor, settings, authority);
   const context = new AgentContext(

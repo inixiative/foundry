@@ -76,8 +76,8 @@ export interface ThreadReader {
 
 /**
  * One journal row as this reader may see it (§4.9): its permissions first, then the per-reader rules.
- * The host agent's own messages are the owner's private side, so only an owner recipient (a grant
- * with `prompt.resolve`) reads them (M8). A report against a `notify` commission reaches only its
+ * The host agent's own messages are the owner's private side, so only his own client (the recipient
+ * Kingdom marks `owner`) reads them (M8). A report against a `notify` commission reaches only its
  * author and the owner (M1).
  */
 export function readable(row: JournalEntry, reader: ThreadReader): ThreadEntry[] {

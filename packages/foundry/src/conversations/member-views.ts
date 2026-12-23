@@ -34,7 +34,7 @@ export interface ConversationMemberView {
   permissions: ConversationPermission[];
   /** The host's own setting for sends to it (§4.5): the owner's choice, else its audience's default. */
   outbound: ConversationOutbound;
-  /** The owner's own remote client (a row that reaches `prompt.resolve`): him, not another party. */
+  /** The owner's own remote client (the recipient Kingdom marks `owner`): him, not another party. */
   ownerClient?: true;
   /**
    * It reaches this thread through a standing grant over this Foundry's conversations, not a row

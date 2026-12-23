@@ -18,10 +18,16 @@ import type { Floor } from './floor';
 import type { HeldItems } from './held-items';
 import type { LiveViews } from './live-views';
 import { signetMember } from './member-keys';
+import { Refusal } from './refusal';
 import type { ConversationServiceDeps } from './service-deps';
 import type { MemberFrame, SignetMembers } from './signet-members';
+import { startTurn } from './start-turn';
+import { OWNER_AUTHOR } from './types';
 
 type Refused = ReturnType<typeof relayedOperationRefusal<ThreadRefusal>>;
+
+const accepted = (recorded: { journalSeq: number; duplicate: boolean }) =>
+  relayedOperationResult({ accepted: true as const, ...recorded });
 
 /** The host Kingdom’s relayed `operation.request` frames reach over the Installation socket. */
 export class Relay {
@@ -66,21 +72,19 @@ export class Relay {
     frame: RelayedOperationRequestFrame<'thread.prompt'>,
   ): RelayedOperationOutcomeOf<'thread.prompt'> {
     return this.onOpenThread(frame, (thread) => {
-      const { input, permissions } = frame;
-      const member = signetMember(frame.signetId);
-      const { displayName } = frame.member;
+      const { input } = frame;
+      const owner = this.signets.isOwnerSignet(frame.signetId);
+      const by = owner
+        ? OWNER_AUTHOR
+        : { member: signetMember(frame.signetId), displayName: frame.member.displayName };
       // A person's aside (M6): out of the log, to every person and no agent; not admitted as a post.
-      if (input.aside) {
-        const by = { member, displayName };
-        const recorded = this.asides.aside(thread.id, by, input.text, input.postId);
-        return relayedOperationResult({ accepted: true as const, ...recorded });
-      }
+      if (input.aside) return accepted(this.asides.aside(thread.id, by, input.text, input.postId));
+      if (owner) return accepted(this.ownerTurn(thread, input));
       return this.admission.admitPost(thread, {
-        member,
-        displayName,
+        ...by,
         postId: input.postId,
         text: input.text,
-        permissions,
+        permissions: frame.permissions,
         ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
         executionId: frame.requestId,
         acceptedRevision: frame.acceptedRevision,
@@ -88,12 +92,26 @@ export class Relay {
     });
   }
 
+  /** The owner, from another machine: a turn like one he types here, once per `postId`. */
+  private ownerTurn(thread: Thread, input: { postId: string; text: string }) {
+    const { store } = this.deps;
+    const turnId = `turn_${input.postId}`;
+    const duplicate = store.turn(turnId)?.threadId === thread.id;
+    if (!duplicate) startTurn(this.deps, { threadId: thread.id, turnId, payload: input.text });
+    return { journalSeq: store.turnMessageSeq(turnId) ?? 0, duplicate };
+  }
+
   /** What a member may still do on a closed thread: read it, and answer a prompt it holds. */
   private onThread<O>(frame: MemberFrame, act: (thread: Thread) => O): O | Refused {
     const thread = this.deps.thread(frame.threadId);
     if (!thread) return relayedOperationRefusal('unknown_thread' as const);
     this.signets.noteFrame(frame);
-    return act(thread);
+    try {
+      return act(thread);
+    } catch (error) {
+      if (error instanceof Refusal) return relayedOperationRefusal(error.refusal, error.message);
+      throw error;
+    }
   }
 
   private onOpenThread<O>(frame: MemberFrame, act: (thread: Thread) => O): O | Refused {
@@ -103,13 +121,16 @@ export class Relay {
 
   /**
    * `prompt.resolve`: the owner's remote client answers a held prompt of this thread: a tool-gate
-   * ask, or a held send, which is validated the way the viewer's answer is.
+   * ask, or a held send, which is validated the way the viewer's answer is. Any grant may carry the
+   * call, so who asks is checked here.
    */
   private resolvePrompt(
     frame: RelayedOperationRequestFrame<'prompt.resolve'>,
   ): RelayedOperationOutcomeOf<'prompt.resolve'> {
     const { promptId, answer } = frame.input;
     const invalid = (message: string) => relayedOperationRefusal('invalid_request', message);
+    if (!this.signets.isOwnerSignet(frame.signetId))
+      return invalid("Only the owner answers this Foundry's prompts");
     const queue = this.deps.queue;
     const prompt = queue?.get(promptId);
     if (!queue || prompt?.status !== 'pending' || prompt.threadId !== frame.threadId)

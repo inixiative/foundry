@@ -12,6 +12,7 @@ import {
   type ThreadRefusal,
 } from '@inixiative/integrations/contracts';
 import { relayedOperationRefusal, relayedOperationResult } from '@inixiative/signet';
+import type { TurnRequest } from '../turns/turn-service';
 import { appendConversationPhase, authoredPhase } from './conversation-journal';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
@@ -21,7 +22,7 @@ import { memberDelivery } from './membership';
 import { namedSend } from './named-send';
 import { Refusal } from './refusal';
 import type { ConversationServiceDeps } from './service-deps';
-import type { SignetMembers } from './signet-members';
+import { startTurn } from './start-turn';
 import { type MemberPostRecord, memberKey } from './types';
 
 /** One post as its member sent it. */
@@ -39,12 +40,27 @@ interface IncomingPost {
 /** What the admission transaction decided; `admitted` is missing when the post was already here. */
 type Decision = { refusal: ThreadRefusal } | { seq: number; admitted?: MemberPostRecord };
 
-/** The one admission transaction (§4.2) every member’s post goes through, Signet or local. */
+const turnRequest = (threadId: string, post: MemberPostRecord, turnId: string): TurnRequest => ({
+  threadId,
+  turnId,
+  payload: post.text,
+  origin: {
+    member: post.member,
+    displayName: post.displayName,
+    postId: post.postId,
+    ...(post.posts ? { posts: post.posts } : {}),
+    ...(post.executionId ? { executionId: post.executionId } : {}),
+  },
+});
+
+/**
+ * The one admission transaction (§4.2) every member’s post goes through, Signet or local. The owner
+ * is no member: his words, from any machine, are his own turn.
+ */
 export class Admission {
   constructor(
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
-    private readonly signets: SignetMembers,
     private readonly rules: ConversationRules,
     private readonly pump: JournalPump,
   ) {}
@@ -55,7 +71,7 @@ export class Admission {
    * member's on this conversation: the frame's, or a local member's record.
    */
   admitPost(thread: Thread, post: IncomingPost): RelayedOperationOutcomeOf<'thread.prompt'> {
-    const outside = post.member.kind === 'signet' && !this.signets.isOwnerSignet(post.member.id);
+    const outside = post.member.kind === 'signet';
     // A member whose word may not have the agent act freely needs a gate before every tool call
     // (§4.12); a worker without one never hears them, rather than failing at launch.
     if (
@@ -152,32 +168,9 @@ export class Admission {
     const seq = store.phaseSeq(appendConversationPhase(store, thread, 'member-post', admitted))!;
     if (after >= settings.maxAgentTurns) this.rules.pause(thread, record, 'depth');
     else this.threads.save(thread, record);
-    if (admitted.turnId) this.startTurn(thread, admitted, admitted.turnId);
+    // A turn not accepted throws, which takes the post back.
+    if (admitted.turnId) startTurn(this.deps, turnRequest(thread.id, admitted, admitted.turnId));
     return { seq, admitted };
-  }
-
-  /** Accept an admitted post on the thread's turn path; a turn not accepted takes the post back. */
-  private startTurn(thread: Thread, post: MemberPostRecord, turnId: string): void {
-    const turns = this.deps.turns();
-    if (!turns) throw new Refusal('failed', 'This Foundry takes no turns now');
-    const accepted = turns.accept({
-      threadId: thread.id,
-      turnId,
-      payload: post.text,
-      origin: {
-        member: post.member,
-        displayName: post.displayName,
-        postId: post.postId,
-        ...(post.posts ? { posts: post.posts } : {}),
-        ...(post.executionId ? { executionId: post.executionId } : {}),
-      },
-    });
-    if (!accepted.ok)
-      // Closed was decided before; a 409 here is a busy host (live capacity), not a closed thread.
-      throw new Refusal(
-        accepted.status === 404 ? 'unknown_thread' : 'failed',
-        String(accepted.body.error ?? 'The turn was not accepted'),
-      );
   }
 
   /** What an admitted post sets off: its thread back from the archive, the pump, the Wardens' pass on a note. */

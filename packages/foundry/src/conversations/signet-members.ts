@@ -115,11 +115,6 @@ export class SignetMembers {
     return !!signet && ownersClient(signet);
   }
 
-  /** The same question of a stored row, which names its member by key (`memberKey`). */
-  isOwnerKey(key: string): boolean {
-    return key.startsWith('signet:') && this.isOwnerSignet(key.slice('signet:'.length));
-  }
-
   /** Whether any listed Signet holds this thread's conversation. */
   hostedOn(threadId: string): boolean {
     return this.deps.hosted().some((signet) => this.reach(signet, threadId) !== undefined);
