@@ -147,9 +147,6 @@ export interface KingdomInstallationOptions {
   onHostedChanged?: () => void;
 }
 
-/** In `onHosted`'s dropped set: Kingdom's hosted list itself was missing or unreadable. */
-export const UNKNOWN_HOSTED = '*';
-
 /** A member's live view this host pushes, with the line it is pushed on. */
 export type HeldThreadSubscription = ThreadSubscription & {
   /** Push one entry already filtered to this member's view; false when the subscription is gone. */
@@ -176,8 +173,8 @@ export class KingdomInstallationConnection {
   private firstContact: PromiseWithResolvers<void> = Promise.withResolvers<void>();
   /** Snapshot entries already reported unreadable, so a Kingdom ahead of this package warns once. */
   private reported = new Set<string>();
-  /** Hosted Signets the latest snapshot couldn't read (`UNKNOWN_HOSTED`: the list itself). */
-  private droppedHosted: ReadonlySet<string> = new Set([UNKNOWN_HOSTED]);
+  private droppedHosted: ReadonlySet<string> = new Set();
+  private unreadHosted = true;
   constructor(
     url: string,
     integrations: readonly KingdomIntegration[],
@@ -227,9 +224,13 @@ export class KingdomInstallationConnection {
   get signetRequests(): readonly HostedSignetRequest[] {
     return this.latest?.hostedSignetRequests ?? [];
   }
-  /** Hosted Signets the latest snapshot couldn't read; everything, until a snapshot arrives. */
+  /** Hosted Signets the latest snapshot couldn't read: they are not gone. */
   get hostedDropped(): ReadonlySet<string> {
     return this.droppedHosted;
+  }
+  /** Whether this Kingdom may list Signets the host doesn't know of: no snapshot yet, or an unreadable one. */
+  get hostedUnread(): boolean {
+    return this.unreadHosted;
   }
   /** The members' live views this host is pushing through this Kingdom. */
   threadSubscriptions(): HeldThreadSubscription[] {
@@ -314,6 +315,10 @@ export class KingdomInstallationConnection {
     );
   }
   private async receive(snapshot: InstallationSnapshot) {
+    const lastHosted = [
+      ...this.hostedSignets.map((signet) => signet.signetId),
+      ...this.droppedHosted,
+    ];
     this.latest = snapshot;
     this.snapshot = {
       at: Date.now(),
@@ -329,12 +334,13 @@ export class KingdomInstallationConnection {
       );
     }
     // A hosted Signet this package couldn't read is not gone; a missing list (a Kingdom before
-    // conversations) says nothing about any member (`UNKNOWN_HOSTED`).
-    this.droppedHosted = new Set(
-      snapshot.dropped
-        .filter((entry) => entry.list === 'hostedSignets')
-        .map((entry) => (entry.index === -1 ? UNKNOWN_HOSTED : (entry.id ?? UNKNOWN_HOSTED))),
-    );
+    // conversations), or an entry with no id, says nothing about anyone it listed before.
+    const dropped = snapshot.dropped.filter((entry) => entry.list === 'hostedSignets');
+    this.unreadHosted = dropped.some((entry) => entry.index === -1 || !entry.id);
+    this.droppedHosted = new Set([
+      ...dropped.flatMap((entry) => entry.id ?? []),
+      ...(this.unreadHosted ? lastHosted : []),
+    ]);
     try {
       this.options.onHostedChanged?.();
     } catch (error) {
@@ -464,6 +470,8 @@ export class KingdomInstallationConnections {
     if (!connection.all().length) {
       connection.stop();
       this.connections.delete(connection.url);
+      // Its members went with it.
+      this.options.onHostedChanged?.();
     }
     this.options.onChange?.();
   }
@@ -498,6 +506,10 @@ export class KingdomInstallationConnections {
   /** Every Signet issued on this Foundry's integrations, across paired Kingdoms. */
   hostedSignets(): HostedSignet[] {
     return this.all().flatMap((connection) => [...connection.hostedSignets]);
+  }
+  /** Whether any paired Kingdom may list Signets the host doesn't know of. */
+  hostedUnread(): boolean {
+    return this.all().some((connection) => connection.hostedUnread);
   }
   /** Every member's live view this host is pushing, across paired Kingdoms. */
   threadSubscriptions(): HeldThreadSubscription[] {

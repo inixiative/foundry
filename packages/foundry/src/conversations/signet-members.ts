@@ -12,7 +12,7 @@ import type { HostedSignet } from '@inixiative/signet';
 import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationThreads } from './conversation-threads';
 import { ownersClient, seenKey, signetMember } from './member-keys';
-import { conversationRows, rowsPermit } from './membership';
+import { conversationHoldings, conversationRows, rowsPermit } from './membership';
 import type { ConversationServiceDeps } from './service-deps';
 import { joiningDefault, type MemberPostRecord, memberKey } from './types';
 
@@ -120,20 +120,47 @@ export class SignetMembers {
     return this.deps.hosted().some((signet) => this.reach(signet, threadId) !== undefined);
   }
 
-  /** Shared: a listed Signet of someone other than the owner holds the conversation (§4.8, §4.9). */
+  /**
+   * Shared: a listed Signet of someone other than the owner holds the conversation (§4.8, §4.9). A
+   * thread already shared stays shared while that can't be told: a paired Kingdom's list is unread,
+   * or a member let in by a scope row still holds one and has sent no frame since.
+   */
   isShared(threadId: string): boolean {
-    return this.deps
-      .hosted()
-      .some((signet) => !ownersClient(signet) && this.reach(signet, threadId) !== undefined);
+    const others = this.deps.hosted().filter((signet) => !ownersClient(signet));
+    if (others.some((signet) => this.reach(signet, threadId))) return true;
+    const unread = this.deps.hostedUnread?.() ?? false;
+    if (!others.length && !unread) return false;
+    const record = this.threads.stored(threadId);
+    if (record?.sharedFromSeq === undefined) return false;
+    return (
+      unread ||
+      others.some(
+        (signet) =>
+          record.standing?.includes(signet.signetId) && conversationHoldings(signet).scoped,
+      )
+    );
   }
 
   /** A newer revision than the snapshot has: the member reads as holding nothing until it catches up. */
   noteFrame(frame: MemberFrame): void {
+    this.noteStanding(frame);
     const { signetId, threadId, permissions, acceptedRevision: revision } = frame;
     if ((this.accepted.get(signetId) ?? 0) < revision) this.accepted.set(signetId, revision);
     const key = seenKey(signetMember(signetId), threadId);
     if ((this.frames.get(key)?.revision ?? 0) <= revision)
       this.frames.set(key, { revision, permissions: [...permissions] });
+  }
+
+  /** Remember who a scope row let in: no row names the thread, so only a frame says it. */
+  private noteStanding({ signetId, threadId }: MemberFrame): void {
+    const signet = this.listed(signetId);
+    const thread = this.deps.thread(threadId);
+    if (!signet || !thread || ownersClient(signet)) return;
+    if (conversationRows(signet, threadId).face.length) return;
+    if (this.threads.stored(threadId)?.standing?.includes(signetId)) return;
+    this.threads.change(thread, (record) => {
+      record.standing = [...(record.standing ?? []), signetId];
+    });
   }
 
   /** The newest revision any frame from this member carried, kept in the journal across restarts. */

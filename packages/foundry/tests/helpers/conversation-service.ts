@@ -47,6 +47,8 @@ export function conversationFixture(ids = ['main'], over: Partial<ConversationSe
     threads,
     queue,
     hosted: [] as HostedSignet[],
+    /** A paired Kingdom hasn't sent its list yet. */
+    unread: false,
     running: null as string | null,
     accepted: [] as Array<{ threadId: string; turnId: string; origin?: any }>,
     /** A wrapper over this journal; a second one is the daemon after a restart. */
@@ -67,6 +69,7 @@ export function conversationFixture(ids = ['main'], over: Partial<ConversationSe
         queue,
         project: () => undefined,
         hosted: () => f.hosted,
+        hostedUnread: () => f.unread,
         subscriptions: () => [],
         log: () => {},
         ...over,
@@ -111,9 +114,9 @@ export function conversationFixture(ids = ['main'], over: Partial<ConversationSe
       by.read(f.frame(from, 'thread.read', {}, permissions)),
     texts: (from: HostedSignet, by = service): string[] =>
       f.read(from, ['member.log'], by).result.entries.map((entry: any) => entry.text),
-    snapshot: (hosted: HostedSignet[], dropped: ReadonlySet<string> = new Set()) => {
+    snapshot: (hosted: HostedSignet[]) => {
       f.hosted = hosted;
-      service.hostedChanged(hosted, dropped);
+      service.hostedChanged(hosted, new Set());
     },
     main: () => threads.get('main')!,
     record: () => store.conversation<ConversationRecord>('main')!,

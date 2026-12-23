@@ -39,6 +39,8 @@ export interface ConversationServiceDeps {
   joining?: () => FoundryConversationSettings | undefined;
   /** Every Signet issued on this Foundry's integrations, as of the latest snapshot. */
   hosted: () => readonly HostedSignet[];
+  /** Whether a paired Kingdom may list Signets `hosted` lacks: it hasn't answered, or not readably. */
+  hostedUnread?: () => boolean;
   /** Every member view this host is pushing. */
   subscriptions: () => readonly HeldThreadSubscription[];
   /** Journal notices: a member-visible entry may have been written (owner and agent messages). */

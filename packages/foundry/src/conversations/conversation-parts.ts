@@ -76,7 +76,16 @@ export function conversationParts(deps: ConversationServiceDeps) {
     asides,
     context,
   );
-  const hostedChanges = new HostedChanges(deps, posts, threads, signets, rules, shares, hands);
+  const hostedChanges = new HostedChanges(
+    deps,
+    posts,
+    threads,
+    signets,
+    rules,
+    shares,
+    hands,
+    pump,
+  );
   const relay = new Relay(deps, threads, signets, views, floor, held, admission, asides);
   return {
     actors,

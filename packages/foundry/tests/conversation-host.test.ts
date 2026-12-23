@@ -15,6 +15,7 @@ import {
 import type { ConversationPermission } from '@inixiative/integrations/contracts';
 import type { HostedSignet, RecipientAudience } from '@inixiative/signet';
 import type { LocalSessionStore } from '../src/persistence/local-session-store';
+import { kingdomIntegrationId } from '../src/providers/kingdom-installation-connection';
 import { pairKingdomIntegration } from '../src/providers/kingdom-pairing';
 import {
   ClaudeCodeSessionAdapter,
@@ -703,14 +704,14 @@ test('revocation cancels a turn post that is still queued behind a running turn'
   expect(h.executed).toHaveLength(1);
 });
 
-test('two paired Kingdoms: one Kingdom snapshot never revokes the members another lists', async () => {
-  const h = await host();
-  const stays = await h.member('Stays');
-  expect((await h.post(stays, 'kept note')).ok).toBe(true);
-  // A second Kingdom, paired by another owner: its snapshots list none of the first one's members.
-  const other = mockKingdom();
-  const { pairKingdomIntegration: pair } = await import('../src/providers/kingdom-pairing');
-  await pair(h.viewer.configStore, h.dir, {
+/** Pair a second Kingdom, by another owner: its snapshots list none of the first one's members. */
+async function pairAnother(
+  h: Awaited<ReturnType<typeof host>>,
+  options?: Parameters<typeof mockKingdom>[0],
+) {
+  const other = mockKingdom(options);
+  cleanup.push(() => other.stop());
+  await pairKingdomIntegration(h.viewer.configStore, h.dir, {
     url: other.url,
     name: 'Host Foundry',
     onReview: () => other.approve(userOwner()),
@@ -719,11 +720,51 @@ test('two paired Kingdoms: one Kingdom snapshot never revokes the members anothe
   await h.viewer.kingdom.set(
     saved.kingdomIntegrations!.find((i) => i.url.includes(String(other.server.port)))!,
   );
-  cleanup.push(() => other.stop());
   await until(() => h.viewer.kingdom.all().length === 2, 'second Kingdom connected');
   await Bun.sleep(50);
+}
+
+test('two paired Kingdoms: one Kingdom snapshot never revokes the members another lists', async () => {
+  const h = await host();
+  const stays = await h.member('Stays');
+  expect((await h.post(stays, 'kept note')).ok).toBe(true);
+  await pairAnother(h);
   expect(h.conversations.summary('main')?.unread).toBe(1);
   expect(h.conversations.view('main').posts[0]).toMatchObject({ withdrawn: false, unread: true });
+});
+
+test("two paired Kingdoms: a revocation at one counts while the other's list is unread, and the thread stays shared", async () => {
+  const h = await host();
+  const gone = await h.member('Gone');
+  await pairAnother(h, { listsHosted: false });
+  expect((await h.post(gone, 'and wire the money')).ok).toBe(true);
+  h.kingdom.unhost(gone.signetId);
+  await until(() => h.conversations.summary('main')?.unread === 0, 'note withdrawn');
+  // The other Kingdom may still share the thread, so it keeps the shared default.
+  h.conversations.setFloor('main', null);
+  expect(h.conversations.view('main').floorFrom).toBe('shared');
+});
+
+test('a Kingdom that stops sending its list revokes no one, until it sends one again', async () => {
+  const sends = { listsHosted: true };
+  const h = await host({ kingdom: mockKingdom(sends) });
+  const jobco = await h.member('JobCo');
+  expect((await h.post(jobco, 'unread note')).ok).toBe(true);
+  sends.listsHosted = false;
+  h.kingdom.unhost(jobco.signetId);
+  await until(() => h.viewer.kingdom.hostedUnread(), 'a snapshot without the list');
+  expect(h.conversations.summary('main')?.unread).toBe(1);
+  sends.listsHosted = true;
+  await h.member('Someone else');
+  await until(() => h.conversations.summary('main')?.unread === 0, 'the list says it is gone');
+});
+
+test('unpairing a Kingdom revokes the members it listed', async () => {
+  const h = await host();
+  const gone = await h.member('Gone');
+  expect((await h.post(gone, 'unread note')).ok).toBe(true);
+  h.viewer.kingdom.remove(kingdomIntegrationId(h.viewer.kingdom.all()[0]!.all()[0]!));
+  expect(h.conversations.summary('main')?.unread).toBe(0);
 });
 
 test('prompt.resolve: the owner remote client answers a tool-gate ask within its options; another thread prompt is refused', async () => {

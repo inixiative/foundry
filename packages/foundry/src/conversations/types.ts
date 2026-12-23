@@ -203,6 +203,11 @@ export interface ConversationRecord {
    */
   sharedFromSeq?: number;
   /**
+   * Signets Kingdom let in here through a scope row. Which threads such a row reaches is Kingdom's to
+   * say, so after a restart or a revision this is all that says the thread is still theirs too.
+   */
+  standing?: string[];
+  /**
    * Members on this machine (§4.11 point 2): another Foundry thread of the owner's, his Codex or a
    * second Claude, joined in-process with no Signet. Each one's record carries its permissions.
    */

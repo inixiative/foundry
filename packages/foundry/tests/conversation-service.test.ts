@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { ContextStack, Thread } from '@inixiative/foundry-core';
-import { UNKNOWN_HOSTED } from '../src/providers/kingdom-installation-connection';
 import { conversationFixture as fixture, signet } from './helpers/conversation-service';
 import { conversationGrant, conversationScope } from './helpers/kingdom-installation';
 
@@ -146,4 +145,78 @@ test('an aside he sent from another machine is his own when he promotes it', () 
   f.service.promoteAside('main', f.service.view('main').asides[0]!.id);
   expect(f.accepted).toMatchObject([{ threadId: 'main', origin: undefined }]);
   expect(f.service.view('main').posts).toEqual([]);
+});
+
+test('after a restart, before Kingdom answers, a shared thread still has the conch', () => {
+  const f = fixture(['main', 'codex']);
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.service.giveConch('main', { kind: 'signet', id: jobco.signetId });
+  f.post(jobco, 'only I may speak now');
+  expect(f.woken()).toEqual([]);
+  f.hosted = []; // the daemon restarts: Kingdom hasn't answered yet
+  f.unread = true;
+  const restarted = f.make();
+  restarted.raisePending();
+  expect(f.woken()).toEqual([]);
+  expect(() => restarted.postFromLocal('codex', 'me too')).toThrow(/floor/);
+});
+
+test('a revision, or a restart, does not cut what a standing member may read', () => {
+  const f = fixture();
+  const jobco = signet('JobCo', [], 'outside', [conversationScope()]);
+  f.snapshot([jobco]);
+  f.texts(jobco);
+  f.store.beginTurn(f.main(), 'turn_1', 'here is the plan');
+  expect(f.texts(jobco)).toEqual(['here is the plan']);
+  const restarted = f.make();
+  restarted.hostedChanged(f.hosted, new Set());
+  expect(f.texts(jobco, restarted)).toEqual(['here is the plan']);
+  f.snapshot([{ ...jobco, revision: 2 }]);
+  expect(f.texts({ ...jobco, revision: 2 })).toEqual(['here is the plan']);
+});
+
+test('the last outsider leaving, which puts the floor back to talk, wakes it too', () => {
+  const f = fixture(['main', 'codex']);
+  f.snapshot([signet('JobCo', ['main'])]);
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.store.beginTurn(f.main(), 'turn_1', 'Codex, what do you think?');
+  f.service.pump('main');
+  f.snapshot([]);
+  expect(f.service.view('main').floor.mode).toBe('talk');
+  expect(f.woken()).toEqual(['codex']);
+});
+
+test("a revoked member's notes are withdrawn at once, and a stop meanwhile rejects nothing", async () => {
+  let stopped = () => {};
+  const f = fixture();
+  const turns = {
+    accept: ({ turnId, payload, origin }: any) => {
+      f.store.beginTurn(f.main(), turnId, payload, { origin });
+      return { ok: true, turnId, status: 202, body: {} } as never;
+    },
+    interrupt: () => new Promise<void>((resolve) => (stopped = resolve)),
+  };
+  const g = fixture(['main'], {
+    store: f.store,
+    thread: f.threads.get.bind(f.threads),
+    turns: () => turns,
+  });
+  const jobco = signet('JobCo', ['main']);
+  g.snapshot([jobco]);
+  g.service.setFloor('main', 'talk');
+  g.post(jobco, 'do it', ['member.wake']);
+  g.post(jobco, 'and note this');
+  const unhandled: unknown[] = [];
+  const caught = (error: unknown) => unhandled.push(error);
+  process.on('unhandledRejection', caught);
+  g.snapshot([]);
+  f.store.beginTurn(f.main(), 'turn_owner', 'go on');
+  const taken = g.service.deliverNotes('main', 'turn_owner');
+  f.store.close();
+  stopped();
+  await Bun.sleep(20);
+  process.off('unhandledRejection', caught);
+  expect({ taken: taken.length, unhandled: unhandled.length }).toEqual({ taken: 0, unhandled: 0 });
 });
