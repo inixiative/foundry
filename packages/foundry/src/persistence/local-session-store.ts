@@ -1089,10 +1089,13 @@ export class LocalSessionStore {
          FROM session_phase p
         WHERE p.phase='outbound-held' AND json_extract(p.record, '$.status')='pending'${threadId ? ' AND p.thread_id=?' : ''}
           AND NOT EXISTS (SELECT 1 FROM session_phase r WHERE r.thread_id=p.thread_id
+            AND r.phase='outbound-resolution'
             AND json_extract(r.record, '$.heldId') = json_extract(p.record, '$.heldId')
-            AND (r.phase='outbound-delivered' OR (r.phase='outbound-resolution'
-              AND (json_extract(p.record, '$.kind') <> 'post'
-                OR json_extract(r.record, '$.action') = 'withdrawn'))))
+            AND (json_extract(p.record, '$.kind') <> 'post'
+              OR json_extract(r.record, '$.action') = 'withdrawn'))
+          AND NOT EXISTS (SELECT 1 FROM session_phase d WHERE d.thread_id=p.thread_id
+            AND d.phase='outbound-delivered'
+            AND json_extract(d.record, '$.heldId') = json_extract(p.record, '$.heldId'))
         ORDER BY p.seq`,
     ).all(...(threadId ? [threadId] : [])) as Array<{
       id: string;

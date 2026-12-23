@@ -336,6 +336,12 @@ export interface TurnActor {
   permissions: ConversationPermission[];
 }
 
+/** An outside member (its Signet), and a thread whose conversation it is or was in. */
+export interface MemberPlace {
+  threadId: string;
+  signetId: string;
+}
+
 /** A member's post as the journal holds it (phase `member-post`). */
 export interface MemberPostRecord {
   postId: string;
@@ -364,6 +370,8 @@ export interface MemberPostRecord {
   notify?: boolean;
   /** Admitted as instructions (`agent.instruct`, §4.12); absent, the post is data. */
   posts?: 'instructions';
+  /** A local member's post: the outside members whose words it may carry (§4.12), as it was posted. */
+  mayCarry?: MemberPlace[];
 }
 
 /**

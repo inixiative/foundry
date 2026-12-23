@@ -15,6 +15,7 @@ import { localMember } from './member-keys';
 import { namedSend } from './named-send';
 import { refusalText } from './refusal';
 import type { ConversationServiceDeps } from './service-deps';
+import type { TurnActors } from './turn-actors';
 import { memberKey } from './types';
 
 /** What a local member's agent posts into the conversations it is in (its `post_to_conversation`). */
@@ -24,6 +25,7 @@ export class LocalPosts {
     private readonly threads: ConversationThreads,
     private readonly rules: ConversationRules,
     private readonly locals: LocalMembers,
+    private readonly actors: TurnActors,
     private readonly admission: Admission,
   ) {}
 
@@ -54,6 +56,7 @@ export class LocalPosts {
       postId: newId('post'),
       text: boundedText(text),
       permissions: local.permissions,
+      mayCarry: this.actors.mayCarry(memberThreadId),
       ...(options.inReplyTo ? { inReplyTo: options.inReplyTo } : {}),
     });
     if (!outcome.ok) throw Error(refusalText(outcome.refusal, outcome.message));

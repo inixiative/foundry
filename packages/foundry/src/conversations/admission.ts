@@ -25,6 +25,7 @@ import { startTurn } from './start-turn';
 import {
   type ConversationRecord,
   type ConversationSettings,
+  type MemberPlace,
   type MemberPostRecord,
   memberKey,
 } from './types';
@@ -40,6 +41,7 @@ interface IncomingPost {
   inReplyTo?: string;
   executionId?: string;
   acceptedRevision?: number;
+  mayCarry?: MemberPlace[];
 }
 
 /** What the admission transaction decided; `admitted` is missing when the post was already here. */
@@ -65,6 +67,7 @@ const postRecord = (
   ...(post.executionId ? { executionId: post.executionId } : {}),
   ...(post.acceptedRevision !== undefined ? { acceptedRevision: post.acceptedRevision } : {}),
   ...(post.inReplyTo ? { inReplyTo: post.inReplyTo } : {}),
+  ...(post.mayCarry?.length ? { mayCarry: post.mayCarry } : {}),
   ...(arrival.delivery === 'turn' ? { turnId: newId('turn') } : {}),
 });
 

@@ -7,6 +7,7 @@ import type { Thread } from '@inixiative/foundry-core';
 import type { ConversationMember } from '@inixiative/integrations/contracts';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
+import type { Floor } from './floor';
 import { OwnerPrompts } from './owner-prompts';
 import type { ConversationServiceDeps } from './service-deps';
 import { type ConversationRecord, memberKey } from './types';
@@ -30,7 +31,7 @@ export class RaisedHands {
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
     private readonly rules: ConversationRules,
-    private readonly giveConch: (threadId: string, to: ConversationMember) => void,
+    private readonly floor: () => Pick<Floor, 'giveConch' | 'requireCanHold'>,
   ) {
     this.prompts = new OwnerPrompts(deps, 'raised hand not settled');
   }
@@ -57,10 +58,13 @@ export class RaisedHands {
       {
         message: `${displayName} asks for the conch.`,
         options: FLOOR_REQUEST_OPTIONS,
+        check: ({ action }) => {
+          if (action === 'give') this.floor().requireCanHold(thread, member);
+        },
         meta: { conversationFloorRequest: { member } },
       },
       ({ action }) => {
-        if (action === 'give') this.giveConch(thread.id, member);
+        if (action === 'give') this.floor().giveConch(thread.id, member);
         else this.dropRequest(thread.id, member);
       },
     );

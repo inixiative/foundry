@@ -66,6 +66,8 @@ function heldPrompt(held: Unsettled) {
 /** What leaves a thread (§4.5): sends to members and posts elsewhere, held for the owner's review. */
 export class HeldItems {
   readonly prompts: OwnerPrompts;
+  /** Released posts Kingdom hasn't answered yet: unsettled in the journal, but no longer held. */
+  private readonly leaving = new Set<string>();
 
   constructor(
     private readonly deps: ConversationServiceDeps,
@@ -136,9 +138,11 @@ export class HeldItems {
     this.prompts.submit(heldId, { action, input }, surface);
   }
 
-  /** Held items still unsettled, oldest first. */
+  /** What waits for the owner, oldest first. */
   heldPending(threadId: string): HeldRecord[] {
-    return pendingHeldPhases(this.deps.store, threadId).map(({ record }) => record);
+    return pendingHeldPhases(this.deps.store, threadId)
+      .map(({ record }) => record)
+      .filter(({ heldId }) => !this.leaving.has(heldId));
   }
 
   /** Raise every unsettled item's prompt again: at startup, it survives in the journal (§4.5). */
@@ -260,6 +264,7 @@ export class HeldItems {
   /** Post a released item through its held Signet; Kingdom's answer is journalled either way. */
   private async deliver(thread: Thread, held: HeldRecord): Promise<void> {
     let delivered: { executionId?: string; error?: string };
+    this.leaving.add(held.heldId);
     try {
       delivered = this.deps.deliverPost
         ? await this.deps.deliverPost(held)
@@ -272,6 +277,7 @@ export class HeldItems {
       heldId: held.heldId,
       ...delivered,
     });
+    this.leaving.delete(held.heldId);
     this.deps.journalChanged?.(live);
   }
 }

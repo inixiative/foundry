@@ -177,6 +177,8 @@ export function mockKingdom(
     websocket?: boolean;
     /** False: its snapshots leave the hosted list out, as a Kingdom before conversations does. */
     listsHosted?: boolean;
+    /** The Signet it lists in a shape this Foundry can't read. */
+    unreadable?: string;
     /** Approve every registration request as this owner shortly after it is made. */
     autoApprove?: string;
     onSignet?: (action: string, body: any, presented: Presented) => unknown;
@@ -224,7 +226,9 @@ export function mockKingdom(
                 grant.resourceModel !== 'Project' &&
                 integrations.get(grant.integrationId)?.thumbprint === installation.thumbprint,
             );
-            return resources.length ? [{ ...signet, resources }] : [];
+            if (!resources.length) return [];
+            const unreadable = signet.signetId === options.unreadable ? { revision: 'new' } : {};
+            return [{ ...signet, resources, ...unreadable }];
           }),
     signets: [...signets.values()]
       .filter(

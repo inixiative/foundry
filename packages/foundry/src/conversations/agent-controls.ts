@@ -58,6 +58,7 @@ export class AgentControls {
     this.requireTarget(thread, control);
     return this.onOwnersWord(thread, {
       what: describeControl(control),
+      check: () => this.requireTarget(this.threads.live(thread), control),
       apply: (by) => this.apply(this.threads.live(thread), control, by),
       asked: 'Asked the owner to confirm; it applies once he does.',
     });
@@ -94,6 +95,8 @@ export class AgentControls {
     thread: Thread,
     change: {
       what: string;
+      /** Throws when it can't be carried out as things stand. */
+      check?: () => void;
       apply: (by: ConversationControlRecord['by']) => string;
       asked: string;
     },
@@ -107,6 +110,9 @@ export class AgentControls {
       {
         message: `Your agent was asked to ${change.what}, in a turn that carried other parties' words. Apply it?`,
         options: CONTROL_OPTIONS,
+        check: ({ action }) => {
+          if (action === 'apply') change.check?.();
+        },
         meta: { conversationControl: { what: change.what } },
       },
       ({ action }) => (action === 'apply' ? change.apply('confirmed') : undefined),
@@ -118,7 +124,11 @@ export class AgentControls {
     if (control.action === 'voice') voiceTarget(this.threads.record(thread.id), control.agent);
     if (control.action !== 'conch') return;
     this.floor.requireConch(thread);
-    if (control.member !== null) this.memberViews.findMember(thread.id, control.member);
+    if (control.member === null) return;
+    this.floor.requireCanHold(
+      thread,
+      this.memberViews.findMember(thread.id, control.member).member,
+    );
   }
 
   private apply(

@@ -228,9 +228,9 @@ export class KingdomInstallationConnection {
   get hostedDropped(): ReadonlySet<string> {
     return this.droppedHosted;
   }
-  /** Whether this Kingdom may list Signets the host doesn't know of: no snapshot yet, or an unreadable one. */
+  /** Whether this Kingdom may list Signets the host doesn't know of: no snapshot yet, or one it couldn't read all of. */
   get hostedUnread(): boolean {
-    return this.unreadHosted;
+    return this.unreadHosted || this.droppedHosted.size > 0;
   }
   /** The members' live views this host is pushing through this Kingdom. */
   threadSubscriptions(): HeldThreadSubscription[] {
@@ -278,6 +278,11 @@ export class KingdomInstallationConnection {
           this.socket = null;
           this.threadHost = null;
           this.firstContact.resolve();
+          // Its members went with it.
+          this.latest = null;
+          this.unreadHosted = false;
+          this.droppedHosted = new Set();
+          this.options.onHostedChanged?.();
           this.changed();
         },
         onError: (error) => this.warn(`[Kingdom] ${this.url}: ${(error as Error).message}`),

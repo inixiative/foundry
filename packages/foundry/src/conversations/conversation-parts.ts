@@ -40,9 +40,7 @@ export function conversationParts(deps: ConversationServiceDeps) {
   const views = new LiveViews(deps, signets, shares);
   const memberViews = new MemberViews(deps, threads, signets, rules, views);
   // The owner's "give it" on a raised hand is the floor's own pass, and the floor settles hands.
-  const hands = new RaisedHands(deps, threads, rules, (threadId, to) =>
-    floor.giveConch(threadId, to),
-  );
+  const hands = new RaisedHands(deps, threads, rules, (): Floor => floor);
   const locals = new LocalMembers(deps, threads, hands);
   const mirror = new Mirror(deps, threads, memberViews);
   const wakes = new LocalWakes(deps, threads, rules, mirror);
@@ -50,11 +48,11 @@ export function conversationParts(deps: ConversationServiceDeps) {
   const floor = new Floor(deps, threads, signets, rules, memberViews, hands, pump);
   const held = new HeldItems(deps, threads, rules, memberViews, pump);
   const admission = new Admission(deps, threads, rules, pump);
-  const localPosts = new LocalPosts(deps, threads, rules, locals, admission);
+  const actors = new TurnActors(deps, signets, locals);
+  const localPosts = new LocalPosts(deps, threads, rules, locals, actors, admission);
   const asides = new Asides(deps, threads, memberViews, pump, admission);
   const settings = new OwnerSettings(deps, threads, signets, rules, memberViews, pump);
   const authority = new OwnerAuthority(deps);
-  const actors = new TurnActors(deps, signets, locals);
   const controls = new AgentControls(deps, threads, rules, memberViews, floor, settings, authority);
   const context = new AgentContext(
     deps,

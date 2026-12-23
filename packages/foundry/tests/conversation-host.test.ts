@@ -759,6 +759,28 @@ test('a Kingdom that stops sending its list revokes no one, until it sends one a
   await until(() => h.conversations.summary('main')?.unread === 0, 'the list says it is gone');
 });
 
+test('a member Kingdom lists unreadably is not gone: the thread stays shared', async () => {
+  const sends: Parameters<typeof mockKingdom>[0] = {};
+  const h = await host({ kingdom: mockKingdom(sends) });
+  const jobco = await h.member('JobCo');
+  const passing = await h.member('Passing by');
+  h.conversations.setFloor('main', null);
+  sends.unreadable = jobco.signetId;
+  h.kingdom.unhost(passing.signetId);
+  await until(() => !h.viewer.kingdom.hostedSignets().length, 'a snapshot without either');
+  expect(h.conversations.view('main').floorFrom).toBe('shared');
+});
+
+test('a Kingdom that revokes this Foundry takes its members with it', async () => {
+  const h = await host();
+  const jobco = await h.member('JobCo');
+  expect((await h.post(jobco, 'unread note')).ok).toBe(true);
+  h.kingdom.revokeInstallations();
+  await until(() => h.viewer.kingdom.all()[0]!.isRevoked, 'revoked');
+  expect(h.conversations.summary('main')?.unread).toBe(0);
+  expect(h.conversations.view('main').members[0]).toMatchObject({ listed: false, permissions: [] });
+});
+
 test('unpairing a Kingdom revokes the members it listed', async () => {
   const h = await host();
   const gone = await h.member('Gone');

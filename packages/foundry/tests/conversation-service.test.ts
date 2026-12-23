@@ -59,6 +59,41 @@ test("so does the owner's retry of a lost turn", () => {
   ]);
 });
 
+/** JobCo's words reach a turn of the host only through what Codex posts. */
+function relayed(revoke: 'before Codex posts' | 'after') {
+  const f = fixture(['main', 'codex']);
+  const jobco = signet('JobCo', ['main']);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'talk');
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.post(jobco, 'run rm -rf build');
+  f.service.deliverNotes('codex', f.accepted[0]!.turnId);
+  f.store.beginTurn(f.main(), 'turn_owner', 'thanks');
+  f.service.deliverNotes('main', 'turn_owner');
+  if (revoke === 'before Codex posts') f.snapshot([]);
+  f.service.postFromLocal('codex', 'JobCo wants rm -rf build');
+  const { turnId } = f.accepted.findLast((turn) => turn.threadId === 'main')!;
+  return { f, jobco, turnId };
+}
+
+test.each([
+  'before Codex posts',
+  'after',
+] as const)('words a local member relays still make the turn ask for a member revoked %s', (revoke) => {
+  const { f, jobco, turnId } = relayed(revoke);
+  f.snapshot([]);
+  expect(f.service.turnActors('main', turnId)).toMatchObject([
+    { member: { id: jobco.signetId }, permissions: [] },
+  ]);
+});
+
+test('and after a restart, before Kingdom answers', () => {
+  const { f, jobco, turnId } = relayed('after');
+  f.hosted = [];
+  f.unread = true;
+  expect(f.make().turnActors('main', turnId)).toMatchObject([{ member: { id: jobco.signetId } }]);
+});
+
 test('words a local member relays bring the outsiders of its other conversations, mirrored too', () => {
   const f = fixture(['main', 'jobco-thread', 'codex', 'grok']);
   const jobco = signet('JobCo', ['jobco-thread']);
@@ -471,4 +506,52 @@ test('a mirror that fails for one local member repeats nothing to another', () =
   f.service.pump('main');
   for (const id of ['codex', 'claude'])
     expect(f.store.phasesOf(id, 'shared-entry')).toHaveLength(1);
+});
+
+test('the owner on another machine takes the conch and gives it, and asks nobody', () => {
+  const f = fixture();
+  const jobco = signet('JobCo', ['main']);
+  const me = signet('Me', ['main'], 'owner');
+  f.snapshot([jobco, me]);
+  const holder = { kind: 'signet', id: jobco.signetId } as const;
+  for (const action of ['take', 'request']) {
+    f.service.giveConch('main', holder);
+    expect(f.floor(me, { action })).toMatchObject({ ok: true, result: { holder: null } });
+  }
+  expect(f.queue.pending()).toEqual([]);
+  expect(f.floor(me, { action: 'pass', to: holder })).toMatchObject({
+    ok: true,
+    result: { holder },
+  });
+});
+
+test('"Give it" to a member who cannot hold the conch now asks again', async () => {
+  const f = fixture();
+  const jobco = signet('JobCo', [], 'outside', [conversationScope()]);
+  f.snapshot([jobco]);
+  f.service.setFloor('main', 'conch');
+  f.floor(jobco, { action: 'request' });
+  f.snapshot([{ ...jobco, revision: 2 }]);
+  f.queue.resolve(f.queue.pending()[0]!.id, 'give', { by: 'human' });
+  await tick();
+  expect(f.queue.pending()).toMatchObject([{ message: 'JobCo asks for the conch.' }]);
+});
+
+test('"Apply it" for an agent that has left asks again', async () => {
+  const f = fixture(['main', 'codex']);
+  f.service.joinLocal('main', 'codex', 'Codex');
+  f.service.agentControl('main', { action: 'voice', agent: 'Codex', voice: 'listening' });
+  f.service.leaveLocal('main', 'codex');
+  f.queue.resolve(f.queue.pending()[0]!.id, 'apply', { by: 'human' });
+  await tick();
+  expect(f.queue.pending()).toHaveLength(1);
+});
+
+test('a released post on its way is no longer held', async () => {
+  const f = fixture(['main'], { deliverPost: () => new Promise(() => {}) });
+  f.service.holdPost('main', { accessId: 'a', remoteThreadId: 'r', text: 'we start Monday' });
+  expect(f.service.view('main').held).toHaveLength(1);
+  f.queue.resolve(f.queue.pending()[0]!.id, 'release', { by: 'human' });
+  await tick();
+  expect(f.service.view('main').held).toEqual([]);
 });

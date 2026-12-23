@@ -25,6 +25,12 @@ import type { SignetMembers } from './signet-members';
 import { type ConversationRecord, type ConversationSettings, OWNER_MEMBER } from './types';
 import { sameMember } from './view';
 
+type FloorAction = RelayedOperationRequestFrame<'thread.floor'>['input']['floor'];
+
+/** Who a floor action hands the conch to; null: the host. */
+const passedTo = (asked: FloorAction): ConversationMember | null =>
+  asked.action === 'pass' && asked.to.kind !== 'owner' ? asked.to : null;
+
 /** Who may speak (§4.3): the floor's mode, and the conch as members, the owner and his agent move it. */
 export class Floor {
   constructor(
@@ -42,10 +48,12 @@ export class Floor {
     thread: Thread,
     frame: RelayedOperationRequestFrame<'thread.floor'>,
   ): RelayedOperationOutcomeOf<'thread.floor'> {
-    const me = signetMember(frame.signetId);
+    const owner = this.signets.isOwnerSignet(frame.signetId);
     let refusal: ThreadRefusal | null;
     try {
-      refusal = this.deps.store.transaction(() => this.act(thread, me, frame));
+      refusal = this.deps.store.transaction(() =>
+        owner ? this.ownerAct(thread, frame.input.floor) : this.act(thread, frame),
+      );
     } catch (error) {
       if (error instanceof Refusal) return relayedOperationRefusal(error.refusal, error.message);
       throw error;
@@ -63,12 +71,21 @@ export class Floor {
     this.pump.pump(thread.id);
   }
 
-  /** One member's floor action, decided in one transaction: null when it stands, else its refusal (§4.3). */
+  /** The owner on another machine: he takes the conch or gives it, and asks nobody (§4.3). */
+  private ownerAct(thread: Thread, asked: FloorAction): ThreadRefusal | null {
+    if (this.rules.floorState(thread).mode !== 'conch')
+      return asked.action === 'request' ? null : 'floor_denied';
+    // He holds it whenever no member does, so there is nothing for him to release.
+    if (asked.action !== 'release') this.give(thread, passedTo(asked));
+    return null;
+  }
+
+  /** One member's floor action: null when it stands, else its refusal (§4.3). */
   private act(
     thread: Thread,
-    me: ConversationMember,
     frame: RelayedOperationRequestFrame<'thread.floor'>,
   ): ThreadRefusal | null {
+    const me = signetMember(frame.signetId);
     const { floor: asked } = frame.input;
     const record = this.threads.record(thread.id);
     const settings = this.rules.settings(thread, record);
@@ -85,18 +102,22 @@ export class Floor {
       moveConch(record, settings, me, me);
     } else {
       if (!holding) return 'floor_denied';
-      const to = asked.action === 'pass' && asked.to.kind !== 'owner' ? asked.to : null;
+      const to = passedTo(asked);
       // Passed to itself it stays as it was: its time runs from when it was given (§4.3).
       if (sameMember(to, me)) return null;
-      if (to) this.requireMember(thread, record, to);
+      if (to) this.requireCanHold(thread, to, record);
       moveConch(record, settings, to, me);
     }
     this.threads.save(thread, record);
     return null;
   }
 
-  /** The conch goes only to a member of this conversation. */
-  private requireMember(thread: Thread, record: ConversationRecord, to: ConversationMember): void {
+  /** The conch goes only to a member of this conversation, one that may post. */
+  requireCanHold(
+    thread: Thread,
+    to: ConversationMember,
+    record: ConversationRecord = this.threads.record(thread.id),
+  ): void {
     const member =
       to.kind === 'signet' ? this.signets.isMember(thread.id, to.id) : !!localOf(record, to.id);
     if (!member)
@@ -148,12 +169,16 @@ export class Floor {
   /** The owner gives the conch to a member, or takes it back (null: the host holds it). */
   giveConch(threadId: string, to: ConversationMember | null): void {
     const thread = this.threads.requireThread(threadId);
+    this.give(thread, to);
+    this.moved(thread);
+  }
+
+  private give(thread: Thread, to: ConversationMember | null): void {
     this.threads.change(thread, (record) => {
       const settings = this.requireConch(thread, record);
-      if (to) this.requireMember(thread, record, to);
+      if (to) this.requireCanHold(thread, to, record);
       dropLapsed(record);
       moveConch(record, settings, to, OWNER_MEMBER);
     });
-    this.moved(thread);
   }
 }
