@@ -20,7 +20,7 @@ const TEMPLATE = join(
   '..',
   '.claude',
   'skills',
-  'experiment',
+  'inixiative-experiment',
   'design.md',
 );
 const filled = `# An experiment\n\n${DESIGN_SECTIONS.map((s) => `## ${s}\n\nfilled in\n`).join('\n')}`;
