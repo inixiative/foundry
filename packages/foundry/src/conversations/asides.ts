@@ -34,10 +34,9 @@ export class Asides {
   ) {}
 
   /**
-   * An aside (ATTENTION-BOARD M6): person to person, out of the log. Recorded once per author and
-   * `postId`, pushed to every person's live view, and to no agent: not floor-gated, paused or counted
-   * in depth, and it starts no turn. The owner's comes from the viewer; anyone else, or he from another
-   * machine, sends one through `thread.prompt` with `aside`.
+   * Recorded once per author and `postId`, pushed to every person's live view, and to no agent: not
+   * floor-gated, paused or counted in depth, and it starts no turn. The owner's comes from the
+   * viewer; anyone else, or he from another machine, sends one through `thread.prompt` with `aside`.
    */
   aside(
     threadId: string,

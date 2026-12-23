@@ -29,7 +29,7 @@ type Refused = ReturnType<typeof relayedOperationRefusal<ThreadRefusal>>;
 const accepted = (recorded: { journalSeq: number; duplicate: boolean }) =>
   relayedOperationResult({ accepted: true as const, ...recorded });
 
-/** The host Kingdom’s relayed `operation.request` frames reach over the Installation socket. */
+/** The host Kingdom's relayed `operation.request` frames reach over the Installation socket. */
 export class Relay {
   constructor(
     private readonly deps: ConversationServiceDeps,

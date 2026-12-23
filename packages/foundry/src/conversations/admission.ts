@@ -35,6 +35,7 @@ interface IncomingPost {
   displayName: string;
   postId: string;
   text: string;
+  /** Its member's on this conversation: the frame's, or a local member's record. */
   permissions: readonly ConversationPermission[];
   inReplyTo?: string;
   executionId?: string;
@@ -81,7 +82,7 @@ const turnRequest = (threadId: string, post: MemberPostRecord, turnId: string): 
 });
 
 /**
- * The one admission transaction (§4.2) every member’s post goes through, Signet or local. The owner
+ * The one admission transaction (§4.2) every member's post goes through, Signet or local. The owner
  * is no member: his words, from any machine, are his own turn.
  */
 export class Admission {
@@ -92,11 +93,7 @@ export class Admission {
     private readonly pump: JournalPump,
   ) {}
 
-  /**
-   * One post into an open thread, from any member (a Signet's frame, or a local member's answer): the
-   * one admission transaction (§4.2), then the note or turn it becomes. `permissions` are the
-   * member's on this conversation: the frame's, or a local member's record.
-   */
+  /** One post into an open thread: decided in one transaction, then the note or turn it becomes. */
   admitPost(thread: Thread, post: IncomingPost): RelayedOperationOutcomeOf<'thread.prompt'> {
     let decided: Decision;
     try {

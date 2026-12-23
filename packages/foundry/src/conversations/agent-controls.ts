@@ -31,7 +31,7 @@ function describeControl(control: AgentControl): string {
   return control.member ? `give the conch to ${control.member}` : 'take the conch back';
 }
 
-/** What the main agent carries out on the owner’s word: voices, the floor, the conch, a fork. */
+/** What the main agent carries out on the owner's word: voices, the floor, the conch, a fork. */
 export class AgentControls {
   /** Confirmations the owner has open, one per thread and change: an agent can't stack them. */
   readonly prompts: OwnerPrompts;

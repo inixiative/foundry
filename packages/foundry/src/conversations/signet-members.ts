@@ -24,7 +24,7 @@ export interface MemberFrame {
   acceptedRevision: number;
 }
 
-/** Which Signets are members of a thread and what each holds there, from Kingdom’s snapshot and frames. */
+/** Which Signets are members of a thread and what each holds there, from Kingdom's snapshot and frames. */
 export class SignetMembers {
   /** The newest revision a frame from each member carried (frames are newer than snapshots, §4.5). */
   private readonly accepted = new Map<string, number>();

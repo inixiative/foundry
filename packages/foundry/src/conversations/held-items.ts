@@ -31,19 +31,23 @@ const releasedText = (written: string, { action, input }: { action: string; inpu
 /** An unsettled item as it would leave: `cutOff` once released, when no answer from Kingdom was recorded. */
 type Unsettled = HeldRecord & { cutOff?: true };
 
+function describeHeld({ kind, to, toName, commission, ...held }: Unsettled): string {
+  if (kind === 'post') {
+    const again = 'A restart cut this off; if it did arrive, it is not posted twice. ';
+    const post = `Post to conversation thread ${held.remoteThreadId} (access ${held.accessId})`;
+    return held.cutOff ? `${again}${post}` : post;
+  }
+  const name = toName ?? to?.id;
+  if (!commission) return `Send to ${name}`;
+  const report = commission.report === 'post' ? 'posts to the thread' : 'notifies only you';
+  return `Ask ${name} for a task (its report ${report})`;
+}
+
 /** The owner's prompt for a held item: what would leave, and to whom. */
 function heldPrompt(held: Unsettled) {
   const { heldId, kind, text, to, toName, commission, accessId, remoteThreadId } = held;
-  const name = toName ?? to?.id;
-  const report = commission?.report === 'post' ? 'posts to the thread' : 'notifies only you';
-  const what =
-    kind === 'post'
-      ? `${held.cutOff ? 'A restart cut this off; if it did arrive, it is not posted twice. ' : ''}Post to conversation thread ${remoteThreadId} (access ${accessId})`
-      : commission
-        ? `Ask ${name} for a task (its report ${report})`
-        : `Send to ${name}`;
   return {
-    message: `${what}:\n${text}`,
+    message: `${describeHeld(held)}:\n${text}`,
     options: HELD_OPTIONS,
     check: (answer: { action: string; input?: string }) => void releasedText(text, answer),
     meta: {
@@ -59,7 +63,7 @@ function heldPrompt(held: Unsettled) {
   };
 }
 
-/** What leaves a thread (§4.5): sends to members and posts elsewhere, held for the owner’s review. */
+/** What leaves a thread (§4.5): sends to members and posts elsewhere, held for the owner's review. */
 export class HeldItems {
   readonly prompts: OwnerPrompts;
 
@@ -83,22 +87,21 @@ export class HeldItems {
     const { member: to, displayName, outbound } = this.memberViews.findMember(threadId, member);
     // A commission is the one thing a listening agent may send: a person asked for the task (M7).
     if (!report) this.requireSpeaking(thread);
+    const now = outbound === 'auto';
+    const commission = report && {
+      report,
+      // A reviewed one's window opens when the owner releases it.
+      ...(now ? { expiresAt: this.commissionExpiry(thread) } : {}),
+    };
     this.hold(thread, {
       kind: 'send',
       text: boundedText(text),
       outbound,
       to,
       toName: displayName,
-      ...(report
-        ? {
-            commission:
-              outbound === 'auto'
-                ? { report, expiresAt: this.commissionExpiry(thread) }
-                : { report },
-          }
-        : {}),
+      ...(commission ? { commission } : {}),
     });
-    return outbound === 'auto'
+    return now
       ? `Sent to ${displayName}.`
       : `Held for the owner's review before it reaches ${displayName}; you'll see nothing back until it is released.`;
   }

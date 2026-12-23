@@ -17,7 +17,7 @@ import type { MemberPostRecord } from './types';
 export const postKey = (post: Pick<MemberPostRecord, 'memberKey' | 'postId'>) =>
   `${post.memberKey}:${post.postId}`;
 
-/** Members’ posts as the journal holds them, and which notes no turn has taken in yet. */
+/** Members' posts as the journal holds them, and which notes no turn has taken in yet. */
 export class MemberPosts {
   constructor(private readonly deps: ConversationServiceDeps) {}
 

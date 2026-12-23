@@ -8,7 +8,7 @@ import type { ConversationThreads } from './conversation-threads';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
 
-/** Where members’ reads of a thread start: from its share, unless the owner shares the history. */
+/** Where members' reads of a thread start: from its share, unless the owner shares the history. */
 export class Shares {
   constructor(
     private readonly deps: ConversationServiceDeps,

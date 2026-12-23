@@ -18,7 +18,7 @@ import {
   type Voice,
 } from './types';
 
-/** What the owner sets on a conversation: its pause, its agents’ voices, and review of what leaves. */
+/** What the owner sets on a conversation: its pause, its agents' voices, and review of what leaves. */
 export class OwnerSettings {
   constructor(
     private readonly deps: ConversationServiceDeps,

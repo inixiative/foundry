@@ -3,7 +3,7 @@
  * @kind service
  * @partOf feature:conversations
  */
-import type { PromptBlock } from '@inixiative/foundry-core';
+import type { PromptBlock, Thread } from '@inixiative/foundry-core';
 import { memberPostReception } from '../agents/chorus-reception';
 import { appendConversationPhase } from './conversation-journal';
 import type { ConversationRules } from './conversation-rules';
@@ -12,14 +12,30 @@ import { stands } from './floor-rules';
 import { hostName } from './host-name';
 import type { LocalMembers } from './local-members';
 import { localMember } from './member-keys';
-import type { MemberPosts } from './member-posts';
+import { type MemberPosts, postKey } from './member-posts';
 import type { MemberViews } from './member-views';
 import type { Mirror } from './mirror';
 import { conversationFloor, conversationRoster, quotedName } from './roster';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
-import { memberKey } from './types';
-import { sharedEntryText } from './view';
+import { type MemberPostRecord, memberKey, type SharedEntryRecord } from './types';
+import { sharedEntryKey, sharedEntryText } from './view';
+
+const noteBlock = (post: MemberPostRecord): PromptBlock => ({
+  role: 'content',
+  id: `member-post:${postKey(post)}`,
+  source: `conversation:${post.memberKey}`,
+  placement: 'after-message',
+  text: memberPostReception(post.displayName, post.text, post.posts),
+});
+
+const heardBlock = (entry: SharedEntryRecord): PromptBlock => ({
+  role: 'content',
+  id: `shared-entry:${sharedEntryKey(entry)}`,
+  source: `conversation:local:${entry.hostThreadId}`,
+  placement: 'after-message',
+  text: sharedEntryText(entry),
+});
 
 /** What the main agent is told of its conversation: the roster, the floor, and the notes a turn takes in. */
 export class AgentContext {
@@ -135,27 +151,34 @@ export class AgentContext {
   }
 
   /**
-   * The member notes that ride the agent's next turn, whoever opened it (§4.2, §4.5, §4.10): every note not yet delivered or
-   * withdrawn, written before this turn's message, labelled. Each one is marked delivered to this
-   * turn (`member-post-delivered`), so a note whose turn never ran (stopped while queued,
-   * dropped at a restart) rides the next one instead of reading as consumed.
+   * What rides the agent's next turn, whoever opened it (§4.2, §4.5, §4.10): every member note not yet
+   * delivered or withdrawn and written before this turn's message, and what the threads it is a local
+   * member of said since its last turn. Each is marked delivered to this turn, so one whose turn never
+   * ran (stopped while queued, dropped at a restart) rides the next instead of reading as consumed.
    */
   deliverNotes(threadId: string, turnId: string | undefined): PromptBlock[] {
     if (!turnId || !this.wraps(threadId)) return [];
-    const store = this.deps.store;
-    // Every turn of the agent takes the notes in, not only the owner's (review round 4, B1): a
-    // turn a member opened, or one after "agents may draft now", is where the agent speaks.
-    const seq = store.turnMessageSeq(turnId);
-    if (seq === undefined) return [];
     const thread = this.deps.thread(threadId);
-    if (!thread) return [];
+    const seq = this.deps.store.turnMessageSeq(turnId);
+    if (!thread || seq === undefined) return [];
     const notes = this.posts.pendingNotes(threadId, seq);
-    // What the threads it is a local member of said since its last turn (the mirror, §4.10).
     const heard = this.mirror.unheard(threadId);
     if (!notes.length && !heard.length) return [];
+    this.markDelivered(thread, turnId, notes, heard);
+    this.deps.changed?.(threadId);
+    return [...notes.map(noteBlock), ...heard.map(heardBlock)];
+  }
+
+  private markDelivered(
+    thread: Thread,
+    turnId: string,
+    notes: readonly MemberPostRecord[],
+    heard: readonly SharedEntryRecord[],
+  ): void {
+    const { store } = this.deps;
     store.transaction(() => {
-      for (const post of notes) {
-        const delivered = { postId: post.postId, memberKey: post.memberKey };
+      for (const { postId, memberKey: key } of notes) {
+        const delivered = { postId, memberKey: key };
         appendConversationPhase(store, thread, 'member-post-delivered', delivered, turnId);
       }
       for (const { hostThreadId, hostSeq } of heard) {
@@ -163,22 +186,5 @@ export class AgentContext {
         appendConversationPhase(store, thread, 'shared-entry-delivered', delivered, turnId);
       }
     });
-    this.deps.changed?.(threadId);
-    return [
-      ...notes.map((post) => ({
-        role: 'content' as const,
-        id: `member-post:${post.memberKey}:${post.postId}`,
-        source: `conversation:${post.memberKey}`,
-        placement: 'after-message' as const,
-        text: memberPostReception(post.displayName, post.text, post.posts),
-      })),
-      ...heard.map((entry) => ({
-        role: 'content' as const,
-        id: `shared-entry:${entry.hostThreadId}:${entry.hostSeq}`,
-        source: `conversation:local:${entry.hostThreadId}`,
-        placement: 'after-message' as const,
-        text: sharedEntryText(entry),
-      })),
-    ];
   }
 }

@@ -377,7 +377,7 @@ export interface HeldRecord {
   kind: 'send' | 'post';
   text: string;
   /** `review`: held until the owner answers. `auto`: released as it was written. */
-  outbound: 'review' | 'auto';
+  outbound: ConversationOutbound;
   status: 'pending' | 'released';
   /** `send`: the member it is addressed to. */
   to?: ConversationMember;

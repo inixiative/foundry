@@ -13,7 +13,7 @@ import type { RaisedHands } from './raised-hands';
 import type { ConversationServiceDeps } from './service-deps';
 import { DEFAULT_LOCAL_PERMISSIONS, memberKey } from './types';
 
-/** Local members (§4.11): the owner’s own threads that take part in another of his threads. */
+/** Local members (§4.11): the owner's own threads that take part in another of his threads. */
 export class LocalMembers {
   /** Member thread → the threads it is a local member of; rebuilt lazily, dropped on a join or leave. */
   private memberIndex: Map<string, string[]> | null = null;

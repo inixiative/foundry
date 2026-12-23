@@ -8,7 +8,7 @@ import type { LocalMembers } from './local-members';
 import type { LocalWakes } from './local-wakes';
 import type { Mirror } from './mirror';
 
-/** What follows when a thread’s journal moves: local members hear it and wake, live views get it. */
+/** What follows when a thread's journal moves: local members hear it and wake, live views get it. */
 export class JournalPump {
   constructor(
     private readonly views: LiveViews,

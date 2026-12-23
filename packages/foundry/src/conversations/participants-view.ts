@@ -14,7 +14,7 @@ import { type MemberPosts, postKey } from './member-posts';
 import type { MemberViews } from './member-views';
 import type { ConversationServiceDeps } from './service-deps';
 
-/** A conversation as the viewer shows it: the sessions list’s summary and the participants panel. */
+/** A conversation as the viewer shows it: the sessions list's summary and the participants panel. */
 export class ParticipantsView {
   constructor(
     private readonly deps: ConversationServiceDeps,
@@ -56,21 +56,6 @@ export class ParticipantsView {
     const thread = this.threads.requireThread(threadId);
     const record = this.threads.record(threadId);
     const { settings, floorFrom } = this.rules.resolved(thread, record);
-    const withdrawn = this.posts.marked(threadId, 'member-post-withdrawn');
-    const delivered = this.posts.marked(threadId, 'member-post-delivered');
-    const posts = this.posts.posts(threadId).map(({ seq, storedAt, post }) => {
-      const key = postKey(post);
-      return {
-        journalSeq: seq,
-        at: new Date(storedAt).toISOString(),
-        member: post.member,
-        displayName: post.displayName,
-        text: post.text,
-        delivery: post.delivery,
-        unread: post.delivery === 'note' && !delivered.has(key) && !withdrawn.has(key),
-        withdrawn: withdrawn.has(key),
-      };
-    });
     return {
       threadId,
       name: hostName(thread),
@@ -97,12 +82,30 @@ export class ParticipantsView {
       controls: conversationPhasesOf(this.deps.store, threadId, 'conversation-control').map(
         ({ storedAt, record }) => ({ at: new Date(storedAt).toISOString(), ...record }),
       ),
-      posts,
+      posts: this.postViews(threadId),
       ...this.asides.asides(threadId),
       held: this.held.heldPending(threadId).map((held) => ({
         ...held,
         promptId: this.held.prompts.promptId(held.heldId) ?? null,
       })),
     };
+  }
+
+  private postViews(threadId: string) {
+    const withdrawn = this.posts.marked(threadId, 'member-post-withdrawn');
+    const delivered = this.posts.marked(threadId, 'member-post-delivered');
+    return this.posts.posts(threadId).map(({ seq, storedAt, post }) => {
+      const key = postKey(post);
+      return {
+        journalSeq: seq,
+        at: new Date(storedAt).toISOString(),
+        member: post.member,
+        displayName: post.displayName,
+        text: post.text,
+        delivery: post.delivery,
+        unread: post.delivery === 'note' && !delivered.has(key) && !withdrawn.has(key),
+        withdrawn: withdrawn.has(key),
+      };
+    });
   }
 }

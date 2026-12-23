@@ -25,7 +25,7 @@ import type { SignetMembers } from './signet-members';
 import { type ConversationRecord, type ConversationSettings, OWNER_MEMBER } from './types';
 import { sameMember } from './view';
 
-/** Who may speak (§4.3): the floor’s mode, and the conch as members, the owner and his agent move it. */
+/** Who may speak (§4.3): the floor's mode, and the conch as members, the owner and his agent move it. */
 export class Floor {
   constructor(
     private readonly deps: ConversationServiceDeps,

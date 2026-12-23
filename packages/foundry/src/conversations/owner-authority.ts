@@ -7,7 +7,10 @@
 import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationServiceDeps } from './service-deps';
 
-/** Whether the turn running on a thread is the owner’s own word (§4.11 point 4). */
+/** A turn paused by more restarts than this is nobody's instruction any more. */
+const MAX_RESTARTS = 8;
+
+/** Whether the turn running on a thread is the owner's own word (§4.11 point 4). */
 export class OwnerAuthority {
   constructor(private readonly deps: ConversationServiceDeps) {}
 
@@ -18,7 +21,9 @@ export class OwnerAuthority {
    */
   ownerInstructed(threadId: string): boolean {
     const turnId = this.deps.turns()?.runningTurn?.(threadId);
-    return turnId ? this.instructedByOwner(threadId, turnId) : false;
+    return (
+      !!turnId && this.fromOwner(threadId, turnId, (turn) => this.typedByOwner(threadId, turn))
+    );
   }
 
   /**
@@ -28,30 +33,45 @@ export class OwnerAuthority {
    */
   ownerSet(threadId: string): boolean {
     const turnId = this.deps.turns()?.runningTurn?.(threadId);
-    return turnId ? this.instructedByOwner(threadId, turnId, 0, true) : false;
+    return (
+      !!turnId &&
+      this.fromOwner(
+        threadId,
+        turnId,
+        (turn) =>
+          this.deps.store.scheduledRunOf(turn) !== undefined || this.typedByOwner(threadId, turn),
+      )
+    );
   }
 
   /**
-   * One turn's owner authority. Foundry's continuation of a turn a restart paused carries the paused
-   * turn's: it resumes his instruction, so it is his only if that turn was (Aron, 2026-11-14).
+   * Whether a turn is his, `opened` by him, with nobody else's words in it. Foundry's continuation of
+   * a turn a restart paused carries the paused turn's authority: it resumes his instruction, so it is
+   * his only if that turn was (Aron, 2026-11-14).
    */
-  private instructedByOwner(
+  private fromOwner(
     threadId: string,
     turnId: string,
-    depth = 0,
-    scheduled = false,
+    opened: (turnId: string) => boolean,
   ): boolean {
-    const paused = this.deps.store.restartContinuationOf(turnId);
-    if (paused !== undefined) {
-      if (depth >= 8 || !this.instructedByOwner(threadId, paused, depth + 1, scheduled))
-        return false;
-    } else if (!(scheduled && this.deps.store.scheduledRunOf(turnId) !== undefined)) {
-      const seq = this.deps.store.turnMessageSeq(turnId);
-      if (seq === undefined || this.deps.store.lastOwnerSeq(threadId, seq) !== seq) return false;
+    let turn = turnId;
+    for (let restarts = 0; restarts <= MAX_RESTARTS; restarts++) {
+      if (this.tookInOthers(threadId, turn)) return false;
+      const paused = this.deps.store.restartContinuationOf(turn);
+      if (paused === undefined) return opened(turn);
+      turn = paused;
     }
-    const { store } = this.deps;
-    const tookIn = (phase: 'member-post-delivered' | 'shared-entry-delivered') =>
-      conversationPhasesOf(store, threadId, phase).some((row) => row.turnId === turnId);
-    return !tookIn('member-post-delivered') && !tookIn('shared-entry-delivered');
+    return false;
+  }
+
+  private typedByOwner(threadId: string, turnId: string): boolean {
+    const seq = this.deps.store.turnMessageSeq(turnId);
+    return seq !== undefined && this.deps.store.lastOwnerSeq(threadId, seq) === seq;
+  }
+
+  private tookInOthers(threadId: string, turnId: string): boolean {
+    return (['member-post-delivered', 'shared-entry-delivered'] as const).some((phase) =>
+      conversationPhasesOf(this.deps.store, threadId, phase).some((row) => row.turnId === turnId),
+    );
   }
 }

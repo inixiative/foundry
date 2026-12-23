@@ -21,7 +21,7 @@ import { capView, readable, type ThreadReader } from './view';
 /** How many journal rows one read or snapshot looks at before it says there is more. */
 const RAW_READ = 5_000;
 
-/** The read-off point (§4.7): a member’s read, and its live view with the cursor it was pushed through. */
+/** The read-off point (§4.7): a member's read, and its live view with the cursor it was pushed through. */
 export class LiveViews {
   /** Each live view's cursor: the journal seq it has been pushed through. */
   private readonly cursors = new Map<string, number>();
