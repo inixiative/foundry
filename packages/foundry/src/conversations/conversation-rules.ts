@@ -36,7 +36,7 @@ export class ConversationRules {
 
   /**
    * What a post by this member becomes here (§4.2, §4.4). A listening host agent hears everything and
-   * is woken by nothing, so a post is a note (§4.9 M7); people talking meanwhile spend no agent
+   * is woken by nothing, so a post is a note (§4.10); people talking meanwhile spend no agent
    * turns, while an agent's post always does.
    */
   arrival(

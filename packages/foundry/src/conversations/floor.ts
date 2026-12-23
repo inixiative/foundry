@@ -11,18 +11,17 @@ import type {
   ThreadRefusal,
 } from '@inixiative/integrations/contracts';
 import { relayedOperationRefusal, relayedOperationResult } from '@inixiative/signet';
+import type { ConversationChanges } from './conversation-changes';
+import type { ConversationMembers } from './conversation-members';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import { clearConch, conchOf, dropLapsed, moveConch } from './floor-rules';
-import type { JournalPump } from './journal-pump';
-import { localOf } from './local-member';
+import { clearConch, conchOf, dropExpired, moveConch } from './floor-rules';
 import { signetMember } from './member-keys';
-import type { MemberViews } from './member-views';
 import type { RaisedHands } from './raised-hands';
 import { Refusal } from './refusal';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
-import { type ConversationRecord, type ConversationSettings, OWNER_MEMBER } from './types';
+import { type ConversationRecord, type ConversationSettings, localOf, OWNER_MEMBER } from './types';
 import { sameMember } from './view';
 
 type FloorAction = RelayedOperationRequestFrame<'thread.floor'>['input']['floor'];
@@ -38,9 +37,9 @@ export class Floor {
     private readonly threads: ConversationThreads,
     private readonly signets: SignetMembers,
     private readonly rules: ConversationRules,
-    private readonly memberViews: MemberViews,
+    private readonly members: ConversationMembers,
     private readonly hands: RaisedHands,
-    private readonly pump: JournalPump,
+    private readonly changes: ConversationChanges,
   ) {}
 
   /** `thread.floor`: ask for the conch, pass it, or release it, decided in one transaction (§4.3). */
@@ -66,9 +65,8 @@ export class Floor {
 
   /** What follows any change of the floor: the raised hands, the views, and whoever may speak now. */
   private moved(thread: Thread): void {
-    this.hands.settle(thread);
-    this.deps.changed?.(thread.id);
-    this.pump.pump(thread.id);
+    this.hands.matchPromptsToRequests(thread);
+    this.changes.publish(thread.id);
   }
 
   /** The owner on another machine: he takes the conch or gives it, and asks nobody (§4.3). */
@@ -89,7 +87,7 @@ export class Floor {
     const { floor: asked } = frame.input;
     const record = this.threads.record(thread.id);
     const settings = this.rules.settings(thread, record);
-    if (dropLapsed(record)) this.threads.save(thread, record);
+    if (dropExpired(record)) this.threads.save(thread, record);
     if (settings.floor !== 'conch') return asked.action === 'request' ? null : 'floor_denied';
     const holding = sameMember(conchOf(record)?.to ?? null, me);
     if (asked.action === 'request') {
@@ -97,7 +95,7 @@ export class Floor {
       const { displayName } = frame.member;
       record.requests.push({ member: me, displayName, at: new Date().toISOString() });
     } else if (asked.action === 'take') {
-      // A member holding `member.take` takes the conch without being given it (§4.9).
+      // A member holding `member.take` takes the conch without being given it (§4.10).
       if (!frame.permissions.includes('member.take')) return 'floor_denied';
       moveConch(record, settings, me, me);
     } else {
@@ -119,7 +117,7 @@ export class Floor {
     record: ConversationRecord = this.threads.record(thread.id),
   ): void {
     const member =
-      to.kind === 'signet' ? this.signets.isMember(thread.id, to.id) : !!localOf(record, to.id);
+      to.kind === 'signet' ? this.signets.canPost(to.id, thread.id) : !!localOf(record, to.id);
     if (!member)
       throw new Refusal(
         'invalid_request',
@@ -134,7 +132,7 @@ export class Floor {
       throw Error(
         'The owner has not let the agent pass the conch (conversations.conch.agentMayPass)',
       );
-    const to = member === null ? null : this.memberViews.findMember(threadId, member);
+    const to = member === null ? null : this.members.find(threadId, member);
     this.giveConch(thread.id, to?.member ?? null);
     return to ? `The conch is with ${to.displayName}.` : 'The conch is with the host.';
   }
@@ -177,7 +175,7 @@ export class Floor {
     this.threads.change(thread, (record) => {
       const settings = this.requireConch(thread, record);
       if (to) this.requireCanHold(thread, to, record);
-      dropLapsed(record);
+      dropExpired(record);
       moveConch(record, settings, to, OWNER_MEMBER);
     });
   }

@@ -16,7 +16,7 @@ import { seenKey, signetMember } from './member-keys';
 import type { ConversationServiceDeps } from './service-deps';
 import type { Shares } from './shares';
 import type { SignetMembers } from './signet-members';
-import { capView, readable, type ThreadReader } from './view';
+import { capView, readableEntries, type ThreadReader } from './view';
 
 /** How many journal rows one read or snapshot looks at before it says there is more. */
 const RAW_READ = 5_000;
@@ -43,10 +43,10 @@ export class LiveViews {
     const reader = this.reader(frame);
     const after = Math.max(
       frame.input.afterSeq ?? 0,
-      reader.owner ? 0 : this.shares.sharedFrom(thread),
+      reader.owner ? 0 : this.shares.ensureSharedFromSeq(thread),
     );
     const raw = this.deps.store.journalEntries(thread.id, { after, limit: RAW_READ });
-    const entries = raw.flatMap((row) => readable(row, reader));
+    const entries = raw.flatMap((row) => readableEntries(row, reader));
     const more = raw.length === RAW_READ;
     const through = more ? raw.at(-1)!.seq : this.deps.store.journalSeq(thread.id);
     return relayedOperationResult(capView(entries, through, 'forward', more));
@@ -62,9 +62,11 @@ export class LiveViews {
   ): RelayedOperationOutcomeOf<'thread.subscribe'> {
     const journalSeq = this.deps.store.journalSeq(thread.id);
     const reader = this.reader(frame);
-    const from = reader.owner ? 0 : this.shares.sharedFrom(thread);
+    const from = reader.owner ? 0 : this.shares.ensureSharedFromSeq(thread);
     const raw = this.deps.store.journalEntries(thread.id, { newest: true, limit: RAW_READ });
-    const entries = raw.filter((row) => row.seq > from).flatMap((row) => readable(row, reader));
+    const entries = raw
+      .filter((row) => row.seq > from)
+      .flatMap((row) => readableEntries(row, reader));
     this.cursors.set(frame.requestId, journalSeq);
     this.see(frame);
     this.deps.changed?.(thread.id);
@@ -86,7 +88,7 @@ export class LiveViews {
     // A subscribe the socket refused never reports `ended`: its cursor goes with it here.
     const live = new Set(this.deps.subscriptions().map((view) => view.subscriptionId));
     for (const id of this.cursors.keys()) if (!live.has(id)) this.cursors.delete(id);
-    const views = this.on(threadId);
+    const views = this.of(threadId);
     if (!views.length) return;
     const from = Math.min(...views.map((view) => this.cursors.get(view.subscriptionId)!));
     const raw = this.deps.store.journalEntries(threadId, { after: from, limit: 10_000 });
@@ -98,12 +100,12 @@ export class LiveViews {
     }));
     for (const row of raw)
       for (const { view, pushed, reader } of readers)
-        if (row.seq > pushed) for (const entry of readable(row, reader)) view.append(entry);
+        if (row.seq > pushed) for (const entry of readableEntries(row, reader)) view.append(entry);
     for (const view of views) this.cursors.set(view.subscriptionId, raw.at(-1)!.seq);
   }
 
   /** The live views of a thread. */
-  on(threadId: string) {
+  of(threadId: string) {
     return this.deps
       .subscriptions()
       .filter((view) => view.threadId === threadId && this.cursors.has(view.subscriptionId));

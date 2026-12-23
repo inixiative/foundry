@@ -6,11 +6,10 @@
 import type { Thread } from '@inixiative/foundry-core';
 import type { ConversationMember } from '@inixiative/integrations/contracts';
 import type { HostedSignet } from '@inixiative/signet';
-import { appendConversationPhase } from './conversation-journal';
+import type { ConversationChanges } from './conversation-changes';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
 import { clearConch, leaveFloor } from './floor-rules';
-import type { JournalPump } from './journal-pump';
 import { signetMember } from './member-keys';
 import type { MemberPosts } from './member-posts';
 import { conversationHoldings } from './membership';
@@ -33,7 +32,7 @@ export class HostedChanges {
     private readonly rules: ConversationRules,
     private readonly shares: Shares,
     private readonly hands: RaisedHands,
-    private readonly pump: JournalPump,
+    private readonly changes: ConversationChanges,
   ) {}
 
   /**
@@ -80,12 +79,12 @@ export class HostedChanges {
     const unshared = record.sharedFromSeq !== undefined && !this.signets.isShared(threadId);
     if (unshared) {
       delete record.sharedFromSeq;
-      delete record.standing;
+      delete record.scopeRowSignetIds;
     }
     const conchGone = this.rules.settings(thread, record).floor !== 'conch' && clearConch(record);
     if (unshared || conchGone) this.threads.save(thread, record);
-    this.hands.settle(thread);
-    if (unshared || conchGone) this.pump.pump(threadId);
+    this.hands.matchPromptsToRequests(thread);
+    if (unshared || conchGone) this.changes.catchUp(threadId);
   }
 
   /** A member revoked mid-conversation: its unread notes and queued turns are cancelled (§5.7). */
@@ -103,13 +102,13 @@ export class HostedChanges {
     const record = this.threads.record(thread.id);
     if (leaveFloor(record, gone)) {
       this.threads.save(thread, record);
-      this.hands.settle(thread);
+      this.hands.matchPromptsToRequests(thread);
     }
     const theirs = (post: MemberPostRecord) => post.memberKey === memberKey(gone);
     // The notes first, at once: stopping a turn takes a moment, and a turn starting meanwhile would
     // take them in.
     for (const note of this.posts.pendingNotes(thread.id).filter(theirs))
-      appendConversationPhase(store, thread, 'member-post-withdrawn', {
+      this.threads.append(thread, 'member-post-withdrawn', {
         postId: note.postId,
         memberKey: note.memberKey,
         reason: 'revoked',

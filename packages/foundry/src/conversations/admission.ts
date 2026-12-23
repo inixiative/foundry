@@ -13,11 +13,11 @@ import {
 } from '@inixiative/integrations/contracts';
 import { relayedOperationRefusal, relayedOperationResult } from '@inixiative/signet';
 import type { TurnRequest } from '../turns/turn-service';
-import { appendConversationPhase, authoredPhase } from './conversation-journal';
+import type { ConversationChanges } from './conversation-changes';
+import { authoredPhase } from './conversation-journal';
 import { agentTurns, type ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import { takeFloor } from './floor-rules';
-import type { JournalPump } from './journal-pump';
+import { admitByFloor } from './floor-rules';
 import { namedSend } from './named-send';
 import { Refusal } from './refusal';
 import type { ConversationServiceDeps } from './service-deps';
@@ -93,7 +93,7 @@ export class Admission {
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
     private readonly rules: ConversationRules,
-    private readonly pump: JournalPump,
+    private readonly changes: ConversationChanges,
   ) {}
 
   /** One post into an open thread: decided in one transaction, then the note or turn it becomes. */
@@ -134,7 +134,7 @@ export class Admission {
 
     if (post.member.kind === 'signet') record.sharedFromSeq ??= store.journalSeq(thread.id);
     const admitted = postRecord(post, arrival, floor.commission);
-    const seq = store.phaseSeq(appendConversationPhase(store, thread, 'member-post', admitted))!;
+    const seq = store.phaseSeq(this.threads.append(thread, 'member-post', admitted))!;
     if (depth.reached) this.rules.pause(thread, record, 'depth');
     else this.threads.save(thread, record);
     // A turn not accepted throws, which takes the post back.
@@ -179,8 +179,8 @@ export class Admission {
     record: ConversationRecord,
     settings: ConversationSettings,
     post: IncomingPost,
-  ): Pick<ReturnType<typeof takeFloor>, 'refusal' | 'commission'> {
-    const floor = takeFloor(record, settings, post.member, post.inReplyTo);
+  ): Pick<ReturnType<typeof admitByFloor>, 'refusal' | 'commission'> {
+    const floor = admitByFloor(record, settings, post.member, post.inReplyTo);
     if (floor.refusal) {
       // A conch that lapsed at this admission is the host's now, refused or not.
       if (floor.changed) this.threads.save(thread, record);
@@ -194,15 +194,14 @@ export class Admission {
     return floor;
   }
 
-  /** What an admitted post sets off: its thread back from the archive, the pump, the Wardens' pass on a note. */
+  /** What an admitted post sets off: its thread back from the archive, its members told, the Wardens' pass on a note. */
   private announce(thread: Thread, post: MemberPostRecord): void {
     // An archived thread is revived by an admitted post (a `turn` post was reopened by the turn
     // path already); from here on its live object is the one the runtime runs.
     if (thread.disposed) this.deps.reopen?.(thread.id);
     const live = this.threads.live(thread);
-    this.pump.pump(thread.id);
     this.deps.journalChanged?.(live);
-    this.deps.changed?.(thread.id);
+    this.changes.publish(thread.id);
     // A note is content the thread takes in: the chorus is asked between turns (§4.2, the
     // `consumed` moment), and what it says rides the next turn with the note.
     if (post.delivery !== 'note' || live.disposed) return;

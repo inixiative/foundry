@@ -12,7 +12,7 @@ import {
 } from '@inixiative/integrations/contracts';
 import { memberPostReception } from '../agents/chorus-reception';
 import type { JournalEntry } from '../persistence/local-session-store';
-import { conversationRecordOf } from './conversation-journal';
+import { conversationPhaseRecordOf } from './conversation-journal';
 import { memberReads } from './membership';
 import { quotedName } from './roster';
 import type { HeldRecord, HeldResolutionRecord, SharedEntryRecord } from './types';
@@ -43,9 +43,9 @@ export function threadEntryOf(entry: JournalEntry): ThreadEntry | null {
     };
   }
   const row = { journalSeq: entry.seq, at: new Date(entry.storedAt).toISOString() };
-  const post = conversationRecordOf(entry, 'member-post');
+  const post = conversationPhaseRecordOf(entry, 'member-post');
   if (post) return { ...row, kind: 'post', member: post.member, text: clip(post.text) };
-  const aside = conversationRecordOf(entry, 'aside');
+  const aside = conversationPhaseRecordOf(entry, 'aside');
   if (aside) return { ...row, kind: 'aside', member: aside.member, text: clip(aside.text) };
   const send = releasedSend(entry);
   if (!send?.to) return null;
@@ -61,8 +61,8 @@ export function threadEntryOf(entry: JournalEntry): ThreadEntry | null {
 
 /** A send as it left, once it is readable: written released (`auto`), or released by the owner. */
 export function releasedSend(entry: JournalEntry): HeldRecord | HeldResolutionRecord | undefined {
-  const held = conversationRecordOf(entry, 'outbound-held');
-  const answer = conversationRecordOf(entry, 'outbound-resolution');
+  const held = conversationPhaseRecordOf(entry, 'outbound-held');
+  const answer = conversationPhaseRecordOf(entry, 'outbound-resolution');
   const left = held?.status === 'released' ? held : answer?.action === 'released' ? answer : null;
   return left?.kind === 'send' ? left : undefined;
 }
@@ -75,17 +75,17 @@ export interface ThreadReader {
 }
 
 /**
- * One journal row as this reader may see it (§4.9): its permissions first, then the per-reader rules.
+ * One journal row as this reader may see it (§4.10): its permissions first, then the per-reader rules.
  * The host agent's own messages are the owner's private side, so only his own client (the recipient
  * Kingdom marks `owner`) reads them (M8). A report against a `notify` commission reaches only its
  * author and the owner (M1).
  */
-export function readable(row: JournalEntry, reader: ThreadReader): ThreadEntry[] {
+export function readableEntries(row: JournalEntry, reader: ThreadReader): ThreadEntry[] {
   const entry = threadEntryOf(row);
   if (!entry || !visibleTo(entry, reader)) return [];
   if (reader.owner) return [entry];
   if (entry.kind === 'agent') return [];
-  const notify = conversationRecordOf(row, 'member-post')?.notify;
+  const notify = conversationPhaseRecordOf(row, 'member-post')?.notify;
   return notify && !sameMember(entry.member, reader.member) ? [] : [entry];
 }
 

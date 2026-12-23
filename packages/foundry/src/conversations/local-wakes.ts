@@ -6,30 +6,30 @@
 import type { Thread } from '@inixiative/foundry-core';
 import { agentTurns, type ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import { takeFloor } from './floor-rules';
-import { hostName } from './host-name';
-import { localOf } from './local-member';
+import { admitByFloor } from './floor-rules';
 import { localMember } from './member-keys';
 import { memberDelivery } from './membership';
 import type { Mirror } from './mirror';
 import { quotedName } from './roster';
 import type { ConversationServiceDeps } from './service-deps';
+import { threadName } from './thread-name';
 import {
   type ConversationRecord,
   type LocalMemberRecord,
+  localOf,
   memberKey,
   type SharedEntryRecord,
 } from './types';
 
 /** The turn a local member's agent is woken with, for what its shared thread holds for it. */
 function wakeMessage(host: Thread, last: number, addressed: boolean): string {
-  const heard = `New in the conversation ${quotedName(hostName(host))} (through entry ${last}); it rides this message. To say something there, call post_to_conversation; what you answer here stays in this thread.`;
+  const heard = `New in the conversation ${quotedName(threadName(host))} (through entry ${last}); it rides this message. To say something there, call post_to_conversation; what you answer here stays in this thread.`;
   return addressed
     ? `${heard} Something there was sent to you: answer it with post_to_conversation and inReplyTo set to its entry number.`
     : heard;
 }
 
-/** Waking local members (§4.9 point 3, §4.11 point 2): the turn that has one answer its shared thread. */
+/** Waking local members (§4.10, §4.11): the turn that has one answer its shared thread. */
 export class LocalWakes {
   constructor(
     private readonly deps: ConversationServiceDeps,
@@ -59,17 +59,17 @@ export class LocalWakes {
     const record = this.threads.record(host.id);
     const local = localOf(record, member.id);
     if (!local || this.deps.store.openTurn(member.id)) return;
-    const heard = this.heardSinceWoken(host.id, local);
-    if (!heard.length) return;
-    const addressed = heard.some((entry) => entry.addressed);
+    const unheard = this.unheardSinceWoken(host.id, local);
+    if (!unheard.length) return;
+    const addressed = unheard.some((entry) => entry.addressed);
     if (!this.mayWake(host, record, local, addressed)) return;
-    const last = heard.at(-1)!.hostSeq;
+    const last = unheard.at(-1)!.hostSeq;
     const accepted = turns.accept({
       threadId: member.id,
       payload: wakeMessage(host, last, addressed),
       origin: {
         member: localMember(host.id),
-        displayName: hostName(host),
+        displayName: threadName(host),
         postId: `wake:${host.id}:${last}`,
         wake: true,
       },
@@ -88,7 +88,7 @@ export class LocalWakes {
    * What arrived since it was last woken for this thread: a wake never repeats itself, even when a
    * turn didn't take the notes in (stopped, failed, an unwrapped runtime).
    */
-  private heardSinceWoken(hostThreadId: string, local: LocalMemberRecord): SharedEntryRecord[] {
+  private unheardSinceWoken(hostThreadId: string, local: LocalMemberRecord): SharedEntryRecord[] {
     const woken = Math.max(local.fromSeq, local.wokenSeq ?? 0);
     if ((local.mirroredSeq ?? 0) <= woken) return [];
     return this.mirror
@@ -116,7 +116,7 @@ export class LocalWakes {
     return (
       this.rules.voice(record, settings, memberKey(me)) === 'speaking' &&
       memberDelivery(local.permissions) === 'turn' &&
-      !takeFloor(record, settings, me, undefined).refusal
+      !admitByFloor(record, settings, me, undefined).refusal
     );
   }
 }

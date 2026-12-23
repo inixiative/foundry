@@ -5,4 +5,4 @@
  */
 import { type Thread, threadTitle } from '@inixiative/foundry-core';
 
-export const hostName = (thread: Thread) => threadTitle(thread.meta)?.text ?? thread.id;
+export const threadName = (thread: Thread) => threadTitle(thread.meta)?.text ?? thread.id;

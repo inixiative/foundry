@@ -3,12 +3,13 @@
  * @kind service
  * @partOf feature:conversations
  */
-import type { Thread } from '@inixiative/foundry-core';
+import { newId, type Thread } from '@inixiative/foundry-core';
 import type { ThreadRefusal } from '@inixiative/integrations/contracts';
-import { appendConversationPhase } from './conversation-journal';
 import type { ConversationServiceDeps } from './service-deps';
 import {
   type ConversationControlRecord,
+  type ConversationPhase,
+  type ConversationPhaseRecords,
   type ConversationRecord,
   emptyConversation,
   localMemberRecordSchema,
@@ -21,18 +22,35 @@ export class ConversationThreads {
 
   constructor(private readonly deps: ConversationServiceDeps) {}
 
-  /** A control row on the host thread: who changed what, shown in the view and reversible. */
-  control(thread: Thread, row: ConversationControlRecord): void {
-    const turnId = this.deps.store.openTurn(thread.id)?.id;
-    appendConversationPhase(this.deps.store, thread, 'conversation-control', row, turnId);
-  }
-
   /**
    * The thread as it runs now: one brought back from the archive is another object, and a write
-   * through the old one archives it again.
+   * through the old one archives it again. Every write below goes through this one.
    */
   live(thread: Thread): Thread {
     return this.deps.thread(thread.id) ?? thread;
+  }
+
+  /** Write one row on a thread's journal, on `turnId` when it belongs to one; returns the row's id. */
+  append<P extends ConversationPhase>(
+    thread: Thread,
+    phase: P,
+    record: ConversationPhaseRecords[P],
+    turnId: string | null = null,
+  ): string {
+    const id = newId('phase');
+    this.deps.store.appendPhase(this.live(thread), {
+      id,
+      phase,
+      turnId,
+      dispatchId: null,
+      record: { ...record },
+    });
+    return id;
+  }
+
+  /** A control row on the host thread: who changed what, shown in the view and reversible. */
+  recordControl(thread: Thread, row: ConversationControlRecord): void {
+    this.append(thread, 'conversation-control', row, this.deps.store.openTurn(thread.id)?.id);
   }
 
   requireThread(threadId: string): Thread {
@@ -86,7 +104,7 @@ export class ConversationThreads {
   }
 
   save(thread: Thread, record: ConversationRecord): void {
-    this.deps.store.saveConversation(thread, record);
+    this.deps.store.saveConversation(this.live(thread), record);
   }
 
   /** Change a thread's record in one transaction: read, edited, saved; an edit that throws changes nothing. */

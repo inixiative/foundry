@@ -3,14 +3,7 @@
  * @kind utils
  * @partOf feature:conversations
  */
-import { type ConversationRecord, type LocalMemberRecord, memberKey } from './types';
-
-export function localOf(
-  record: ConversationRecord,
-  memberThreadId: string,
-): LocalMemberRecord | undefined {
-  return record.locals?.find((local) => local.threadId === memberThreadId);
-}
+import { type ConversationRecord, memberKey } from './types';
 
 /** What the host agent is called besides `host`; a member's own name comes before these. */
 const HOST_ALIASES = ['you', 'main', 'main agent', 'the host'];

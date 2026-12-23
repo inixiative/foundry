@@ -6,12 +6,11 @@
 import type { Thread } from '@inixiative/foundry-core';
 import type { ConversationThreads } from './conversation-threads';
 import { leaveFloor } from './floor-rules';
-import { hostName } from './host-name';
-import { localOf } from './local-member';
 import { localMember } from './member-keys';
 import type { RaisedHands } from './raised-hands';
 import type { ConversationServiceDeps } from './service-deps';
-import { DEFAULT_LOCAL_PERMISSIONS, memberKey } from './types';
+import { threadName } from './thread-name';
+import { DEFAULT_LOCAL_PERMISSIONS, localOf, memberKey } from './types';
 
 /** Local members (§4.11): the owner's own threads that take part in another of his threads. */
 export class LocalMembers {
@@ -39,7 +38,7 @@ export class LocalMembers {
       throw Error('A local member must be a thread of the same project');
     if (this.reaches(member.id, host.id) || this.ancestorOf(member.id, host))
       throw Error('That thread already takes part in this conversation through its own members');
-    const name = displayName?.replace(/\s+/g, ' ').trim().slice(0, 200) || hostName(member);
+    const name = displayName?.replace(/\s+/g, ' ').trim().slice(0, 200) || threadName(member);
     this.threads.change(host, (record) => {
       record.locals = record.locals ?? [];
       if (localOf(record, member.id)) throw Error(`${name} is already a member`);
@@ -50,7 +49,7 @@ export class LocalMembers {
         joinedAt: new Date().toISOString(),
         fromSeq: this.deps.store.journalSeq(host.id),
       });
-      this.threads.control(host, {
+      this.threads.recordControl(host, {
         action: 'join',
         target: name,
         before: null,
@@ -73,7 +72,7 @@ export class LocalMembers {
       record.locals = (record.locals ?? []).filter((item) => item !== local);
       leaveFloor(record, gone);
       if (record.voices) delete record.voices[memberKey(gone)];
-      this.threads.control(host, {
+      this.threads.recordControl(host, {
         action: 'leave',
         target: local.displayName,
         before: 'member',
@@ -82,7 +81,7 @@ export class LocalMembers {
       });
     });
     this.memberIndex = null;
-    this.hands.settle(host);
+    this.hands.matchPromptsToRequests(host);
     this.deps.changed?.(host.id);
     this.deps.changed?.(memberThreadId);
   }

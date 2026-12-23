@@ -4,17 +4,17 @@
  * @partOf feature:conversations
  */
 import type { Thread } from '@inixiative/foundry-core';
+import type { ConversationMembers } from './conversation-members';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
 import type { Floor } from './floor';
-import { voiceTarget } from './local-member';
-import type { MemberViews } from './member-views';
 import type { OwnerAuthority } from './owner-authority';
+import type { OwnerControls } from './owner-controls';
 import { OwnerPrompts } from './owner-prompts';
-import type { OwnerSettings } from './owner-settings';
 import { quotedName } from './roster';
 import type { ConversationServiceDeps } from './service-deps';
 import type { AgentControl, ConversationControlRecord, ConversationSettings } from './types';
+import { voiceTarget } from './voice-target';
 
 const CONTROL_OPTIONS = [
   { id: 'apply', label: 'Apply it' },
@@ -40,16 +40,16 @@ export class AgentControls {
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
     private readonly rules: ConversationRules,
-    private readonly memberViews: MemberViews,
+    private readonly members: ConversationMembers,
     private readonly floor: Floor,
-    private readonly ownerSettings: OwnerSettings,
+    private readonly ownerControls: OwnerControls,
     private readonly ownerAuthority: OwnerAuthority,
   ) {
     this.prompts = new OwnerPrompts(deps, 'control not applied');
   }
 
   /**
-   * The main agent carries out the owner's plain-text instruction (§4.11 point 4): `set_voice`,
+   * The main agent carries out the owner's plain-text instruction (§4.11): `set_voice`,
    * `set_floor`, `give_conch`.
    */
   agentControl(threadId: string, control: AgentControl): string {
@@ -58,15 +58,15 @@ export class AgentControls {
     this.requireTarget(thread, control);
     return this.onOwnersWord(thread, {
       what: describeControl(control),
-      check: () => this.requireTarget(this.threads.live(thread), control),
-      apply: (by) => this.apply(this.threads.live(thread), control, by),
+      check: () => this.requireTarget(thread, control),
+      apply: (by) => this.apply(thread, control, by),
       asked: 'Asked the owner to confirm; it applies once he does.',
     });
   }
 
   /**
    * The agent forks its thread into a new top-level thread that carries the conversation so far
-   * (§4.11 point 3: an agent takes the conversation into its own thread to do the work), cut where
+   * (§4.11: an agent takes the conversation into its own thread to do the work), cut where
    * it asked, so the fork never carries what came after.
    */
   fork(threadId: string, options: { name?: string; task?: string } = {}): string {
@@ -125,10 +125,7 @@ export class AgentControls {
     if (control.action !== 'conch') return;
     this.floor.requireConch(thread);
     if (control.member === null) return;
-    this.floor.requireCanHold(
-      thread,
-      this.memberViews.findMember(thread.id, control.member).member,
-    );
+    this.floor.requireCanHold(thread, this.members.find(thread.id, control.member).member);
   }
 
   private apply(
@@ -137,7 +134,7 @@ export class AgentControls {
     by: ConversationControlRecord['by'],
   ): string {
     if (control.action === 'voice')
-      return this.ownerSettings.setVoice(thread.id, control.agent, control.voice, by);
+      return this.ownerControls.setVoice(thread.id, control.agent, control.voice, by);
     if (control.action === 'floor') return this.setFloor(thread, control.floor, by);
     return this.moveConch(thread, control.member, by);
   }
@@ -150,7 +147,7 @@ export class AgentControls {
     const before = this.rules.floorState(thread).mode;
     this.floor.setFloor(thread.id, floor);
     const after = this.rules.floorState(thread).mode;
-    this.threads.control(thread, { action: 'floor', before, after, by });
+    this.threads.recordControl(thread, { action: 'floor', before, after, by });
     return `The floor is ${after} now.`;
   }
 
@@ -159,12 +156,12 @@ export class AgentControls {
     member: string | null,
     by: ConversationControlRecord['by'],
   ): string {
-    const to = member === null ? null : this.memberViews.findMember(thread.id, member);
+    const to = member === null ? null : this.members.find(thread.id, member);
     const holder = this.rules.floorState(thread).holder;
     this.floor.giveConch(thread.id, to?.member ?? null);
-    this.threads.control(thread, {
+    this.threads.recordControl(thread, {
       action: 'conch',
-      before: holder ? this.memberViews.memberName(thread.id, holder) : 'host',
+      before: holder ? this.members.nameOf(thread.id, holder) : 'host',
       after: to?.displayName ?? 'host',
       by,
     });

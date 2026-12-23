@@ -113,7 +113,7 @@ export function conversationFixture(ids = ['main'], over: Partial<ConversationSe
         f.frame(from, 'thread.floor', { floor }, [], threadId),
       ),
     read: (from: HostedSignet, permissions: Permissions, by = service): any =>
-      by.read(f.frame(from, 'thread.read', {}, permissions)),
+      by.host().handlers['thread.read']!(f.frame(from, 'thread.read', {}, permissions)),
     texts: (from: HostedSignet, by = service): string[] =>
       f.read(from, ['member.log'], by).result.entries.map((entry: any) => entry.text),
     snapshot: (hosted: HostedSignet[]) => {

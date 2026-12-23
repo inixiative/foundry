@@ -12,8 +12,8 @@ import type {
 } from '@inixiative/integrations/contracts';
 import type { ThreadHostExtensionOptions } from '@inixiative/integrations/providers/foundry/threadHostExtension';
 import type { HostedSignet } from '@inixiative/signet';
+import type { ConversationMemberView } from './conversation-members';
 import { conversationParts } from './conversation-parts';
-import type { ConversationMemberView } from './member-views';
 import type { ConversationServiceDeps } from './service-deps';
 import type {
   AgentControl,
@@ -47,7 +47,7 @@ export class ConversationService implements ConversationWrapper {
     this.unsubscribe?.();
     this.parts.held.prompts.withdrawAll();
     this.parts.hands.prompts.withdrawAll();
-    this.parts.controls.prompts.withdrawAll();
+    this.parts.agentControls.prompts.withdrawAll();
   }
 
   /** At startup: held items and raised hands ask the owner again, and local members catch up. */
@@ -55,9 +55,9 @@ export class ConversationService implements ConversationWrapper {
     this.parts.held.raisePending();
     for (const threadId of this.deps.store.conversationThreads()) {
       // A restart: mirror what local members missed, and wake who should answer.
-      this.pump(threadId);
+      this.parts.changes.catchUp(threadId);
       const thread = this.deps.thread(threadId);
-      if (thread) this.parts.hands.settle(thread);
+      if (thread) this.parts.hands.matchPromptsToRequests(thread);
     }
   }
 
@@ -71,12 +71,6 @@ export class ConversationService implements ConversationWrapper {
     frame: RelayedOperationRequestFrame<'thread.prompt'>,
   ): RelayedOperationOutcomeOf<'thread.prompt'> {
     return this.parts.relay.admit(frame);
-  }
-
-  read(
-    frame: RelayedOperationRequestFrame<'thread.read'>,
-  ): RelayedOperationOutcomeOf<'thread.read'> {
-    return this.parts.relay.read(frame);
   }
 
   hostedChanged(hosted: readonly HostedSignet[], dropped: ReadonlySet<string>): void {
@@ -109,12 +103,8 @@ export class ConversationService implements ConversationWrapper {
     return this.parts.posts.notePost(threadId, member, postId);
   }
 
-  pump(threadId: string): void {
-    this.parts.pump.pump(threadId);
-  }
-
   turnSettled(threadId: string): void {
-    this.parts.pump.turnSettled(threadId);
+    this.parts.changes.turnSettled(threadId);
   }
 
   ownerInstructed(threadId: string): boolean {
@@ -155,11 +145,11 @@ export class ConversationService implements ConversationWrapper {
   }
 
   agentControl(threadId: string, control: AgentControl): string {
-    return this.parts.controls.agentControl(threadId, control);
+    return this.parts.agentControls.agentControl(threadId, control);
   }
 
   fork(threadId: string, options: { name?: string; task?: string } = {}): string {
-    return this.parts.controls.fork(threadId, options);
+    return this.parts.agentControls.fork(threadId, options);
   }
 
   // The owner, from the viewer
@@ -177,23 +167,23 @@ export class ConversationService implements ConversationWrapper {
   }
 
   resume(threadId: string): void {
-    this.parts.settings.resume(threadId);
+    this.parts.ownerControls.resume(threadId);
   }
 
   pauseByOwner(threadId: string): void {
-    this.parts.settings.pauseByOwner(threadId);
+    this.parts.ownerControls.pauseByOwner(threadId);
   }
 
   setAgents(threadId: string, mode: ConversationSettings['agents'] | null): void {
-    this.parts.settings.setAgents(threadId, mode);
+    this.parts.ownerControls.setAgents(threadId, mode);
   }
 
   setVoice(threadId: string, agent: string, voice: Voice | null): string {
-    return this.parts.settings.setVoice(threadId, agent, voice);
+    return this.parts.ownerControls.setVoice(threadId, agent, voice);
   }
 
   setOutbound(threadId: string, member: string, outbound: ConversationOutbound | null): string {
-    return this.parts.settings.setOutbound(threadId, member, outbound);
+    return this.parts.ownerControls.setOutbound(threadId, member, outbound);
   }
 
   shareHistory(threadId: string): void {
@@ -206,10 +196,6 @@ export class ConversationService implements ConversationWrapper {
 
   leaveLocal(hostThreadId: string, memberThreadId: string): void {
     this.parts.locals.leaveLocal(hostThreadId, memberThreadId);
-  }
-
-  hostsOf(memberThreadId: string): string[] {
-    return this.parts.locals.hostsOf(memberThreadId);
   }
 
   aside(
@@ -226,14 +212,14 @@ export class ConversationService implements ConversationWrapper {
   }
 
   members(threadId: string): ConversationMemberView[] {
-    return this.parts.memberViews.members(threadId);
+    return this.parts.members.of(threadId);
   }
 
   summary(threadId: string) {
-    return this.parts.participants.summary(threadId);
+    return this.parts.ownerView.summary(threadId);
   }
 
   view(threadId: string) {
-    return this.parts.participants.view(threadId);
+    return this.parts.ownerView.view(threadId);
   }
 }

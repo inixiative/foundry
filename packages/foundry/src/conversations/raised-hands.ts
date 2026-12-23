@@ -23,7 +23,7 @@ type FloorRequest = ConversationRecord['requests'][number];
 const handKey = (threadId: string, member: ConversationMember) =>
   `${threadId}:${memberKey(member)}`;
 
-/** Raised hands (§4.8): each request for the conch, as an owner prompt while it stands. */
+/** Raised hands (§4.10): each request for the conch, as an owner prompt while it stands. */
 export class RaisedHands {
   readonly prompts: OwnerPrompts;
 
@@ -40,15 +40,15 @@ export class RaisedHands {
    * The prompts follow the requests the record keeps: one raised for each that stands (at startup
    * too), and withdrawn once it doesn't (the conch moved, the mode changed).
    */
-  settle(thread: Thread): void {
+  matchPromptsToRequests(thread: Thread): void {
     const standing = this.standing(thread);
     const kept = new Set(standing.map(({ member }) => handKey(thread.id, member)));
-    this.prompts.withdrawBut(thread.id, kept);
+    this.prompts.withdrawExcept(thread.id, kept);
     for (const request of standing) this.raise(thread, request);
   }
 
   /**
-   * A raised hand is attention (§4.8): a Needs-you prompt beside the request. "Give it" runs the
+   * A raised hand is attention (§4.10): a Needs-you prompt beside the request. "Give it" runs the
    * owner's own pass; "Not now" drops the request.
    */
   private raise(thread: Thread, { member, displayName }: FloorRequest): void {

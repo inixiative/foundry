@@ -1437,7 +1437,7 @@ test('a local member must be a thread of the same project, not the host itself, 
     method: 'DELETE',
   });
   expect(left.status).toBe(200);
-  expect(h.conversations.hostsOf('codex')).toEqual([]);
+  expect(h.conversations.view('codex').memberOf).toEqual([]);
   expect(h.conversations.view('main').controls.map((c) => c.action)).toEqual(['join', 'leave']);
 });
 
@@ -1512,12 +1512,12 @@ test('a paused conversation wakes no local member; the mirror still records what
   );
   expect(codex.store.recentTurnIds(codex.id, 10)).toEqual([]);
   // Mirroring twice (a restart sweep, a second journal event) writes nothing new.
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   h.conversations.raisePending();
   expect(codex.store.phasesOf(codex.id, 'shared-entry')).toHaveLength(2);
   // Resumed, it is woken for what it missed.
   h.conversations.resume('main');
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   await until(() => codex.store.recentTurnIds(codex.id, 10).length === 1, 'woken on resume');
 });
 
@@ -1653,7 +1653,7 @@ test("the owner's aside reaches every person's view and no agent; a retry is rec
     'between us: JobCo seems keen',
   ]);
   // No agent: the host agent took no turn, the local member heard nothing, the journal seed skips it.
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   expect(h.executed.length).toBe(before);
   expect(
     codex.store
@@ -1717,7 +1717,7 @@ test("a teammate's person sends an aside through thread.prompt: recorded once, s
     'off the record: budget is tight',
   ]);
   expect(h.conversations.view('main').posts).toEqual([]);
-  h.conversations.pump('main');
+  h.conversations.turnSettled('main');
   expect(h.executed.length).toBe(before);
   expect(h.conversations.summary('main')?.asidesSinceYourPost).toBe(1);
 });

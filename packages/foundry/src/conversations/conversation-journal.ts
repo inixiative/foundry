@@ -20,19 +20,6 @@ export type ConversationPhaseRow<P extends ConversationPhase> = Omit<StoredPhase
   record: ConversationPhaseRecords[P];
 };
 
-/** Write one conversation row on a thread's journal, on `turnId` when it belongs to one; returns the row's id. */
-export function appendConversationPhase<P extends ConversationPhase>(
-  store: LocalSessionStore,
-  thread: Thread,
-  phase: P,
-  record: ConversationPhaseRecords[P],
-  turnId: string | null = null,
-): string {
-  const id = newId('phase');
-  store.appendPhase(thread, { id, phase, turnId, dispatchId: null, record: { ...record } });
-  return id;
-}
-
 /** One conversation phase's rows of a thread, oldest first; `match` as in `phasesOf`. */
 export const conversationPhasesOf = <P extends ConversationPhase>(
   store: Pick<LocalSessionStore, 'phasesOf'>,
@@ -52,7 +39,7 @@ export const orderedConversationPhases = <P extends OrderedPhase>(
     ConversationPhaseRow<P> & { seq: number }
   >;
 
-/** Held items no answer has settled, of one thread or of every one, oldest first (§4.5). */
+/** Held items not settled: unanswered, or released and cut off by a restart; of one thread or of every one, oldest first (§4.5). */
 export const pendingHeldPhases = (store: LocalSessionStore, threadId?: string) =>
   store.pendingHeld(threadId) as unknown as ConversationPhaseRow<'outbound-held'>[];
 
@@ -80,7 +67,7 @@ export function journalEntryAt(
 }
 
 /** A journal entry's record when it is a row of this conversation phase. */
-export const conversationRecordOf = <P extends ConversationPhase>(
+export const conversationPhaseRecordOf = <P extends ConversationPhase>(
   entry: JournalEntry,
   phase: P,
 ): ConversationPhaseRecords[P] | undefined =>

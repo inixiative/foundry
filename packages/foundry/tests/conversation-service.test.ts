@@ -45,7 +45,7 @@ test("a restart's continuation of a turn a member opened keeps that member as an
   ]);
 });
 
-test("so does the owner's retry of a lost turn", () => {
+test("the owner's retry of a lost turn keeps the member who opened it as an actor", () => {
   const f = fixture();
   const jobco = signet('JobCo', ['main']);
   f.snapshot([jobco]);
@@ -87,7 +87,7 @@ test.each([
   ]);
 });
 
-test('and after a restart, before Kingdom answers', () => {
+test('words a local member relays make the turn ask after a restart, before Kingdom answers', () => {
   const { f, jobco, turnId } = relayed('after');
   f.hosted = [];
   f.unread = true;
@@ -213,12 +213,12 @@ test('a revision, or a restart, does not cut what a standing member may read', (
   expect(f.texts({ ...jobco, revision: 2 })).toEqual(['here is the plan']);
 });
 
-test('the last outsider leaving, which puts the floor back to talk, wakes it too', () => {
+test('the last outsider leaving puts the floor back to talk and wakes the local member that waited', () => {
   const f = fixture(['main', 'codex']);
   f.snapshot([signet('JobCo', ['main'])]);
   f.service.joinLocal('main', 'codex', 'Codex');
   f.store.beginTurn(f.main(), 'turn_1', 'Codex, what do you think?');
-  f.service.pump('main');
+  f.service.turnSettled('main');
   f.snapshot([]);
   expect(f.service.view('main').floor.mode).toBe('talk');
   expect(f.woken()).toEqual(['codex']);
@@ -501,9 +501,9 @@ test('a mirror that fails for one local member repeats nothing to another', () =
     if (thread.id === 'claude') throw Error('disk full');
     return append(thread, ...rest);
   };
-  expect(() => f.service.pump('main')).toThrow('disk full');
+  expect(() => f.service.turnSettled('main')).toThrow('disk full');
   f.store.appendPhase = append;
-  f.service.pump('main');
+  f.service.turnSettled('main');
   for (const id of ['codex', 'claude'])
     expect(f.store.phasesOf(id, 'shared-entry')).toHaveLength(1);
 });

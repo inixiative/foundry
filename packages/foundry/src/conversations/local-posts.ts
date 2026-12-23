@@ -8,15 +8,14 @@ import type { Admission } from './admission';
 import { boundedText } from './bounded-text';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import { hostName } from './host-name';
-import { localOf } from './local-member';
 import type { LocalMembers } from './local-members';
 import { localMember } from './member-keys';
 import { namedSend } from './named-send';
 import { refusalText } from './refusal';
 import type { ConversationServiceDeps } from './service-deps';
+import { threadName } from './thread-name';
 import type { TurnActors } from './turn-actors';
-import { memberKey } from './types';
+import { localOf, memberKey } from './types';
 
 /** What a local member's agent posts into the conversations it is in (its `post_to_conversation`). */
 export class LocalPosts {
@@ -48,7 +47,7 @@ export class LocalPosts {
     // A listening agent speaks only to answer what it was asked (a send to it).
     if (voice === 'listening' && !namedSend(this.deps.store, host.id, options.inReplyTo, me))
       throw Error(
-        `You are listening in ${hostName(host)}; the owner can let you speak. You may still answer something sent to you (inReplyTo).`,
+        `You are listening in ${threadName(host)}; the owner can let you speak. You may still answer something sent to you (inReplyTo).`,
       );
     const outcome = this.admission.admitPost(host, {
       member: me,
@@ -60,7 +59,7 @@ export class LocalPosts {
       ...(options.inReplyTo ? { inReplyTo: options.inReplyTo } : {}),
     });
     if (!outcome.ok) throw Error(refusalText(outcome.refusal, outcome.message));
-    return `Posted to ${hostName(host)}.`;
+    return `Posted to ${threadName(host)}.`;
   }
 
   /** The conversation it posts to: the only one it is in, or the one it names (its id, or a name). */
@@ -71,7 +70,7 @@ export class LocalPosts {
       ? hosts.filter((id) => {
           const host = this.deps.thread(id);
           const knownAs = localOf(this.threads.record(id), memberThreadId)?.displayName;
-          return id === name || knownAs === name || (host && hostName(host) === name);
+          return id === name || knownAs === name || (host && threadName(host) === name);
         })
       : hosts;
     if (!named.length) throw Error(`Not a member of ${name}`);

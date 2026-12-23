@@ -108,7 +108,7 @@ export class OwnerPrompts {
   }
 
   /** Withdraw a thread's open prompts but the ones under `kept`. */
-  withdrawBut(threadId: string, kept: ReadonlySet<string>): void {
+  withdrawExcept(threadId: string, kept: ReadonlySet<string>): void {
     for (const [key, open] of this.open)
       if (open.threadId === threadId && !kept.has(key)) this.withdraw(key, open);
   }

@@ -16,7 +16,7 @@ export class Shares {
     private readonly signets: SignetMembers,
   ) {}
 
-  /** The owner shares what was said before the share: members read the whole journal (§4.9, B3). */
+  /** The owner shares what was said before the share: members read the whole journal (§4.10). */
   shareHistory(threadId: string): void {
     const thread = this.threads.requireThread(threadId);
     this.threads.change(thread, (record) => {
@@ -25,8 +25,8 @@ export class Shares {
     this.deps.changed?.(threadId);
   }
 
-  /** Where members' reads start (§4.9, B3). A thread read before its share was marked starts now. */
-  sharedFrom(thread: Thread): number {
+  /** Where members' reads start (§4.10). A thread read before its share was marked starts now. */
+  ensureSharedFromSeq(thread: Thread): number {
     const record = this.threads.record(thread.id);
     if (record.sharedFromSeq !== undefined) return record.sharedFromSeq;
     record.sharedFromSeq = this.deps.store.journalSeq(thread.id);
@@ -37,6 +37,6 @@ export class Shares {
   /** Mark the share on every thread a listed non-owner Signet holds now: members read from here on. */
   markShared(): void {
     for (const thread of this.deps.threads())
-      if (this.signets.isShared(thread.id)) this.sharedFrom(thread);
+      if (this.signets.isShared(thread.id)) this.ensureSharedFromSeq(thread);
   }
 }

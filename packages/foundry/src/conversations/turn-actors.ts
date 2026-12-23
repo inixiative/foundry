@@ -4,7 +4,7 @@
  * @partOf feature:conversations
  */
 import type { LocalMembers } from './local-members';
-import { ownersClient, signetMember } from './member-keys';
+import { isOwnerClient, signetMember } from './member-keys';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
 import { TurnTrace } from './turn-trace';
@@ -83,7 +83,7 @@ export class TurnActors {
   private outsiders(threadId: string): MemberPlace[] {
     return this.deps
       .hosted()
-      .filter((signet) => !ownersClient(signet) && this.signets.reach(signet, threadId))
+      .filter((signet) => !isOwnerClient(signet) && this.signets.reach(signet, threadId))
       .map(({ signetId }) => ({ threadId, signetId }));
   }
 

@@ -5,7 +5,7 @@
  */
 import type { ThreadRefusal } from '@inixiative/integrations/contracts';
 
-/** A refusal decided inside the admission transaction; a throw rolls the transaction back. */
+/** A refusal a member's call is answered with; thrown inside a transaction, it rolls that back. */
 export class Refusal extends Error {
   constructor(
     readonly refusal: ThreadRefusal,

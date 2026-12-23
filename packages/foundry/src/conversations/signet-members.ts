@@ -11,7 +11,7 @@ import type {
 import type { HostedSignet } from '@inixiative/signet';
 import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationThreads } from './conversation-threads';
-import { ownersClient, seenKey, signetMember } from './member-keys';
+import { isOwnerClient, seenKey, signetMember } from './member-keys';
 import { conversationHoldings, conversationRows, rowsPermit } from './membership';
 import type { ConversationServiceDeps } from './service-deps';
 import { joiningDefault, type MemberPostRecord, memberKey } from './types';
@@ -112,7 +112,7 @@ export class SignetMembers {
    */
   isOwnerSignet(signetId: string): boolean {
     const signet = this.listed(signetId);
-    return !!signet && ownersClient(signet);
+    return !!signet && isOwnerClient(signet);
   }
 
   /** Whether any listed Signet holds this thread's conversation. */
@@ -121,12 +121,12 @@ export class SignetMembers {
   }
 
   /**
-   * Shared: a listed Signet of someone other than the owner holds the conversation (§4.8, §4.9). A
+   * Shared: a listed Signet of someone other than the owner holds the conversation (§4.10). A
    * thread already shared stays shared while that can't be told: a paired Kingdom's list is unread,
    * or a member let in by a scope row still holds one and has sent no frame since.
    */
   isShared(threadId: string): boolean {
-    const others = this.deps.hosted().filter((signet) => !ownersClient(signet));
+    const others = this.deps.hosted().filter((signet) => !isOwnerClient(signet));
     if (others.some((signet) => this.reach(signet, threadId))) return true;
     const unread = this.deps.hostedUnread?.() ?? false;
     if (!others.length && !unread) return false;
@@ -136,14 +136,15 @@ export class SignetMembers {
       unread ||
       others.some(
         (signet) =>
-          record.standing?.includes(signet.signetId) && conversationHoldings(signet).scoped,
+          record.scopeRowSignetIds?.includes(signet.signetId) &&
+          conversationHoldings(signet).scoped,
       )
     );
   }
 
   /** A newer revision than the snapshot has: the member reads as holding nothing until it catches up. */
-  noteFrame(frame: MemberFrame): void {
-    this.noteStanding(frame);
+  rememberFrame(frame: MemberFrame): void {
+    this.rememberScopeRow(frame);
     const { signetId, threadId, permissions, acceptedRevision: revision } = frame;
     if ((this.accepted.get(signetId) ?? 0) < revision) this.accepted.set(signetId, revision);
     const key = seenKey(signetMember(signetId), threadId);
@@ -152,14 +153,14 @@ export class SignetMembers {
   }
 
   /** Remember who a scope row let in: no row names the thread, so only a frame says it. */
-  private noteStanding({ signetId, threadId }: MemberFrame): void {
+  private rememberScopeRow({ signetId, threadId }: MemberFrame): void {
     const signet = this.listed(signetId);
     const thread = this.deps.thread(threadId);
-    if (!signet || !thread || ownersClient(signet)) return;
+    if (!signet || !thread || isOwnerClient(signet)) return;
     if (conversationRows(signet, threadId).face.length) return;
-    if (this.threads.stored(threadId)?.standing?.includes(signetId)) return;
+    if (this.threads.stored(threadId)?.scopeRowSignetIds?.includes(signetId)) return;
     this.threads.change(thread, (record) => {
-      record.standing = [...(record.standing ?? []), signetId];
+      record.scopeRowSignetIds = [...(record.scopeRowSignetIds ?? []), signetId];
     });
   }
 
@@ -193,7 +194,7 @@ export class SignetMembers {
    * A member the conch can pass to: one whose listed Signet may post to this conversation now (what
    * holding the conch is for), not a past poster.
    */
-  isMember(threadId: string, signetId: string): boolean {
+  canPost(signetId: string, threadId: string): boolean {
     const signet = this.listed(signetId);
     if (!signet || !this.reach(signet, threadId)) return false;
     const { face, scoped } = conversationRows(signet, threadId);

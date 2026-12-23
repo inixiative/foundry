@@ -43,7 +43,7 @@ export const conversationSettingsSchema = z.strictObject({
     })
     .optional(),
   agents: z.enum(['silent', 'drafting']).optional(),
-  /** How long a commissioned task's report may still enter the thread (§4.9 point 8, M2). */
+  /** How long a commissioned task's report may still enter the thread (§4.10). */
   commissionHours: z
     .number()
     .int()
@@ -180,7 +180,7 @@ export interface Invitation {
   standing: boolean;
   expiresAt: string | null;
   /**
-   * A commissioned task's report (§4.9 point 8): admitted by its reply in every floor mode, the conch
+   * A commissioned task's report (§4.10): admitted by its reply in every floor mode, the conch
    * included, until it expires; kept across a mode change. `notify`: the report reaches only the
    * owner, never the other members.
    */
@@ -206,14 +206,14 @@ export interface ConversationRecord {
    * Signets Kingdom let in here through a scope row. Which threads such a row reaches is Kingdom's to
    * say, so after a restart or a revision this is all that says the thread is still theirs too.
    */
-  standing?: string[];
+  scopeRowSignetIds?: string[];
   /**
-   * Members on this machine (§4.11 point 2): another Foundry thread of the owner's, his Codex or a
+   * Members on this machine (§4.11): another Foundry thread of the owner's, his Codex or a
    * second Claude, joined in-process with no Signet. Each one's record carries its permissions.
    */
   locals?: LocalMemberRecord[];
   /**
-   * Each agent's voice where the owner set it (§4.11 point 1): `host` is the thread's own main
+   * Each agent's voice where the owner set it (§4.11): `host` is the thread's own main
    * agent, a local member is keyed `local:<threadId>`. Unset: the `agents` default.
    */
   voices?: Record<string, Voice>;
@@ -233,9 +233,9 @@ export interface ConversationRecord {
 export type Voice = 'speaking' | 'listening';
 
 /**
- * The owner's own agents talk to the host's agent by default (§4.11 point 2): they read the log
+ * The owner's own agents talk to the host's agent by default (§4.11): they read the log
  * (`member.log`) and their posts wake it (`member.wake`); they don't take the conch. The log they
- * hear is what was posted: the host agent's own answers stay the host's side (§4.9 point 2, M8).
+ * hear is what was posted: the host agent's own answers stay the host's side (§4.10).
  */
 export const DEFAULT_LOCAL_PERMISSIONS: readonly ConversationPermission[] = Object.freeze([
   'member.log',
@@ -255,6 +255,14 @@ export interface LocalMemberRecord {
   mirroredSeq?: number;
   /** The newest mirrored host seq a wake covered: it is woken again only for something newer. */
   wokenSeq?: number;
+}
+
+/** The local member a thread is in this conversation, if it is one. */
+export function localOf(
+  record: ConversationRecord,
+  memberThreadId: string,
+): LocalMemberRecord | undefined {
+  return record.locals?.find((local) => local.threadId === memberThreadId);
 }
 
 /** A stored local member, read when its conversation record is: one in another shape is dropped. */
@@ -312,7 +320,7 @@ export interface AsidePromotedRecord {
   postSeq?: number;
 }
 
-/** A plain-text control the host's agent carried out for the owner (§4.11 point 4), shown and reversible. */
+/** A plain-text control the host's agent carried out for the owner (§4.11), shown and reversible. */
 export interface ConversationControlRecord {
   action: 'voice' | 'floor' | 'conch' | 'join' | 'leave' | 'outbound';
   /** The agent or member it changed (`host`, or a member's display name). */
@@ -352,7 +360,7 @@ export interface MemberPostRecord {
   displayName: string;
   text: string;
   delivery: 'note' | 'turn';
-  /** Admitted while agents were silent: a person talking, so it costs no agent turn (§4.9). */
+  /** Admitted while agents were silent: a person talking, so it costs no agent turn (§4.10). */
   silent?: boolean;
   /** The Kingdom `AccessExecution` the post arrived under (a Signet member's post). */
   executionId?: string;
@@ -463,7 +471,7 @@ export function lateConversationWrapper(
   };
 }
 
-/** What the main agent changes on the owner's word (§4.11 point 4). */
+/** What the main agent changes on the owner's word (§4.11). */
 export type AgentControl =
   | { action: 'voice'; agent: string; voice: Voice | null }
   | { action: 'floor'; floor: ConversationSettings['floor'] | null }

@@ -10,12 +10,12 @@ import type { ConversationServiceDeps } from './service-deps';
 /** A turn paused by more restarts than this is nobody's instruction any more. */
 const MAX_RESTARTS = 8;
 
-/** Whether the turn running on a thread is the owner's own word (§4.11 point 4). */
+/** Whether the turn running on a thread is the owner's own word (§4.11). */
 export class OwnerAuthority {
   constructor(private readonly deps: ConversationServiceDeps) {}
 
   /**
-   * Whether the turn running on this thread is the owner's own instruction (§4.11 point 4): he typed
+   * Whether the turn running on this thread is the owner's own instruction (§4.11): he typed
    * the message that opened it, here or from another machine, and it took in no other party's words
    * (notes ride every turn, B1).
    */

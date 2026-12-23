@@ -12,7 +12,7 @@ import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
 import type { LiveViews } from './live-views';
-import { localMember, ownersClient, signetMember } from './member-keys';
+import { isOwnerClient, localMember, signetMember } from './member-keys';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
 import { type MemberPostRecord, memberKey, type Voice } from './types';
@@ -45,7 +45,7 @@ export interface ConversationMemberView {
   present: boolean;
   lastSeen: string | null;
   holdsConch: boolean;
-  /** A local member's voice (§4.11 point 1). */
+  /** A local member's voice (§4.11). */
   voice?: Voice;
 }
 
@@ -53,7 +53,7 @@ export interface ConversationMemberView {
 type KnownMember = Omit<ConversationMemberView, 'present' | 'lastSeen' | 'holdsConch'>;
 
 /** Who is in a conversation, Signets and local members alike, as the owner sees them. */
-export class MemberViews {
+export class ConversationMembers {
   constructor(
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
@@ -62,13 +62,13 @@ export class MemberViews {
     private readonly views: LiveViews,
   ) {}
 
-  memberName(threadId: string, member: ConversationMember): string {
-    const view = this.members(threadId).find((candidate) => sameMember(candidate.member, member));
+  nameOf(threadId: string, member: ConversationMember): string {
+    const view = this.of(threadId).find((candidate) => sameMember(candidate.member, member));
     return view?.displayName ?? member.id;
   }
 
   /** Members of a thread: listed Signets holding its conversation, and anyone who has posted to it. */
-  members(threadId: string): ConversationMemberView[] {
+  of(threadId: string): ConversationMemberView[] {
     const thread = this.deps.thread(threadId);
     const posts = conversationPhasesOf(this.deps.store, threadId, 'member-post');
     const known = new Map(
@@ -79,7 +79,7 @@ export class MemberViews {
       ].map((view) => [memberKey(view.member), view]),
     );
     const lastPost = new Map(posts.map(({ record, storedAt }) => [record.memberKey, storedAt]));
-    const viewing = new Set(this.views.on(threadId).map((view) => view.signetId));
+    const viewing = new Set(this.views.of(threadId).map((view) => view.signetId));
     const holder = thread ? this.rules.floorState(thread).holder : null;
     return [...known].map(([key, view]) => {
       const { member } = view;
@@ -121,7 +121,7 @@ export class MemberViews {
         recipientModel: recipient.recipientModel,
         permissions: this.signets.memberPermissions(signetId, threadId),
         outbound: this.signets.outbound(signetId, threadId),
-        ...(ownersClient(signet) ? { ownerClient: true as const } : {}),
+        ...(isOwnerClient(signet) ? { ownerClient: true as const } : {}),
         ...(reach.standing ? { standing: true as const } : {}),
         revision,
         limits: { maxRequests, expiresAt },
@@ -155,8 +155,8 @@ export class MemberViews {
   }
 
   /** A member named by its Signet id or its display name, among this thread's members. */
-  findMember(threadId: string, name: string): ConversationMemberView {
-    const members = this.members(threadId);
+  find(threadId: string, name: string): ConversationMemberView {
+    const members = this.of(threadId);
     const exact = members.find((member) => member.member.id === name);
     if (exact) return exact;
     const named = members.filter(

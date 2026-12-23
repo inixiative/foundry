@@ -4,11 +4,10 @@
  * @partOf feature:conversations
  */
 import type { ConversationOutbound } from '@inixiative/integrations/contracts';
+import type { ConversationChanges } from './conversation-changes';
+import type { ConversationMembers } from './conversation-members';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import type { JournalPump } from './journal-pump';
-import { voiceTarget } from './local-member';
-import type { MemberViews } from './member-views';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
 import {
@@ -17,16 +16,17 @@ import {
   memberKey,
   type Voice,
 } from './types';
+import { voiceTarget } from './voice-target';
 
 /** What the owner sets on a conversation: its pause, its agents' voices, and review of what leaves. */
-export class OwnerSettings {
+export class OwnerControls {
   constructor(
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
     private readonly signets: SignetMembers,
     private readonly rules: ConversationRules,
-    private readonly memberViews: MemberViews,
-    private readonly pump: JournalPump,
+    private readonly members: ConversationMembers,
+    private readonly changes: ConversationChanges,
   ) {}
 
   /** The owner resumes a paused conversation: the depth count restarts here. */
@@ -36,8 +36,7 @@ export class OwnerSettings {
       delete record.paused;
       record.resumedAtSeq = this.deps.store.journalSeq(thread.id);
     });
-    this.deps.changed?.(threadId);
-    this.pump.pump(threadId);
+    this.changes.publish(threadId);
   }
 
   /** The owner pauses the conversation: members are refused until a resume. */
@@ -50,7 +49,7 @@ export class OwnerSettings {
   }
 
   /**
-   * The leader's marker (§4.9): `silent` keeps agents listening, `drafting` lets them propose; null
+   * The leader's marker (§4.10): `silent` keeps agents listening, `drafting` lets them propose; null
    * goes back to the cascade.
    */
   setAgents(threadId: string, mode: ConversationSettings['agents'] | null): void {
@@ -59,12 +58,11 @@ export class OwnerSettings {
       if (mode) record.settings.agents = mode;
       else delete record.settings.agents;
     });
-    this.deps.changed?.(threadId);
-    this.pump.pump(threadId);
+    this.changes.publish(threadId);
   }
 
   /**
-   * Set an agent's voice (§4.11 point 1): `host` is this thread's main agent, otherwise a local
+   * Set an agent's voice (§4.11): `host` is this thread's main agent, otherwise a local
    * member by name or thread id. Null goes back to the `agents` default.
    */
   setVoice(
@@ -82,11 +80,10 @@ export class OwnerSettings {
       if (voice) record.voices[key] = voice;
       else delete record.voices[key];
       const after = this.rules.voice(record, settings, key);
-      this.threads.control(thread, { action: 'voice', target: name, before, after, by });
+      this.threads.recordControl(thread, { action: 'voice', target: name, before, after, by });
       return `${name} is ${after} now.`;
     });
-    this.deps.changed?.(threadId);
-    this.pump.pump(threadId);
+    this.changes.publish(threadId);
     return said;
   }
 
@@ -96,7 +93,7 @@ export class OwnerSettings {
    */
   setOutbound(threadId: string, member: string, outbound: ConversationOutbound | null): string {
     const thread = this.threads.requireThread(threadId);
-    const target = this.memberViews.findMember(threadId, member);
+    const target = this.members.find(threadId, member);
     if (target.member.kind !== 'signet' || target.ownerClient)
       throw Error(`Sends to ${target.displayName} always leave at once`);
     const said = this.deps.store.transaction(() => {
@@ -108,7 +105,7 @@ export class OwnerSettings {
       else delete record.outbound[key];
       this.threads.save(thread, record);
       const after = this.signets.outbound(target.member.id, thread.id);
-      this.threads.control(thread, {
+      this.threads.recordControl(thread, {
         action: 'outbound',
         target: target.displayName,
         before,

@@ -6,7 +6,10 @@
 
 import { MODEL_REGISTRY, type ThreadFork, type ThreadPlan } from '@inixiative/foundry-core';
 import { memberPostReception } from '../agents/chorus-reception';
-import { conversationPhasesOf, conversationRecordOf } from '../conversations/conversation-journal';
+import {
+  conversationPhaseRecordOf,
+  conversationPhasesOf,
+} from '../conversations/conversation-journal';
 import { quotedName } from '../conversations/roster';
 import {
   releasedSend,
@@ -148,7 +151,7 @@ function seedParts(
           )
         : undefined;
     for (const entry of entries) {
-      const heard = conversationRecordOf(entry, 'shared-entry');
+      const heard = conversationPhaseRecordOf(entry, 'shared-entry');
       if (heard && delivered && !delivered.has(sharedEntryKey(heard))) continue;
       if (
         hops === 0 &&
@@ -265,7 +268,7 @@ function render(entry: JournalEntry, currentTurnId: string | undefined): string 
     if (entry.source === 'phase' && entry.record.turnId === currentTurnId) return undefined;
   }
   // What a local member heard in a conversation it is in is part of its own conversation.
-  const heard = conversationRecordOf(entry, 'shared-entry');
+  const heard = conversationPhaseRecordOf(entry, 'shared-entry');
   if (heard) return `## Heard\n${sharedEntryText(heard)}`;
   if (entry.source === 'phase' && entry.phase === WORKER_SWITCH_PHASE) {
     return `## ${switchLine(entry.record as unknown as WorkerSwitchRecord)}`;
@@ -278,7 +281,7 @@ function render(entry: JournalEntry, currentTurnId: string | undefined): string 
     case 'agent':
       return `## Assistant\n${view.text}`;
     case 'post': {
-      const post = conversationRecordOf(entry, 'member-post')!;
+      const post = conversationPhaseRecordOf(entry, 'member-post')!;
       return `## Member post\n${memberPostReception(post.displayName, post.text, post.posts)}`;
     }
     case 'send': {

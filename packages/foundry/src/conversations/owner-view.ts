@@ -6,22 +6,22 @@
 import type { AgentContext } from './agent-context';
 import type { Asides } from './asides';
 import { conversationPhasesOf } from './conversation-journal';
+import type { ConversationMembers } from './conversation-members';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
 import type { HeldItems } from './held-items';
-import { hostName } from './host-name';
 import { type MemberPosts, postKey } from './member-posts';
-import type { MemberViews } from './member-views';
 import type { ConversationServiceDeps } from './service-deps';
+import { threadName } from './thread-name';
 
 /** A conversation as the viewer shows it: the sessions list's summary and the participants panel. */
-export class ParticipantsView {
+export class OwnerView {
   constructor(
     private readonly deps: ConversationServiceDeps,
     private readonly posts: MemberPosts,
     private readonly threads: ConversationThreads,
     private readonly rules: ConversationRules,
-    private readonly memberViews: MemberViews,
+    private readonly members: ConversationMembers,
     private readonly held: HeldItems,
     private readonly asides: Asides,
     private readonly agentContext: AgentContext,
@@ -31,7 +31,7 @@ export class ParticipantsView {
   summary(threadId: string) {
     const record = this.threads.stored(threadId);
     if (!record) return undefined;
-    const members = this.memberViews.members(threadId);
+    const members = this.members.of(threadId);
     const signets = members.filter(
       (member) => member.listed && member.member.kind === 'signet' && !member.ownerClient,
     );
@@ -58,7 +58,7 @@ export class ParticipantsView {
     const { settings, floorFrom } = this.rules.resolved(thread, record);
     return {
       threadId,
-      name: hostName(thread),
+      name: threadName(thread),
       projectId: thread.meta.projectId ?? null,
       conversation: this.agentContext.wraps(threadId),
       settings,
@@ -73,12 +73,12 @@ export class ParticipantsView {
       paused: this.rules.paused(threadId, record) ? (record.paused ?? null) : null,
       depth: { count: this.rules.depth(threadId, record), max: settings.maxAgentTurns },
       hostVoice: this.rules.voice(record, settings, 'host'),
-      members: this.memberViews.members(threadId),
+      members: this.members.of(threadId),
       // Conversations this thread is itself a local member of, and its voice in each.
       memberOf: this.agentContext
         .memberships(threadId)
         .map(({ hostName, voice }) => ({ hostName, voice })),
-      // Plain-text controls carried out here, newest last (§4.11 point 4).
+      // Plain-text controls carried out here, newest last (§4.11).
       controls: conversationPhasesOf(this.deps.store, threadId, 'conversation-control').map(
         ({ storedAt, record }) => ({ at: new Date(storedAt).toISOString(), ...record }),
       ),

@@ -7,8 +7,8 @@ import type { LocalSessionStore } from '../persistence/local-session-store';
 import type { TurnOrigin } from '../turns/turn-service';
 import {
   type ConversationPhaseRow,
+  conversationPhaseRecordOf,
   conversationPhasesOf,
-  conversationRecordOf,
   journalEntryAt,
 } from './conversation-journal';
 import type { LocalMembers } from './local-members';
@@ -75,7 +75,7 @@ export class TurnTrace {
     }
     this.conversations.add(entry.hostThreadId);
     const row = journalEntryAt(this.store, entry.hostThreadId, entry.hostSeq);
-    const post = row && conversationRecordOf(row, 'member-post');
+    const post = row && conversationPhaseRecordOf(row, 'member-post');
     if (post) this.post(entry.hostThreadId, post);
   }
 

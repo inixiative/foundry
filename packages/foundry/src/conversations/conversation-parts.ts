@@ -7,22 +7,22 @@ import { Admission } from './admission';
 import { AgentContext } from './agent-context';
 import { AgentControls } from './agent-controls';
 import { Asides } from './asides';
+import { ConversationChanges } from './conversation-changes';
+import { ConversationMembers } from './conversation-members';
 import { ConversationRules } from './conversation-rules';
 import { ConversationThreads } from './conversation-threads';
 import { Floor } from './floor';
 import { HeldItems } from './held-items';
 import { HostedChanges } from './hosted-changes';
-import { JournalPump } from './journal-pump';
 import { LiveViews } from './live-views';
 import { LocalMembers } from './local-members';
 import { LocalPosts } from './local-posts';
 import { LocalWakes } from './local-wakes';
 import { MemberPosts } from './member-posts';
-import { MemberViews } from './member-views';
 import { Mirror } from './mirror';
 import { OwnerAuthority } from './owner-authority';
-import { OwnerSettings } from './owner-settings';
-import { ParticipantsView } from './participants-view';
+import { OwnerControls } from './owner-controls';
+import { OwnerView } from './owner-view';
 import { RaisedHands } from './raised-hands';
 import { Relay } from './relay';
 import type { ConversationServiceDeps } from './service-deps';
@@ -38,42 +38,32 @@ export function conversationParts(deps: ConversationServiceDeps) {
   const rules = new ConversationRules(deps, posts, threads, signets);
   const shares = new Shares(deps, threads, signets);
   const views = new LiveViews(deps, signets, shares);
-  const memberViews = new MemberViews(deps, threads, signets, rules, views);
+  const members = new ConversationMembers(deps, threads, signets, rules, views);
   // The owner's "give it" on a raised hand is the floor's own pass, and the floor settles hands.
   const hands = new RaisedHands(deps, threads, rules, (): Floor => floor);
   const locals = new LocalMembers(deps, threads, hands);
-  const mirror = new Mirror(deps, threads, memberViews);
+  const mirror = new Mirror(deps, threads, members);
   const wakes = new LocalWakes(deps, threads, rules, mirror);
-  const pump = new JournalPump(views, locals, mirror, wakes);
-  const floor = new Floor(deps, threads, signets, rules, memberViews, hands, pump);
-  const held = new HeldItems(deps, threads, rules, memberViews, pump);
-  const admission = new Admission(deps, threads, rules, pump);
+  const changes = new ConversationChanges(deps, views, locals, mirror, wakes);
+  const floor = new Floor(deps, threads, signets, rules, members, hands, changes);
+  const held = new HeldItems(deps, threads, rules, members, changes);
+  const admission = new Admission(deps, threads, rules, changes);
   const actors = new TurnActors(deps, signets, locals);
   const localPosts = new LocalPosts(deps, threads, rules, locals, actors, admission);
-  const asides = new Asides(deps, threads, memberViews, pump, admission);
-  const settings = new OwnerSettings(deps, threads, signets, rules, memberViews, pump);
+  const asides = new Asides(deps, threads, members, changes, admission);
+  const ownerControls = new OwnerControls(deps, threads, signets, rules, members, changes);
   const authority = new OwnerAuthority(deps);
-  const controls = new AgentControls(deps, threads, rules, memberViews, floor, settings, authority);
-  const context = new AgentContext(
+  const agentControls = new AgentControls(
     deps,
-    posts,
-    threads,
-    signets,
-    rules,
-    memberViews,
-    locals,
-    mirror,
-  );
-  const participants = new ParticipantsView(
-    deps,
-    posts,
     threads,
     rules,
-    memberViews,
-    held,
-    asides,
-    context,
+    members,
+    floor,
+    ownerControls,
+    authority,
   );
+  const context = new AgentContext(deps, posts, threads, signets, rules, members, locals, mirror);
+  const ownerView = new OwnerView(deps, posts, threads, rules, members, held, asides, context);
   const hostedChanges = new HostedChanges(
     deps,
     posts,
@@ -82,27 +72,27 @@ export function conversationParts(deps: ConversationServiceDeps) {
     rules,
     shares,
     hands,
-    pump,
+    changes,
   );
   const relay = new Relay(deps, threads, signets, views, floor, held, admission, asides);
   return {
     actors,
+    agentControls,
     asides,
     authority,
+    changes,
     context,
-    controls,
     floor,
     hands,
     held,
     hostedChanges,
     localPosts,
     locals,
-    memberViews,
-    participants,
+    members,
+    ownerControls,
+    ownerView,
     posts,
-    pump,
     relay,
-    settings,
     shares,
   };
 }

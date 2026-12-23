@@ -108,7 +108,7 @@ export class Relay {
     const thread = this.deps.thread(frame.threadId);
     if (!thread || this.threads.closedReason(thread) === 'unknown_thread')
       return relayedOperationRefusal('unknown_thread' as const);
-    this.signets.noteFrame(frame);
+    this.signets.rememberFrame(frame);
     try {
       return act(thread);
     } catch (error) {

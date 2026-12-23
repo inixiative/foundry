@@ -7,15 +7,14 @@ import { newId, type Thread } from '@inixiative/foundry-core';
 import type { ConversationMember } from '@inixiative/integrations/contracts';
 import type { Admission } from './admission';
 import { boundedText } from './bounded-text';
+import type { ConversationChanges } from './conversation-changes';
 import {
-  appendConversationPhase,
   authoredPhase,
   conversationPhasesOf,
   orderedConversationPhases,
 } from './conversation-journal';
+import type { ConversationMembers } from './conversation-members';
 import type { ConversationThreads } from './conversation-threads';
-import type { JournalPump } from './journal-pump';
-import type { MemberViews } from './member-views';
 import { refusalText } from './refusal';
 import { quotedName } from './roster';
 import type { ConversationServiceDeps } from './service-deps';
@@ -28,8 +27,8 @@ export class Asides {
   constructor(
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
-    private readonly memberViews: MemberViews,
-    private readonly pump: JournalPump,
+    private readonly members: ConversationMembers,
+    private readonly changes: ConversationChanges,
     private readonly admission: Admission,
   ) {}
 
@@ -49,7 +48,7 @@ export class Asides {
     const outcome = store.transaction(() => {
       const prior = authoredPhase(store, thread.id, 'aside', by.member, postId);
       if (prior) return { journalSeq: store.phaseSeq(prior.id) ?? 0, duplicate: true };
-      const id = appendConversationPhase(store, thread, 'aside', {
+      const id = this.threads.append(thread, 'aside', {
         member: by.member,
         memberKey: memberKey(by.member),
         displayName: by.displayName,
@@ -60,8 +59,7 @@ export class Asides {
     });
     if (!outcome.duplicate) {
       this.deps.journalChanged?.(thread);
-      this.deps.changed?.(thread.id);
-      this.pump.pump(thread.id);
+      this.changes.publish(thread.id);
     }
     return outcome;
   }
@@ -84,8 +82,7 @@ export class Asides {
     const became = own
       ? startTurn(this.deps, { threadId, payload: aside.text })
       : this.postAsMember(thread, asideId, aside);
-    const live = this.threads.live(thread);
-    appendConversationPhase(store, live, 'aside-promoted', { asideId, ...became });
+    this.threads.append(thread, 'aside-promoted', { asideId, ...became });
     this.deps.changed?.(threadId);
     return own
       ? 'Posted your aside to the thread.'
@@ -93,8 +90,8 @@ export class Asides {
   }
 
   private postAsMember(thread: Thread, asideId: string, aside: AsideRecord): { postSeq: number } {
-    const author = this.memberViews
-      .members(thread.id)
+    const author = this.members
+      .of(thread.id)
       .find((member) => sameMember(member.member, aside.member));
     const outcome = this.admission.admitPost(thread, {
       member: aside.member,

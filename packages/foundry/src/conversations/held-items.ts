@@ -5,15 +5,11 @@
  */
 import { type ActionResolution, newId, type Thread } from '@inixiative/foundry-core';
 import { boundedText } from './bounded-text';
-import {
-  appendConversationPhase,
-  conversationPhasesOf,
-  pendingHeldPhases,
-} from './conversation-journal';
+import type { ConversationChanges } from './conversation-changes';
+import { conversationPhasesOf, pendingHeldPhases } from './conversation-journal';
+import type { ConversationMembers } from './conversation-members';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import type { JournalPump } from './journal-pump';
-import type { MemberViews } from './member-views';
 import { OwnerPrompts } from './owner-prompts';
 import type { ConversationServiceDeps } from './service-deps';
 import { type HeldRecord, OWNER_MEMBER } from './types';
@@ -73,8 +69,8 @@ export class HeldItems {
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
     private readonly rules: ConversationRules,
-    private readonly memberViews: MemberViews,
-    private readonly pump: JournalPump,
+    private readonly members: ConversationMembers,
+    private readonly changes: ConversationChanges,
   ) {
     this.prompts = new OwnerPrompts(deps, 'held item not settled');
   }
@@ -86,7 +82,7 @@ export class HeldItems {
    */
   send(threadId: string, member: string, text: string, report?: 'post' | 'notify'): string {
     const thread = this.threads.requireOpen(threadId);
-    const { member: to, displayName, outbound } = this.memberViews.findMember(threadId, member);
+    const { member: to, displayName, outbound } = this.members.find(threadId, member);
     // A commission is the one thing a listening agent may send: a person asked for the task (M7).
     if (!report) this.requireSpeaking(thread);
     const now = outbound === 'auto';
@@ -183,19 +179,12 @@ export class HeldItems {
     };
     this.deps.store.transaction(() => {
       const turnId = this.deps.store.openTurn(thread.id)?.id;
-      const rowId = appendConversationPhase(
-        this.deps.store,
-        thread,
-        'outbound-held',
-        record,
-        turnId,
-      );
+      const rowId = this.threads.append(thread, 'outbound-held', record, turnId);
       if (record.status === 'released') this.invite(thread, record, rowId, record.commission);
     });
     this.deps.journalChanged?.(thread);
     if (record.status === 'pending') this.raise(thread, record);
-    this.pump.pump(thread.id);
-    this.deps.changed?.(thread.id);
+    this.changes.publish(thread.id);
   }
 
   /** A released send in `speak-when-spoken-to` invites its member to reply once; its id is the send's journal seq. */
@@ -208,7 +197,7 @@ export class HeldItems {
     // A post elsewhere is addressed to no member here.
     if (!held.to) return;
     const record = this.threads.record(thread.id);
-    // A commission invites its report in every mode, until it expires (§4.9 point 8, M2); an
+    // A commission invites its report in every mode, until it expires (§4.10); an
     // ordinary send invites a reply only under speak-when-spoken-to.
     if (!commission && this.rules.settings(thread, record).floor !== 'speak-when-spoken-to') return;
     record.invitations.push({
@@ -224,7 +213,7 @@ export class HeldItems {
 
   private raise(thread: Thread, held: Unsettled): void {
     this.prompts.ask(held.heldId, thread, heldPrompt(held), (resolution, surface) =>
-      this.answer(this.threads.live(thread), held, resolution, surface),
+      this.answer(thread, held, resolution, surface),
     );
   }
 
@@ -242,7 +231,7 @@ export class HeldItems {
         ? { report: held.commission.report, expiresAt: this.commissionExpiry(thread) }
         : undefined;
     this.deps.store.transaction(() => {
-      const rowId = appendConversationPhase(this.deps.store, thread, 'outbound-resolution', {
+      const rowId = this.threads.append(thread, 'outbound-resolution', {
         heldId: held.heldId,
         kind: held.kind,
         ...(held.to ? { to: held.to, toName: held.toName } : {}),
@@ -257,8 +246,7 @@ export class HeldItems {
     this.deps.journalChanged?.(thread);
     if (action === 'released' && held.kind === 'post')
       await this.deliver(thread, { ...held, text });
-    this.pump.pump(thread.id);
-    this.deps.changed?.(thread.id);
+    this.changes.publish(thread.id);
   }
 
   /** Post a released item through its held Signet; Kingdom's answer is journalled either way. */
@@ -272,12 +260,11 @@ export class HeldItems {
     } catch (error) {
       delivered = { error: (error as Error).message };
     }
-    const live = this.threads.live(thread);
-    appendConversationPhase(this.deps.store, live, 'outbound-delivered', {
+    this.threads.append(thread, 'outbound-delivered', {
       heldId: held.heldId,
       ...delivered,
     });
     this.leaving.delete(held.heldId);
-    this.deps.journalChanged?.(live);
+    this.deps.journalChanged?.(thread);
   }
 }

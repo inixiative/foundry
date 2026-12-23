@@ -5,19 +5,18 @@
  */
 import type { PromptBlock, Thread } from '@inixiative/foundry-core';
 import { memberPostReception } from '../agents/chorus-reception';
-import { appendConversationPhase } from './conversation-journal';
+import type { ConversationMembers } from './conversation-members';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
-import { stands } from './floor-rules';
-import { hostName } from './host-name';
+import { isUnexpired } from './floor-rules';
 import type { LocalMembers } from './local-members';
 import { localMember } from './member-keys';
 import { type MemberPosts, postKey } from './member-posts';
-import type { MemberViews } from './member-views';
 import type { Mirror } from './mirror';
 import { conversationFloor, conversationRoster, quotedName } from './roster';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
+import { threadName } from './thread-name';
 import { type MemberPostRecord, memberKey, type SharedEntryRecord } from './types';
 import { sharedEntryKey, sharedEntryText } from './view';
 
@@ -29,7 +28,7 @@ const noteBlock = (post: MemberPostRecord): PromptBlock => ({
   text: memberPostReception(post.displayName, post.text, post.posts),
 });
 
-const heardBlock = (entry: SharedEntryRecord): PromptBlock => ({
+const sharedEntryBlock = (entry: SharedEntryRecord): PromptBlock => ({
   role: 'content',
   id: `shared-entry:${sharedEntryKey(entry)}`,
   source: `conversation:local:${entry.hostThreadId}`,
@@ -45,7 +44,7 @@ export class AgentContext {
     private readonly threads: ConversationThreads,
     private readonly signets: SignetMembers,
     private readonly rules: ConversationRules,
-    private readonly memberViews: MemberViews,
+    private readonly members: ConversationMembers,
     private readonly locals: LocalMembers,
     private readonly mirror: Mirror,
   ) {}
@@ -75,7 +74,7 @@ export class AgentContext {
     if (!thread) return undefined;
     const record = this.threads.record(threadId);
     return conversationRoster(
-      this.memberViews.members(threadId).map((member) => ({
+      this.members.of(threadId).map((member) => ({
         id: member.member.id,
         displayName: member.displayName,
         listed: member.listed,
@@ -101,7 +100,7 @@ export class AgentContext {
       const record = this.threads.record(hostId);
       return [
         {
-          hostName: hostName(host),
+          hostName: threadName(host),
           voice: this.rules.voice(
             record,
             this.rules.settings(host, record),
@@ -132,12 +131,12 @@ export class AgentContext {
     if (!thread) return undefined;
     const record = this.threads.record(threadId);
     const floor = this.rules.floorState(thread);
-    const members = this.memberViews.members(threadId);
+    const members = this.members.of(threadId);
     const name = (id: string) =>
       members.find((member) => member.member.id === id)?.displayName ?? id;
     const invited = new Map<string, number>();
     for (const invitation of record.invitations)
-      if (!invitation.standing && stands(invitation))
+      if (!invitation.standing && isUnexpired(invitation))
         invited.set(invitation.to.id, (invited.get(invitation.to.id) ?? 0) + 1);
     return conversationFloor({
       floor: floor.mode,
@@ -162,28 +161,28 @@ export class AgentContext {
     const seq = this.deps.store.turnMessageSeq(turnId);
     if (!thread || seq === undefined) return [];
     const notes = this.posts.pendingNotes(threadId, seq);
-    const heard = this.mirror.unheard(threadId);
-    if (!notes.length && !heard.length) return [];
-    this.markDelivered(thread, turnId, notes, heard);
+    const unheard = this.mirror.unheard(threadId);
+    if (!notes.length && !unheard.length) return [];
+    this.markDelivered(thread, turnId, notes, unheard);
     this.deps.changed?.(threadId);
-    return [...notes.map(noteBlock), ...heard.map(heardBlock)];
+    return [...notes.map(noteBlock), ...unheard.map(sharedEntryBlock)];
   }
 
   private markDelivered(
     thread: Thread,
     turnId: string,
     notes: readonly MemberPostRecord[],
-    heard: readonly SharedEntryRecord[],
+    entries: readonly SharedEntryRecord[],
   ): void {
     const { store } = this.deps;
     store.transaction(() => {
       for (const { postId, memberKey: key } of notes) {
         const delivered = { postId, memberKey: key };
-        appendConversationPhase(store, thread, 'member-post-delivered', delivered, turnId);
+        this.threads.append(thread, 'member-post-delivered', delivered, turnId);
       }
-      for (const { hostThreadId, hostSeq } of heard) {
+      for (const { hostThreadId, hostSeq } of entries) {
         const delivered = { hostThreadId, hostSeq };
-        appendConversationPhase(store, thread, 'shared-entry-delivered', delivered, turnId);
+        this.threads.append(thread, 'shared-entry-delivered', delivered, turnId);
       }
     });
   }
