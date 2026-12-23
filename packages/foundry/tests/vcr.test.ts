@@ -398,6 +398,27 @@ describe('drift classification', () => {
       'stdout:system:init removed model:string',
     ]);
   });
+  it('treats a skills/changed ping and the ids of the messages a reply answers as notices, other fields as drift', () => {
+    const ping = { method: 'skills/changed', params: {} };
+    expect(compareSignatures(transcript(ping, result), transcript(result))).toEqual([]);
+    expect(volatileDifferences(transcript(ping, result), transcript(result))).toEqual([
+      'missing stdout:skills/changed',
+    ]);
+    const reply = (fields: object) =>
+      transcript(init, {
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'x' }] },
+        ...fields,
+      });
+    const answered = reply({ user_message_uuid: 'a', user_message_uuids: ['a'] });
+    expect(compareSignatures(reply({}), answered)).toEqual([]);
+    expect(volatileDifferences(reply({}), answered)).toEqual([
+      'stdout:assistant:text added user_message_uuid:string, user_message_uuids[]:string',
+    ]);
+    expect(compareSignatures(reply({}), reply({ user_message: 'a' }))).toEqual([
+      'stdout:assistant:text added user_message:string',
+    ]);
+  });
 });
 
 // A tiny line protocol: each stdin line is answered with one JSON line; `bye` exits 3.
