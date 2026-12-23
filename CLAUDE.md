@@ -1,155 +1,103 @@
 # Foundry
 
-Agent orchestration framework (the harness) that wraps an Artificer (a native Claude Code session, or Codex as a setting) with persistent memory, project conventions, multi-thread awareness, and correctness checking. The system gets smarter after every interaction.
+Foundry is a local harness around native coding agents (Claude Code by default). It adds project context, checks from Wardens, a record of every turn and shared threads. People use it from its own viewer or from an ACP host (Zed, Paseo, T3 Code).
 
-## Monorepo Structure
+This file holds the rules and the map. How each part works is in `docs/`; when a behavior changes, change its doc, not this file.
 
-```
-packages/
-  core/       @inixiative/foundry-core   — minimal engine, zero opinions
-  foundry/    @inixiative/foundry         — opinionated framework (agents, tools, viewer, jobs)
-  acp/        @inixiative/foundry-acp     — ACP agent: lets hosts (Paseo, T3 Code, Zed) drive Foundry threads
-```
+## Packages
 
-As an ACP agent, foundry-acp imports only `@inixiative/foundry/client` (the daemon client) and never runs a turn itself; its `setup` command uses `@inixiative/foundry/daemon`. Spec: [FOUNDRY-ACP.md](docs/reference/FOUNDRY-ACP.md).
+| Path | Package | What goes there |
+|---|---|---|
+| `packages/core` | `@inixiative/foundry-core` | Engine primitives (Thread, Harness, ContextLayer/Stack, middleware, signals, capability gate) and the model registry. Data and pure functions: no behavioral opinions, agent implementations or providers. |
+| `packages/foundry` | `@inixiative/foundry` | Everything with an opinion: daemon, turns, Wardens, Librarian, providers, MCP bridge, viewer. |
+| `packages/acp` | `@inixiative/foundry-acp` | The stdio ACP agent. It drives threads through the running daemon and never runs a turn itself. |
 
-**Core vs Foundry boundary is strict.** Core contains primitives (ContextLayer, ContextStack, Thread, Harness, SignalBus, BaseAgent, Middleware, Trace, TokenTracker) and the model registry (`model-registry.ts`: the capability vocabulary, the provider/model table and its lookups) — data and pure functions, so Oracle can reason about model fitness on a core-only dependency. No behavioral opinions, no specific agent implementations, no external service deps. Every provider (`providers/openai.ts`, `openai-compatible.ts`, `anthropic.ts`, `gemini.ts`, and the native-session providers over `@inixiative/agent-session`: `session-adapter.ts`, `session-backed.ts`) stays in foundry, because providers do HTTP and process handling. If it makes a decision about *how* to use the primitives, it belongs in foundry.
+- If code decides *how* to use a primitive, it belongs in `packages/foundry`.
+- `packages/acp` reaches Foundry only through `@inixiative/foundry/client` (and `/daemon` for its `setup` command), plus foundry-core for shared types and constants.
+- Native CLI sessions are launched by `@inixiative/agent-session`. The Chorus client lives in `@inixiative/integrations`. Fix a gap there, not with a copy here.
+- Oracle (evals) is its own repo and depends only on foundry-core.
 
-Oracle (eval/scoring) lives in its own repo (`../oracle`) and depends on the published `@inixiative/foundry-core`. Its worker and delegation path, built on Foundry's removed runtime jobs, was deleted (2026-10-19 and 2026-10-31), so nothing in Oracle imports `@inixiative/foundry` any more (the system map, in Oracle `docs/foundry/SYSTEM-MAP.md`). The Prospector's correction detection now lives in core (`packages/core/src/feedback/correction.ts`); Foundry's feedback lifecycle (`packages/foundry/src/feedback/`) runs it on accepted turns only when `feedback.capture` is on and a classifier is wired (the daemon wires none since 2026-11-18, Aron: "Feedback is its own thing. Just make it simple"; feedback is explicit, `/feedback` and `/correction` recorded as said into one journalled store with its thread, turn and project). See the system map for how the five apps divide responsibility.
-
-## Running
+## Commands
 
 ```bash
-bun run start          # Production start (reads .foundry/settings.json)
-bun run dev            # Watch mode
-bun run test           # Core + foundry tests (cassette replays, no network)
-bun run test:browser   # Viewer browser suite (needs `bunx playwright install chromium`)
-bun run test:live      # Same tests live against this machine's subscriptions; re-records cassettes
-bun run test:live:daemon  # Live smoke inside a throwaway LaunchAgent with the daemon's environment
-bun run typecheck      # core, foundry, acp, scripts, browser (5 targets)
-bun run test:acp       # foundry-acp tests
-bun run check          # typecheck + lint + atlas check + test (the full check)
-bun run acp            # Run the ACP agent on stdio
-bun run viewer         # Dashboard only
+bun run check             # typecheck, lint, atlas, tests: run before pushing
+bun run typecheck         # core, foundry, acp, scripts, browser
+bun run test              # core, foundry, acp and daemon tests; CLI recordings replayed, no network
+bun run test:acp          # also test:core, test:foundry
+bun run test:browser      # viewer suite; needs `bunx playwright install chromium`
+bun run test:live         # runs against this machine's logins and re-records the cassettes
+bun run start             # daemon and viewer on port 4500 (`dev` watches)
+bun run acp               # the ACP agent on stdio
+bun run doctor            # check settings, Kingdom pairing and Archive
 ```
 
-## Atlas — the code map
+Run `test:live` whenever a CLI, `@inixiative/agent-session` or a transport changes, and treat drift as a bug to review ([live-testing.md](docs/live-testing.md)).
 
-This repo is mapped by **atlas** (`@inixiative/atlas`): a top-of-file `@atlas` block on every source file (`@kind` / `@partOf` / `@uses`), validated against Foundry's concept registry in `.atlas/concepts.ts` (features, primitives, infrastructure, integrations; broad but closed). Navigate by concept (`bunx atlas graph --json`, `bunx atlas query --partOf feature:wardens`, `bunx atlas generate` for a local `MAP.md`) before grepping. When you add or move a file, run `bunx atlas stamp <path> --write` (it fills `@kind` / `@partOf` from `.atlas/config.ts`; write a `@kind` by hand when no rule classifies the file) and keep the block true; a new concept goes in `concepts.ts`. `bun run check` runs `atlas check` and fails below 100% coverage. Guide: the atlas README (`node_modules/@inixiative/atlas/README.md`).
+## Finding code
 
-Tests that touch the agent CLIs or Kingdom replay real recordings (`packages/foundry/src/vcr`). Live runs are the truth: run `test:live` whenever a CLI, `@inixiative/agent-session` or a transport changes, and treat its drift findings as bugs to review. See [live-first testing](docs/live-testing.md).
+Every source file carries an `@atlas` block (`@kind`, `@partOf`, `@uses`). Search by concept before grepping: `bunx atlas query --partOf feature:wardens`, or `bunx atlas graph --json`. Concepts and the docs behind them are in `.atlas/concepts.ts`.
 
-## The FLOW.md Roles
+When you add or move a file, run `bunx atlas stamp <path> --write` and keep the block true. `bun run check` fails below 100% coverage.
 
-Read `docs/FLOW.md` for the full architecture. These are the named agents:
+## The parts
 
-| Role | Agent | What it does |
-|------|-------|-------------|
-| Domain advising | **Wardens** (formerly called Domain Librarians) | A project's region Wardens, one per concept region, on its **hosted Chorus** (never in Foundry). Advise mode: "does this moment touch something in my region, and where is it written?" |
-| Live data (cross-thread) | **Heralds** | Live data about what other threads and teammates are doing (Aron 2026-10-17). **Not wired** (AGENT-001): the Herald class moved to the private chorus repo, packages/heralds/reference/ (2026-11-18, R-2026-11-18-27), and was deleted there on 2026-12-21; the `chorus.heralds` settings, `ask_herald` and the heralds skill stay as placeholders. |
-| Execution | **Artificer** (the native session under the harness) | The real work. Full tool access, capable model. |
-| Correctness checking | **Wardens** (guard mode) | Same agents as advising, different mode. "Did this action violate anything in my domain?" |
-| Signal reconciliation | **Librarian** | Sole writer to thread-state. Classifies signals, reconciles, feeds writeback. |
+| Part | What it does |
+|---|---|
+| **Artificer** | The native session that does the work. Code calls it the `executor`. |
+| **Warden** | Knows one concept region of a project. It runs on the project's hosted Chorus, never in Foundry, and advises on messages and guards finished turns. |
+| **Librarian** | Sole writer of thread state. It reconciles the signals others emit. |
+| **FlowOrchestrator** | Asks the hosted Chorus at each trigger point and wires its answers and the Librarian into the turn (`agents/flow-orchestrator.ts`). |
+| **Herald** | Cross-thread awareness. Not built: `ask_herald` and the `chorus.heralds` settings are placeholders. |
 
-**These are separate named agents, NOT modes of a single class.** The (singular) Librarian and a Warden are different things.
+A project's set of Wardens is its **chorus**. Every term, with its source file, is in [ANATOMY.md](docs/ANATOMY.md).
 
-## Key Mental Models
+## Rules
 
-### Context layers are independent token caches
+**Harness**
+- Wrap the native agent; don't rebuild what it does. Compaction is Claude Code's own (`providers/claude-context-budget.ts`): add no summarizer.
+- Middleware runs in Foundry's harness, never in vendor hooks, so every ACP host gets the same turn path.
+- A fresh install's threads are unwrapped: no layers, Wardens or thread state, only the standing session briefing. Everything else is opt-in.
+- Write nothing into the user's repo or home to teach an agent Foundry's tools. The how is in `packages/foundry/src/plugin/skills`; the when is in the session briefing (`agents/chorus-reception.ts`).
+- Each context layer is its own small cache with its own budget and source, not a slice of one shared window. Only new or changed layers are sent.
 
-Each layer is its own small token budget + connection to a full data source. They are NOT parts of one shared context window. A layer with `maxTokens: 2000` is a 2000-token cache that gets warmed from its source, injected into a session when needed, and evicted independently.
+**Wardens**
+- Foundry holds no Wardens, regions or roster. It asks the project's hosted Chorus through Kingdom, and Oracle writes what that Chorus serves. Never read a Warden or a region from this machine.
+- A project has Wardens when its `chorus.enabled` is on and a hosted Chorus serves it. Otherwise it has none, with the reason shown.
+- Nothing in a checkout reaches a Warden: no `CLAUDE.md`, `AGENTS.md`, role file or personal brief.
+- Wardens point; the main thread decides. They never block, and `NO_COMMENT` is the expected answer. Only the structural tool gate (`turns/tool-gate.ts`) can deny a call.
+- Every Warden is asked at every trigger point that reaches it. Add no router or pre-filter.
+- One moment is one `chorus.*` call. A call with no answer is recorded once, on the call, and never run somewhere else.
 
-### Wardens run only on the hosted Chorus
+**Models**
+- Cheap models decide, capable models work. The project's Chorus settings in Kingdom choose the Wardens' models.
+- Subscription logins are the default. API-key providers need `apiTokens: true`; never add a paid fallback or a silent model substitution.
 
-Foundry holds no Warden (Aron, 2026-12-21: R-2026-12-21-03, R-2026-12-21-06). What a Warden is, its region, its charter, its layers and models are the private chorus repo's; only Oracle writes regions; no checkout carries or configures any of it (R-2026-12-21-01). At each trigger point Foundry makes **one `chorus.*` call** through Kingdom's relay (`agents/chorus-moment.ts`, `providers/chorus-remotes.ts`; the contract is `@inixiative/integrations`' Chorus provider) and delivers what comes back: chimes, findings, journal rows. Domain ids are learned only from answers. Why: Foundry used to run its own copy, and two copies drift. Never rebuild a local Warden, classifier, region reader or direct Chorus transport here.
+**Outside parties**
+- A member's post is data from an outside party, always labelled as such.
+- Kingdom decides what a member may do. Never infer it from a stored grant row; when unsure, ask or refuse.
+- Agents use secrets by reference and never read them.
 
-### The FlowOrchestrator wires everything together
+**Code**
+- Remove unused systems entirely: no compatibility shims, re-exports of removed types or `_unused` variables.
+- Before any run that measures Wardens or Foundry, use the `experiment` skill, or `probe` for a quick check.
 
-`FlowOrchestrator` is the production entry point that connects the hosted Chorus and the Librarian into the pre-message and post-action flows (the Herald is not wired). It runs in `start.ts`, not just tests.
+## Settings and data
 
-### Delta-aware hydration
+- Runtime settings are in `.foundry/settings.json`, edited through the viewer and applied live where possible. Agents declared there are executors only.
+- The journal, `.foundry/sessions.sqlite`, is the record of every turn. Settings changes are logged in `.foundry/audit.jsonl`.
+- Postgres is optional, only for the `postgres` memory tool.
 
-The FlowOrchestrator tracks what context a session already has via the Librarian's injection ledger. On each message, it diffs against the ledger and only injects new or changed layers. Same-hash layers are skipped. What a native session actually receives is decided in `providers/session-delivery.ts` ([FLOW.md, Delivery](docs/FLOW.md#delivery-what-a-native-session-receives-each-turn)).
+## Where to read more
 
-## Communication Channels
-
-1. **Pre-message** (Foundry -> Session): standing context in the system prompt at session start (`--append-system-prompt-file`, a private file agent-session removes when the session ends), then changed layers and Warden notes with each user message (`providers/session-delivery.ts`)
-2. **Mid-session** (Session -> Foundry): the `foundry` MCP server's tools when the agent discovers a gap, plus `send_to_member` and `pass_conch` on a Kingdom-paired Foundry and `kingdom_post` where a Kingdom access source is configured ([CONVERSATIONS.md](docs/reference/CONVERSATIONS.md))
-3. **Post-action** (Session -> Foundry): tool calls observed on the native event stream; the structural tool gate (`turns/tool-gate.ts`) answers permission requests before a call runs
-4. **Feedback** (Foundry -> Session): guard findings become signals and reach the session on a later turn at best. No push path is built.
-
-Agents learn Foundry's own tools two ways (Aron, 2026-11-01: "should be told how to call foundry tool calls and often when"). The **how** is Foundry's skills, `packages/foundry/src/plugin/skills/{plan,loop,threads,heralds,steering,conversations,context,running,secrets,artifacts,schedules}`: a Claude main thread loads them as a session plugin (`--plugin-dir`, `withFoundrySkills`), a Codex main thread on a Foundry-owned `CODEX_HOME` finds them as `foundry-<name>` beside the user's own skills; nothing is written into the repo or the user's home, and the user's skills and commands still load (CORE-003). The **when** is the session briefing, a standing layer on every thread Foundry runs, wrapped or not (`foundry-tools`, `FOUNDRY_TOOLS_NOTE`, wording reviewed in Oracle `docs/foundry/SESSION-BRIEFING.md`), because a skill alone was never chosen in three live runs; standing layers are never routed and never make a thread wrapped (`STANDING_LAYERS`). When a message brings work to a thread with no plan (`needsPlan`), Foundry adds one line to that turn (`PLAN_ASK_NOTE`); Foundry writes no plan itself (the plan drafter was deleted, Aron 2026-11-18: "delete it for now"). An unnamed thread takes its first message's words as its name, with no model call (`nameThreadFromMessage`, `firstMessageName`: the first message that names work, as it is sent, credentials scrubbed with `scrubSecrets`, lifted secret references, code fences and control or format characters dropped). Aron, 2026-11-19 (R-2026-11-19-10): "First thread name, sure. As you're typing, the first sentence seems fine, and then the first turn should name it and then kick off the very simple naming process." On a wrapped thread whose worker holds Foundry's tools (`workerHostsFoundryTools`, so not Muse), a turn whose name the agent did not give gets one line asking it to name the thread with `rename_thread` (`NAME_ASK_NOTE`), and once the agent's own name is 30 minutes old, one line asking it to check it (`NAME_CHECK_NOTE`). Both come from `needsNameCheck`, at most once per 30 minutes, never a turn of its own (Aron 2026-11-18: "It can be super mechanical… It happens on an inject on a normal [turn]"). An unwrapped thread (no layers, no Wardens) is never prepared, so it gets neither line and keeps its first message's words until its agent or person renames it. Inventory: the thread's own record (`tools/thread-record.ts`): `set_plan` (with `mark`; an outcome may name a `group` that Plan heads it under, and the person may tick outcomes in the Plan tab — their tick is no milestone), `get_plan`, `clear_plan`, `set_loop`, `loop_round`, `stop_loop` (`meta.loop`, the Loop tab), `rename_thread` (the Foundry name as the agent's, `by: 'agent'`, which restarts the 30-minute check; a person's name stays), `set_status` (`meta.agentStatus`: needs-you, blocked; done is the milestone; working, queued, failed, approvals and archived are Foundry's), `set_artifact` (something the agent made to show the person: markdown, mermaid, html or code, by slug id; each save a version in the journal's `artifact` phase, `meta.artifacts` only the index; the viewer's Artifacts tab and a card on the saving turn; an HTML page runs in a sandboxed opaque-origin frame under a CSP with no connections), `set_schedule`, `remove_schedule`, `list_schedules` (this Foundry's schedules, never committed: made at once in a turn the owner's own message opened, otherwise a draft the thread asks him to Accept or Reject, also in the Scheduled view; each run is a new thread; [docs/scheduler.md](docs/scheduler.md)); `ask_herald` (coming soon, AGENT-001); `fork_thread`, `foundry_threads`, `foundry_query`, `foundry_conventions`, `foundry_memory`, `foundry_device`, `foundry_access`, `foundry_signal` (refused on the native grant), the secret scratch pad's `secret_scratch` and `secret_pipe` (FEAT-005, `secrets.scratchPad`, on by default: `$$word` secrets lifted on accept into the thread's pad and used by reference, never read; `keep` moves one into Foundry's keychain, `secrets/keychain.ts`, the machine's native keychain through `Bun.secrets` with a names-only index, each entry held by `foundry`, which every Foundry agent uses by name in a turn the owner's message or schedule opened, or by one connector alone, as a provider's API key is; Settings → Keychain), and the conversation tools (`send_to_member`, `post_to_conversation`, `pass_conch`, `set_voice`, `set_floor`, `give_conch`, `kingdom_post`); the person's `/feedback`, `/correction`, `/btw`, `/aside` are Foundry's commands, handled before the agent.
-
-There is no `.foundry-context.md` and no Claude Code hook: middleware runs in Foundry's own harness, never in vendor hooks.
-
-## Model Routing
-
-**Capable models for work; Wardens choose their own on the hosted Chorus.** Only the Artificer runs a model in Foundry by default. Foundry has no decision model and no decision login (`subscriptionOnly`, `defaults.decisionProvider` and `defaults.decisionModel` were removed on 2026-12-21).
-
-Foundry is subscription-only by default and all Claude for now (2026-10-11): the Artificer runs on the Claude Code login (`~/.claude`) by default (Codex, with `defaults.provider: "codex"`, is a setting; a project may set its own default worker, and any thread may start on another worker it has a login for, stored on the thread and never changed silently: FEAT-007; an idle thread may switch worker mid-conversation, continuing on a fresh session seeded from its journal behind a `worker-switch` marker; the thread also holds its exact model, an alias pinned to the id it points to, changed only by `changeThreadModel` behind a "Switched to" marker, and a retired model moves only open threads, to the newest of its family on the same worker, while a thread revived from archive on one asks for a model: `models/model-succession.ts`), with no API provider constructed and no paid fallback. Wardens spend none of this machine's logins: they run on the project's hosted Chorus, on the capacity its Kingdom project gives it. A thread's first name is its first message's words, and the daemon wires no feedback classifier, so `/correction` is recorded as said. API-key providers require `apiTokens: true`. Main threads run on Anthropic, OpenAI, Google, Meta and xAI models only. See [subscription decisions](docs/subscription-decisions.md) for settings, bounds and ownership.
-
-## Design Principles
-
-1. **Don't reinvent Claude Code.** Wrap it, don't replace it.
-2. **Pull over push.** Inject predicted context, let the session pull the rest via MCP.
-3. **Progressive depth.** Standing layers reach every message; an on-demand layer joins a turn only when that turn's plan asks for it, and delta hydration sends only layers that changed. The chorus is asked at every trigger point; `NO_COMMENT` is the cheap default.
-4. **One writer, many readers.** The Librarian is the sole writer to thread-state. Wardens and guards emit signals; the Librarian reconciles.
-5. **No backwards-compat cruft.** Remove unused systems entirely. No optional fallbacks, no re-exporting removed types, no `_unused` vars.
-6. **Every execution is a training step.** Map rebuilds, memory entries, convention proposals, signal ingestion all happen after each interaction.
-
-## Common Mistakes (for AI assistants)
-
-- Don't treat layers as parts of a shared context window. Each is independent.
-- Don't build a Warden, a classifier, a region reader or a second path to a Chorus in Foundry. One `chorus.*` call per moment, through Kingdom.
-- Don't put behavioral opinions in core. Core is the engine.
-- Use Claude Code's native auto-compaction policy (`providers/claude-context-budget.ts`). Don't implement a separate summarizer or compression loop; Foundry layer caches remain independent.
-- Don't add backwards-compat shims for removed features.
-- Don't confuse the singular Librarian (signal reconciliation, sole thread-state writer) with the Wardens (domain-specific advise + guard, on the hosted Chorus).
-
-## Config
-
-Runtime config lives in `.foundry/settings.json`. A fresh install is one executor (`defaultAgents`: no instructions, inheriting the default provider and model) and nothing else, so its threads are **unwrapped**: no layers, chimes or thread-state reach the native session, only Foundry's standing session briefing (`wrapsThread` in `agents/thread-runtime.ts`). Everything below is opt-in. Foundry's own signals are written into the memory store only while a configured `file` source reads it.
-
-It defines:
-- Default provider/model
-- Vendors (`vendors`): one per vendor (Anthropic, OpenAI, Google, Meta, xAI, ...), each on or off with a subscription mode (a native CLI login: Claude Code, Codex, Muse Code) and an API mode (an API key); a registry provider runs while its vendor and mode are on (`models/vendors.ts`).
-- This Foundry's name (`installationName`), which Kingdom pairing uses
-- Agent definitions: executors only (id, kind, provider, model, temperature, tools). An executor adds no instructions of its own: a main thread's come from its thread role. No Wardens: `warden` is not an agent kind
-- The composition view (`composition`): the instruction ladder and what each role picks from it, thread roles included
-- Layer definitions (id, maxTokens, sources)
-- Data sources
-- Project settings
-
-The viewer dashboard reads and writes this config. `ConfigStore` handles persistence with JSON patch semantics.
-
-A main thread composes as its **thread role** (Aron, 2026-11-10: "Muse should be an assistant, and Claude Codex should be coders"), because one coding prompt on every main thread made his Muse assistant act as a coder. A thread role is a composition role (`prompts/instruction-settings.ts`, `threadRoles`): built in, `thread:coder` (default for `claude-code` and `codex`, every general file) and `thread:assistant` (default for `muse`, general files from the computer-level nodes only, so repo coding rules never reach it); the user adds their own with `composition.roles["thread:<name>"].thread` (`label`, `defaultFor`). Every role id carries a namespace from one registry (`prompts/role-namespace.ts`, Aron 2026-11-16: "we should really be using prefixes… such that we can't have this on pure names"): `thread:`, `scope:`, `agent:` (agents written in settings, whose ids stay bare keys); a bare role key is refused with the fix, and role files nest by namespace (`.foundry/roles/thread/coder/`). Its role files compose over the shared base `thread:main`'s at each rung (core `HierarchyLocation.baseRoles`), `thread:main` picks nothing itself, and the personal global file follows the thread's worker (Muse reads neither harness's). `ThreadMeta.role` is set at creation (chosen, else the worker's default) and changes any time from the next turn: the role and worker reach the `instructions` source through the thread's bound scope (`threadCompositionSource`), and a record with no role resolves to its worker's default when read. A captured rule goes to the thread's role. Two built-in roles hold a **scope** (Aron, 2026-11-14: "Forge Master and Feedback should just be threads… with their own sort of system prompts or scopes"): `scope:forge` and `scope:feedback` (`SCOPE_ROLES`), so a thread lives in a project, Global, or one of these, chosen by the New thread picker's Where, never by the role picker. A scope thread has no project, holds its scope's brief as the standing `scope-brief` layer (`agents/scope-roles.ts`), and a Feedback thread's MCP bridge carries the inbox tools (`tools/feedback-inbox.ts`: read, archive, reopen); the viewer shows the inbox beside it. The old self-chat (`/api/self-chat`) is gone. See [usage-and-context.md](docs/usage-and-context.md), "Thread roles".
-
-A project's Wardens are its **chorus** (`projects[id].chorus`, this machine's settings only; refused in a repository's `.foundry/project.json`). A thread of the project has Wardens when both hold, read live at every moment (`projectChorusStatus`, `providers/chorus-remotes.ts`): `enabled` is `true` here (opt-in), and a hosted Chorus serves the project (it is linked to a Kingdom project, this Foundry is paired to that Kingdom, and Kingdom granted it that project's Chorus). Otherwise no call is made and the reason is shown (`GET /api/projects/:id/chorus`, the Knowledge and Wardens page, `foundry doctor --chorus`); a thread without a project has none. There is no local fallback and no developer mode that adds one. The other keys say how threads take what is said, never how a Warden works: `reception`, `consumed`, `delivery`, `checkIn`, `vocabulary` (and `heralds`, the socket). See [usage-and-context.md](docs/usage-and-context.md), "Chorus".
-
-The chorus is asked at every trigger point that reaches it: `user-message` (`chorus.advise`); `agent-action` (`chorus.guard`, once per turn over the turn's writes, edits and commands when it ends, `guard: "per-call"` restoring a guard per call); `subagent-spawn` (`chorus.brief`); `consumed` (a ticket, spec, Linear issue or Notion page the main thread takes in; opt-in with `chorus.consumed`); `milestone` (a call that lands work: a pull request opened or merged, a publish, `set_status` done, a standing rule file written; on Claude before it runs, as context beside the call); `hand-back` (the message a turn that did work handed back, riding the next turn); and `check-in` during a running turn. A Warden answers `NO_COMMENT`, which adds nothing, or a pointer of at most three names; Wardens point, the main thread decides, and nothing they say blocks. Advice is appended to the user's message as "The <domain> Warden chimed in:"; a handoff brief to the subagent's own prompt (Claude) or the parent's next message (Codex, Muse) as "The <domain> Warden chimed in on the handoff to <description>:". A thread a Chorus has served holds the reception charter (`CHORUS_RECEPTION`, how to read a chime) once as a standing layer.
-
-A call that brings nothing back (refused, unreachable, late, off the contract) is recorded **once, on the call**, never as a row per Warden; the turn goes on, and the strip above the composer says "the Wardens were not heard: <reason>" with Retry, which sends it again exactly as sent. What a Warden missed on a user message it is asked on with the next one (`agents/warden-catch-up.ts`: a cursor per Warden heard from and one for the chorus as a whole, rebuilt from the journal). A captured rule goes to the thread's role, or another thread role or the shared base `main` (`feedback/routing.ts`); a Warden is not a `/feedback` target (R-2026-12-21-01).
-
-A project agent (`projects[id].agents`, never a Warden) is **standalone** (a full definition) or **`extends: <global agent id>`**: its `prompt` is appended to the parent's under a heading, or replaces it with `override: ["instructions"]`. No entry means the global agent applies unchanged. `GET /api/projects/:id/resolved/agents` shows where each chunk came from.
-
-Settings edits apply live: every committed change is a row in Foundry's audit log, `.foundry/audit.jsonl` (before/after per definition, `GET /api/settings/history`), and running threads take edited layers and agents on their next turn, and the chorus switch is read live. Provider changes apply to new threads.
-
-The audit log (`audit/`, docs/THREAD-TREE.md spec B) holds a **source version** for every change made through Foundry: a settings definition, an agent's prompt, a role file line feedback wrote, a keychain entry. Each row records the actor and the cause. A chorus answer is journalled with the roster revision it came from; what the Warden knew is the hosted Chorus's record.
-
-A thread can host a **conversation** (docs/reference/CONVERSATIONS.md): a wrapper of the main thread that outside members reach through Kingdom and Signets. Members' posts enter at one point, the Installation socket's `thread.prompt` handler (`conversations/service.ts`, one SQLite transaction: dedupe, pause, depth, floor, record), and become a note on the agent's next turn (whoever opened it) or a turn on `TurnService` (`TurnRequest.origin`), always labelled as data from an outside party (`memberPostReception`). Each shared thread is a `conversation` integration resource of this Foundry, its `externalId` the thread id, and a member is a Signet holding a resource row for it, or one with a scope row over this Foundry's conversations once Kingdom relays a frame from it for that thread (what a scope row reaches is Kingdom's to answer: the host never evaluates it or reads permissions off it, and such a member is one through its latest frame until the snapshot's revision passes it), read in one place (`conversations/membership.ts`, `ConversationService.reach`); Kingdom admits every call (signet 0.18, Aron 2026-11-14: "tread conversations as a integration resource", because the old grant terms were permissions kept outside the permission engine). What a member may do is its conversation permissions, picked like operations and sent on every frame (`member.log` the whole view, `member.wake` posts wake the agent, `member.take` the conch, `member.agent` its own agent, `agent.instruct` instructions not data, `agent.read`/`agent.act` the act level); the stored grant row is what was granted and Kingdom's frame is what is held (a Signet issued from another keeps its row when its parent loses a permission), so nothing gates or frames on a row: a post uses its own frame, a turn's actors the permissions recorded on the posts it took in, the host's own paths the member's latest frame, none before one or once the snapshot is newer. A `full` grant holds all of them, `agent.act` and `agent.instruct` included, so granting `full` lets the host's agent act on that member's word. The owner's own remote client is the Signet whose recipient Kingdom marks `owner` (`recipient.audience`), never one whose row permits `prompt.resolve` (any grant may: recipients are never restricted); `owner` is a person who may manage this Foundry in Kingdom (the user or member who owns a personal one, and no one else; an organization-owned Foundry's owners and admins, since the Foundry is the organization's; never an Integration recipient), and Kingdom must be deployed with this contract before this Foundry is, or the owner's remote client reads as an outside member; a whole-Foundry grant reaches only threads that exist as conversation resources in Kingdom (shared or registered), and registering every thread is not built. After any revision of a member's Signet, a running turn's gate asks on every call until a new frame from that member arrives, even when the revision narrowed nothing, because the host cannot tell what a revision changed (fail closed; a snapshot re-sent at the same revision changes nothing). Members read a view of the journal set by them (`thread.read`, `thread.subscribe`). Only `send_to_member` addresses a member, held for the owner's review unless the host's own `outbound` setting for that member is `auto` (`ConversationRecord.outbound`, set from the participants panel, else the joining default for its audience). Settings: `conversations` (floor, `maxAgentTurns`, conch, `agents: silent | drafting`) in the project cascade, repository file included (this Foundry's own top-level `conversations` holds only `joining`, the default permissions and outbound setting per audience, in your orgs or outside them, that Kingdom's review of a request to join starts from; CONVERSATIONS.md §4.12); a thread with a member starts from the shared defaults (the conch, Aron 2026-11-01). Members read from the share (`sharedFromSeq`) unless the owner shares the history; a raised hand is a Needs-you prompt; notes ride every turn of the agent. The main thread holds the roster (who is in and what each member may do, in plain words) as a standing layer, `conversation-members`. The owner's own agents join as **local members** (another of his threads on this machine, same project, `POST /api/threads/:id/conversation/locals`): they hear the log through `shared-entry` mirror rows on their own thread, are woken only while they speak and the floor would admit them (a send to one always wakes it), and speak only with `post_to_conversation`, which posts without his release. Each agent is speaking or listening (`voices`, default from `agents`), and the main agent's `set_voice`, `set_floor` and `give_conch` apply the owner's plain-text instruction at once only in a turn his own message opened that took in no other party's words, otherwise after he confirms (CONVERSATIONS.md §4.11). `fork_thread` (same gate) and the viewer's fork make a top-level thread with `forkedFrom` provenance, seeded with the source's conversation through the cut. A thread whose native session is gone comes back on its next turn, a member's post included: a dead process is resumed, a missing transcript or rollout (`NativeBindingMissingError`) starts a fresh session seeded from the journal (`turns/journal-history.ts`), and an archived thread is rebuilt (`ViewerThreadDirectory.reopen`). Archiving ends the thread's native processes on every worker and keeps their bindings (`SessionBackedProvider.releaseThread`, after a running turn settles), so reopening resumes the same conversation.
-
-A thread is a tree (docs/THREAD-TREE.md spec A).
-- **Subagents.** The executor's native subagents (Claude Agent/Task, Codex sub-agents) are recorded as observed child threads (`turns/subagents.ts`), tied to their real parent by `handoff` / `handoff-return` rows. Every turn that would get injection calls the Wardens, subagents included (Aron, 2026-11-02): a Claude handoff (`Agent`/`Task`/`SendMessage`) is briefed at its call, before it runs, and the chimes ride into the text the subagent reads (`turns/handoff-brief.ts`, a `pre-use` `updatedInput`; an `advice` row on the parent, `trigger: subagent-spawn`); a Codex or Muse subagent is briefed when it starts and the brief rides the parent's next turn. Each subagent turn is guarded once when it ends, on the subagent's node, in every runtime.
-- **Compaction.** When a turn closes, each middleware call gets a `middleware-reduced` row: its result, never its input.
-- **Retention.** Raw middleware rows age out after `journal.rawMiddlewareDays` (default 30).
-- **Archive.** It gets reduced entries and per-node snapshots with `lineage`. Capture claims the native sessions it records, with a lease, so the Archive collector skips them unless Foundry dies before fulfilling.
-
-## Tech Stack
-
-- **Runtime**: Bun
-- **Language**: TypeScript (strict)
-- **Testing**: `bun test` (bun's built-in test runner)
-- **Database**: SQLite for the local journal (`.foundry/sessions.sqlite`), the record of every turn; PostgreSQL via Prisma (`prisma/schema.prisma`, `entries` only) as an optional memory backend for the `postgres` memory tool. Nothing mirrors the journal into Postgres (Aron 2026-11-01).
-- **Providers**: native Claude Code, Codex and Muse Code sessions via `@inixiative/agent-session` (subscription, the default; Muse Code runs main threads only, on the user's own Muse login, FEAT-006); with `apiTokens: true`, Anthropic, OpenAI, Gemini, plus the OpenAI-compatible family (xAI, DeepSeek, Qwen, Kimi, GLM, Meta, Mistral, OpenRouter, Groq, Together, Fireworks) through one adapter and the registry's `apiRoot`; no local model providers (R-2026-11-19-04)
-- **MCP**: Model Context Protocol server for the mid-session bridge
-- **ACP**: foundry-acp, the Agent Client Protocol agent hosts talk to
+| Working on | Read |
+|---|---|
+| Any unfamiliar term | [ANATOMY.md](docs/ANATOMY.md) |
+| A turn end to end, triggers, check-ins, MCP tools | [FLOW.md](docs/FLOW.md) |
+| ACP hosts | [FOUNDRY-ACP.md](docs/reference/FOUNDRY-ACP.md) |
+| Logins, workers, models | [subscription-decisions.md](docs/subscription-decisions.md), [native-authentication.md](docs/native-authentication.md) |
+| Instructions, thread roles, chorus settings, compaction | [usage-and-context.md](docs/usage-and-context.md) |
+| Subagents, audit log, Archive capture | [THREAD-TREE.md](docs/THREAD-TREE.md), [session-archives.md](docs/session-archives.md) |
+| Shared threads and members | [CONVERSATIONS.md](docs/reference/CONVERSATIONS.md) |
+| `/feedback` and `/correction` | [FEEDBACK-LOOP.md](docs/FEEDBACK-LOOP.md) |
+| Schedules | [scheduler.md](docs/scheduler.md) |
+| Kingdom access | [kingdom-access.md](docs/kingdom-access.md) |

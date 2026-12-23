@@ -13,8 +13,8 @@ When you run coding agents in separate terminal windows, transcripts scatter, yo
 | Package | Path | Version | License | Role |
 | --- | --- | --- | --- | --- |
 | `@inixiative/foundry-core` | `packages/core` | `0.5.27` | [MIT](./LICENSE-MIT) | Engine primitives: context layers, capability gate, middleware chain, signals, threads, harness, tracing, and lightweight adapters. |
-| `@inixiative/foundry` | `packages/foundry` | `0.5.27` | [BSL 1.1](./LICENSE-BSL) | Local daemon, native session adapters, MCP tool bridge, structural tool gate, Preact viewer, Archive capture, and Kingdom client. |
-| `@inixiative/foundry-acp` | `packages/acp` | `0.1.13` | [MIT](./LICENSE-MIT) | Stdio Agent Client Protocol (ACP) adapter so external hosts (Paseo, T3 Code, Zed) drive the local Foundry daemon. |
+| `@inixiative/foundry` | `packages/foundry` | `0.5.28` | [BSL 1.1](./LICENSE-BSL) | Local daemon, native session adapters, MCP tool bridge, structural tool gate, Preact viewer, Archive capture, and Kingdom client. |
+| `@inixiative/foundry-acp` | `packages/acp` | `0.1.14` | [MIT](./LICENSE-MIT) | Stdio Agent Client Protocol (ACP) adapter so external hosts (Paseo, T3 Code, Zed) drive the local Foundry daemon. |
 
 `@inixiative/foundry-core` is usable standalone with two direct runtime dependencies (`@inixiative/secret-scratch` and `uuidv7`) and an optional `@inixiative/archive` peer dependency.
 

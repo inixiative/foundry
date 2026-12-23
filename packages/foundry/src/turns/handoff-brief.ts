@@ -87,7 +87,7 @@ export function briefedText(
  * How long a call waits for the chorus (a handoff's brief, a milestone's advice) before it runs
  * without it. What lands later rides the parent's next turn instead.
  */
-export const CHORUS_AT_CALL_DEADLINE_MS = 45_000;
+export const CHORUS_AT_CALL_DEADLINE_MS = 180_000;
 
 /**
  * A thread's tool gate with the chorus asked at the call, after the gate allowed it at `pre-use`:
