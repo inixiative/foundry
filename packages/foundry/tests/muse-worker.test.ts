@@ -758,9 +758,11 @@ test('through the provider: a turn Muse starts between sends is journalled, and 
   await Bun.sleep(20);
   let turns = store.archiveRecords('main').turns.filter((turn) => turn.id.startsWith('turn_'));
   expect(turns.map((turn) => turn.status).sort()).toEqual(['active', 'completed']);
-  expect(tasks).toContain('muse-cron:ended');
+  const ended = () => tasks.filter((task) => task === 'muse-cron:ended').length;
+  expect(ended()).toBe(1);
   await adapter.releaseAll();
   await Bun.sleep(5);
+  expect(ended()).toBe(2);
   turns = store.archiveRecords('main').turns.filter((turn) => turn.id.startsWith('turn_'));
   expect(turns.map((turn) => turn.status).sort()).toEqual(['completed', 'failed']);
 });
