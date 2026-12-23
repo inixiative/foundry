@@ -9,7 +9,7 @@ This file holds the rules and the map. How each part works is in `docs/`; when a
 | Path | Package | What goes there |
 |---|---|---|
 | `packages/core` | `@inixiative/foundry-core` | Engine primitives (Thread, Harness, ContextLayer/Stack, middleware, signals, capability gate) and the model registry. Data and pure functions: no behavioral opinions, agent implementations or providers. |
-| `packages/foundry` | `@inixiative/foundry` | Everything with an opinion: daemon, turns, Wardens, Librarian, providers, MCP bridge, viewer. |
+| `packages/foundry` | `@inixiative/foundry` | Everything with an opinion: daemon, turns, Chorus calls, Librarian, providers, MCP bridge, viewer. |
 | `packages/acp` | `@inixiative/foundry-acp` | The stdio ACP agent. It drives threads through the running daemon and never runs a turn itself. |
 
 - If code decides *how* to use a primitive, it belongs in `packages/foundry`.
@@ -66,7 +66,7 @@ A project's set of Wardens is its **chorus**. Every term, with its source file, 
 - Nothing in a checkout reaches a Warden: no `CLAUDE.md`, `AGENTS.md`, role file or personal brief.
 - Wardens point; the main thread decides. They never block, and `NO_COMMENT` is the expected answer. Only the structural tool gate (`turns/tool-gate.ts`) can deny a call.
 - Every Warden is asked at every trigger point that reaches it. Add no router or pre-filter.
-- One moment is one `chorus.*` call. A call with no answer is recorded once, on the call, and never run somewhere else.
+- One moment is one `chorus.*` call, plus one per group of Wardens catching up on a user message. A call with no answer is recorded once, on the call, and never run somewhere else.
 
 **Models**
 - Cheap models decide, capable models work. The project's Chorus settings in Kingdom choose the Wardens' models.
