@@ -17,7 +17,7 @@
     },
     "packages/acp": {
       "name": "@inixiative/foundry-acp",
-      "version": "0.1.14",
+      "version": "0.1.15",
       "bin": {
         "foundry-acp": "src/cli.ts",
       },
@@ -47,7 +47,7 @@
     },
     "packages/foundry": {
       "name": "@inixiative/foundry",
-      "version": "0.5.28",
+      "version": "0.5.29",
       "dependencies": {
         "@anthropic-ai/claude-code": "^2.1.92",
         "@hono/bun": "^1.0.2",
