@@ -15,5 +15,11 @@ export const signetMember = (signetId: string): ConversationMember => ({
   id: signetId,
 });
 
+/** A member on this machine: another of the owner's threads. */
+export const localMember = (threadId: string): ConversationMember => ({
+  kind: 'local',
+  id: threadId,
+});
+
 export const seenKey = (member: ConversationMember, threadId: string) =>
   `${memberKey(member)}@${threadId}`;

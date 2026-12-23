@@ -5,12 +5,17 @@
  */
 import type { ConversationMember } from '@inixiative/integrations/contracts';
 import { memberPostReception } from '../agents/chorus-reception';
+import {
+  authoredPhase,
+  conversationPhasesOf,
+  orderedConversationPhases,
+} from './conversation-journal';
 import type { ConversationServiceDeps } from './service-deps';
-import { type MemberPostRecord, memberKey } from './types';
+import type { MemberPostRecord } from './types';
 
 /** A post's identity: its id is its member's own, so it is unique only per member. */
-export const postKey = (post: { memberKey?: unknown; postId?: unknown }) =>
-  `${String(post.memberKey)}:${String(post.postId)}`;
+export const postKey = (post: Pick<MemberPostRecord, 'memberKey' | 'postId'>) =>
+  `${post.memberKey}:${post.postId}`;
 
 /** Members’ posts as the journal holds them, and which notes no turn has taken in yet. */
 export class MemberPosts {
@@ -22,10 +27,7 @@ export class MemberPosts {
     member: ConversationMember,
     postId: string,
   ): { displayName: string; text: string } | undefined {
-    const post = this.deps.store
-      .phasesOf(threadId, 'member-post', { key: 'postId', value: postId })
-      .map((row) => row.record as unknown as MemberPostRecord)
-      .find((candidate) => candidate.memberKey === memberKey(member));
+    const post = authoredPhase(this.deps.store, threadId, 'member-post', member, postId)?.record;
     return post
       ? {
           displayName: post.displayName,
@@ -37,18 +39,21 @@ export class MemberPosts {
   /** Posts a `member-post-withdrawn` or `member-post-delivered` row settles, by `<member key>:postId`. */
   marked(threadId: string, phase: 'member-post-withdrawn' | 'member-post-delivered'): Set<string> {
     return new Set(
-      this.deps.store
-        .phasesOf(threadId, phase)
-        .map((row) => postKey(row.record as { memberKey?: unknown; postId?: unknown })),
+      conversationPhasesOf(this.deps.store, threadId, phase).map(({ record }) => postKey(record)),
     );
+  }
+
+  /** Posts no longer waiting: delivered to a turn, or withdrawn. */
+  settled(threadId: string): Set<string> {
+    return new Set([
+      ...this.marked(threadId, 'member-post-withdrawn'),
+      ...this.marked(threadId, 'member-post-delivered'),
+    ]);
   }
 
   /** Notes neither delivered to a turn nor withdrawn, written before journal seq `before`. */
   pendingNotes(threadId: string, before = Number.POSITIVE_INFINITY) {
-    const settled = new Set([
-      ...this.marked(threadId, 'member-post-withdrawn'),
-      ...this.marked(threadId, 'member-post-delivered'),
-    ]);
+    const settled = this.settled(threadId);
     return this.posts(threadId)
       .filter(
         ({ seq, post }) => post.delivery === 'note' && seq < before && !settled.has(postKey(post)),
@@ -58,10 +63,8 @@ export class MemberPosts {
 
   /** Member posts after journal seq `after`, in order, each with its seq and when it was stored. */
   posts(threadId: string, after = 0) {
-    return this.deps.store.orderedPhases(threadId, 'member-post', after).map((row) => ({
-      seq: row.seq,
-      storedAt: row.storedAt,
-      post: row.record as unknown as MemberPostRecord,
-    }));
+    return orderedConversationPhases(this.deps.store, threadId, 'member-post', after).map(
+      ({ seq, storedAt, record }) => ({ seq, storedAt, post: record }),
+    );
   }
 }

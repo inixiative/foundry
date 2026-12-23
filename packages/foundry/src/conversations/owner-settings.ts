@@ -26,20 +26,18 @@ export class OwnerSettings {
     private readonly signets: SignetMembers,
     private readonly rules: ConversationRules,
     private readonly memberViews: MemberViews,
-    private readonly journal: JournalPump,
+    private readonly pump: JournalPump,
   ) {}
 
   /** The owner resumes a paused conversation: the depth count restarts here. */
   resume(threadId: string): void {
     const thread = this.threads.requireThread(threadId);
-    this.deps.store.transaction(() => {
-      const record = this.threads.record(thread.id);
+    this.threads.change(thread, (record) => {
       delete record.paused;
       record.resumedAtSeq = this.deps.store.journalSeq(thread.id);
-      this.threads.save(thread, record);
     });
     this.deps.changed?.(threadId);
-    this.journal.pump(threadId);
+    this.pump.pump(threadId);
   }
 
   /** The owner pauses the conversation: members are refused until a resume. */
@@ -57,11 +55,9 @@ export class OwnerSettings {
    */
   setAgents(threadId: string, mode: ConversationSettings['agents'] | null): void {
     const thread = this.threads.requireThread(threadId);
-    this.deps.store.transaction(() => {
-      const record = this.threads.record(thread.id);
+    this.threads.change(thread, (record) => {
       if (mode) record.settings.agents = mode;
       else delete record.settings.agents;
-      this.threads.save(thread, record);
     });
     this.deps.changed?.(threadId);
   }
@@ -77,9 +73,7 @@ export class OwnerSettings {
     by: ConversationControlRecord['by'] = 'owner',
   ): string {
     const thread = this.threads.requireThread(threadId);
-    let said = '';
-    this.deps.store.transaction(() => {
-      const record = this.threads.record(thread.id);
+    const said = this.threads.change(thread, (record) => {
       const settings = this.rules.settings(thread, record);
       const { key, name } = voiceTarget(record, agent);
       const before = this.rules.voice(record, settings, key);
@@ -87,12 +81,11 @@ export class OwnerSettings {
       if (voice) record.voices[key] = voice;
       else delete record.voices[key];
       const after = this.rules.voice(record, settings, key);
-      this.threads.save(thread, record);
       this.threads.control(thread, { action: 'voice', target: name, before, after, by });
-      said = `${name} is ${after} now.`;
+      return `${name} is ${after} now.`;
     });
     this.deps.changed?.(threadId);
-    this.journal.pump(threadId);
+    this.pump.pump(threadId);
     return said;
   }
 
@@ -105,8 +98,7 @@ export class OwnerSettings {
     const target = this.memberViews.findMember(threadId, member);
     if (target.member.kind !== 'signet' || target.ownerClient)
       throw Error(`Sends to ${target.displayName} always leave at once`);
-    let said = '';
-    this.deps.store.transaction(() => {
+    const said = this.deps.store.transaction(() => {
       const record = this.threads.record(thread.id);
       const key = memberKey(target.member);
       const before = this.signets.outbound(target.member.id, thread.id);
@@ -122,10 +114,9 @@ export class OwnerSettings {
         after,
         by: 'owner',
       });
-      said =
-        after === 'auto'
-          ? `Sends to ${target.displayName} leave at once now.`
-          : `Sends to ${target.displayName} wait for your review now.`;
+      return after === 'auto'
+        ? `Sends to ${target.displayName} leave at once now.`
+        : `Sends to ${target.displayName} wait for your review now.`;
     });
     this.deps.changed?.(threadId);
     return said;

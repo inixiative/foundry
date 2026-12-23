@@ -6,13 +6,13 @@
 
 import { MODEL_REGISTRY, type ThreadFork, type ThreadPlan } from '@inixiative/foundry-core';
 import { memberPostReception } from '../agents/chorus-reception';
-import type {
-  HeldRecord,
-  HeldResolutionRecord,
-  MemberPostRecord,
-  SharedEntryRecord,
-} from '../conversations/types';
-import { sharedEntryText, threadEntryOf } from '../conversations/view';
+import { conversationPhasesOf, conversationRecordOf } from '../conversations/conversation-journal';
+import {
+  releasedSend,
+  sharedEntryKey,
+  sharedEntryText,
+  threadEntryOf,
+} from '../conversations/view';
 import type { JournalEntry, LocalSessionStore } from '../persistence/local-session-store';
 
 /** How much of the conversation a fresh native session is given when its worker's window is unknown (newest kept). */
@@ -139,19 +139,16 @@ function seedParts(
     const delivered =
       hops === 0 && store.phasesOf
         ? new Set(
-            store
-              .phasesOf(reading, 'shared-entry-delivered')
-              .map((row) => `${String(row.record.hostThreadId)}:${String(row.record.hostSeq)}`),
+            conversationPhasesOf(
+              { phasesOf: store.phasesOf.bind(store) },
+              reading,
+              'shared-entry-delivered',
+            ).map(({ record }) => sharedEntryKey(record)),
           )
         : undefined;
     for (const entry of entries) {
-      if (
-        delivered &&
-        entry.source === 'phase' &&
-        entry.phase === 'shared-entry' &&
-        !delivered.has(`${String(entry.record.hostThreadId)}:${String(entry.record.hostSeq)}`)
-      )
-        continue;
+      const heard = conversationRecordOf(entry, 'shared-entry');
+      if (heard && delivered && !delivered.has(sharedEntryKey(heard))) continue;
       if (
         hops === 0 &&
         entry.source === 'phase' &&
@@ -267,8 +264,8 @@ function render(entry: JournalEntry, currentTurnId: string | undefined): string 
     if (entry.source === 'phase' && entry.record.turnId === currentTurnId) return undefined;
   }
   // What a local member heard in a conversation it is in is part of its own conversation.
-  if (entry.source === 'phase' && entry.phase === 'shared-entry')
-    return `## Heard\n${sharedEntryText(entry.record as unknown as SharedEntryRecord)}`;
+  const heard = conversationRecordOf(entry, 'shared-entry');
+  if (heard) return `## Heard\n${sharedEntryText(heard)}`;
   if (entry.source === 'phase' && entry.phase === WORKER_SWITCH_PHASE) {
     return `## ${switchLine(entry.record as unknown as WorkerSwitchRecord)}`;
   }
@@ -280,15 +277,12 @@ function render(entry: JournalEntry, currentTurnId: string | undefined): string 
     case 'agent':
       return `## Assistant\n${view.text}`;
     case 'post': {
-      const post = (entry as { record: Record<string, unknown> })
-        .record as unknown as MemberPostRecord;
+      const post = conversationRecordOf(entry, 'member-post')!;
       return `## Member post\n${memberPostReception(post.displayName, post.text, post.posts)}`;
     }
     case 'send': {
-      const record = (entry as { record: Record<string, unknown> }).record as unknown as
-        | HeldRecord
-        | HeldResolutionRecord;
-      return `## Assistant, sent to ${JSON.stringify(record.toName ?? record.to?.id ?? 'a member')}\n${view.text}`;
+      const send = releasedSend(entry)!;
+      return `## Assistant, sent to ${JSON.stringify(send.toName ?? send.to?.id ?? 'a member')}\n${view.text}`;
     }
     // People only (M6): an aside never reaches an agent, a fresh or forked session included.
     case 'aside':

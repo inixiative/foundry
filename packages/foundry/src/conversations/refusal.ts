@@ -9,13 +9,13 @@ import type { ThreadRefusal } from '@inixiative/integrations/contracts';
 export class Refusal extends Error {
   constructor(
     readonly refusal: ThreadRefusal,
-    message?: string,
+    message: string,
   ) {
-    super(message ?? refusal);
+    super(message);
   }
 }
 
-export const REFUSALS: Partial<Record<ThreadRefusal, string>> = {
+const REFUSALS: Partial<Record<ThreadRefusal, string>> = {
   floor_denied: 'The floor does not let you post now (another party holds the conch)',
   not_invited: 'Nothing invites that reply now',
   conversation_paused:

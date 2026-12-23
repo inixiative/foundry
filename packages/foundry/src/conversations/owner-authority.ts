@@ -3,6 +3,8 @@
  * @kind service
  * @partOf feature:conversations
  */
+
+import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
 
@@ -51,14 +53,13 @@ export class OwnerAuthority {
       const seq = this.deps.store.turnMessageSeq(turnId);
       if (seq === undefined || this.deps.store.lastOwnerSeq(threadId, seq) !== seq) return false;
     }
-    const foreign = this.deps.store
-      .phasesOf(threadId, 'member-post-delivered')
+    const { store } = this.deps;
+    const foreign = conversationPhasesOf(store, threadId, 'member-post-delivered')
       .filter((row) => row.turnId === turnId)
-      .map((row) => String(row.record.memberKey))
-      .some((key) => !(key.startsWith('signet:') && this.signets.isOwnerSignet(key.slice(7))));
-    const mirrored = this.deps.store
-      .phasesOf(threadId, 'shared-entry-delivered')
-      .some((row) => row.turnId === turnId);
+      .some(({ record }) => !this.signets.isOwnerKey(record.memberKey));
+    const mirrored = conversationPhasesOf(store, threadId, 'shared-entry-delivered').some(
+      (row) => row.turnId === turnId,
+    );
     return !foreign && !mirrored;
   }
 }

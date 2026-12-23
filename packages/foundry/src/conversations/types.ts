@@ -12,7 +12,6 @@ import {
   conversationPermissionSchema,
   floorModeSchema,
   type ThreadCommission,
-  threadTextLimit,
 } from '@inixiative/integrations/contracts';
 import type { RequestAudience } from '@inixiative/signet';
 import { z } from 'zod';
@@ -445,21 +444,27 @@ export function lateConversationWrapper(
   };
 }
 
-export const MAX_HELD_TEXT = threadTextLimit;
+/** What the main agent changes on the owner's word (§4.11 point 4). */
+export type AgentControl =
+  | { action: 'voice'; agent: string; voice: Voice | null }
+  | { action: 'floor'; floor: ConversationSettings['floor'] | null }
+  | { action: 'conch'; member: string | null };
 
 /** A member's key in maps and journal matches: `<kind>:<id>`. */
 export const memberKey = (member: ConversationMember) => `${member.kind}:${member.id}`;
 
-/** The journal rows a conversation writes on its main thread (the ordered ones: `JOURNAL_ORDERED_PHASES`). */
-export type ConversationPhase =
-  | 'aside'
-  | 'aside-promoted'
-  | 'shared-entry'
-  | 'shared-entry-delivered'
-  | 'conversation-control'
-  | 'member-post'
-  | 'member-post-withdrawn'
-  | 'member-post-delivered'
-  | 'outbound-held'
-  | 'outbound-resolution'
-  | 'outbound-delivered';
+/** The journal rows a conversation writes, by phase (the ordered ones: `JOURNAL_ORDERED_PHASES`). */
+export interface ConversationPhaseRecords {
+  aside: AsideRecord;
+  'aside-promoted': AsidePromotedRecord;
+  'shared-entry': SharedEntryRecord;
+  'shared-entry-delivered': Pick<SharedEntryRecord, 'hostThreadId' | 'hostSeq'>;
+  'conversation-control': ConversationControlRecord;
+  'member-post': MemberPostRecord;
+  'member-post-withdrawn': Pick<MemberPostRecord, 'postId' | 'memberKey'> & { reason: 'revoked' };
+  'member-post-delivered': Pick<MemberPostRecord, 'postId' | 'memberKey'>;
+  'outbound-held': HeldRecord;
+  'outbound-resolution': HeldResolutionRecord;
+  'outbound-delivered': HeldDeliveryRecord;
+}
+export type ConversationPhase = keyof ConversationPhaseRecords;

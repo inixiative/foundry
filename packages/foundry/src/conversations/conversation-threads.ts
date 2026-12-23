@@ -3,8 +3,9 @@
  * @kind service
  * @partOf feature:conversations
  */
-import { newId, type Thread } from '@inixiative/foundry-core';
+import type { Thread } from '@inixiative/foundry-core';
 import type { ThreadRefusal } from '@inixiative/integrations/contracts';
+import { appendConversationPhase } from './conversation-journal';
 import type { ConversationServiceDeps } from './service-deps';
 import {
   type ConversationControlRecord,
@@ -22,18 +23,20 @@ export class ConversationThreads {
 
   /** A control row on the host thread: who changed what, shown in the view and reversible. */
   control(thread: Thread, row: ConversationControlRecord): void {
-    this.deps.store.appendPhase(thread, {
-      id: newId('phase'),
-      phase: 'conversation-control',
-      turnId: this.deps.store.openTurn(thread.id)?.id ?? null,
-      dispatchId: null,
-      record: row as unknown as Record<string, unknown>,
-    });
+    const turnId = this.deps.store.openTurn(thread.id)?.id;
+    appendConversationPhase(this.deps.store, thread, 'conversation-control', row, turnId);
   }
 
   requireThread(threadId: string): Thread {
     const thread = this.deps.thread(threadId);
     if (!thread) throw Error('Thread not found');
+    return thread;
+  }
+
+  /** The thread, open to its own agent's tools and to asides. */
+  requireOpen(threadId: string): Thread {
+    const thread = this.deps.thread(threadId);
+    if (!thread || this.closedReason(thread)) throw Error('This thread is not open');
     return thread;
   }
 
@@ -76,5 +79,15 @@ export class ConversationThreads {
 
   save(thread: Thread, record: ConversationRecord): void {
     this.deps.store.saveConversation(thread, record);
+  }
+
+  /** Change a thread's record in one transaction: read, edited, saved; an edit that throws changes nothing. */
+  change<T>(thread: Thread, edit: (record: ConversationRecord) => T): T {
+    return this.deps.store.transaction(() => {
+      const record = this.record(thread.id);
+      const result = edit(record);
+      this.save(thread, record);
+      return result;
+    });
   }
 }

@@ -3,11 +3,15 @@
  * @kind service
  * @partOf feature:conversations
  */
+
+import { conversationPhasesOf } from './conversation-journal';
 import type { LocalMembers } from './local-members';
+import { signetMember } from './member-keys';
 import { postKey } from './member-posts';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
-import { type MemberPostRecord, memberKey, type SharedEntryRecord, type TurnActor } from './types';
+import type { MemberPostRecord, TurnActor } from './types';
+import { sharedEntryKey } from './view';
 
 /** The other parties whose words a turn took in (§4.12), for the tool gate. */
 export class TurnActors {
@@ -27,61 +31,45 @@ export class TurnActors {
    */
   turnActors(threadId: string, turnId: string, seen = new Set<string>()): TurnActor[] {
     seen.add(`${threadId}:${turnId}`);
-    const store = this.deps.store;
-    const delivered = store
-      .phasesOf(threadId, 'member-post-delivered')
-      .filter((row) => row.turnId === turnId)
-      .map((row) => postKey(row.record as { memberKey?: unknown; postId?: unknown }));
-    const keys = new Set(
-      store
-        .phasesOf(threadId, 'member-post-delivered')
+    const { store } = this.deps;
+    const delivered = new Set(
+      conversationPhasesOf(store, threadId, 'member-post-delivered')
         .filter((row) => row.turnId === turnId)
-        .map((row) => String(row.record.memberKey)),
+        .map(({ record }) => postKey(record)),
     );
-    const posts = store
-      .phasesOf(threadId, 'member-post')
-      .map((row) => row.record as unknown as MemberPostRecord);
-    const opener = posts.find((post) => post.turnId === turnId);
-    if (opener) keys.add(opener.memberKey);
-    // The posts this turn took in, each with what Kingdom admitted it under.
-    const taken = posts.filter((post) => post === opener || delivered.includes(postKey(post)));
+    const posts = conversationPhasesOf(store, threadId, 'member-post').map(({ record }) => record);
+    // The posts this turn took in, each with what Kingdom admitted it under: the notes delivered to
+    // it, then the post that opened it (the gate names the first actor that set its level).
+    const taken = [
+      ...posts.filter((post) => delivered.has(postKey(post))),
+      ...posts.filter((post) => post.turnId === turnId),
+    ];
     const actors = new Map<string, TurnActor>();
     const add = (hostThreadId: string, signetId: string, own?: readonly MemberPostRecord[]) => {
       if (actors.has(signetId) || this.signets.isOwnerSignet(signetId)) return;
       actors.set(signetId, this.actorOn(hostThreadId, signetId, own));
     };
     const relayedFrom = new Set<string>();
-    for (const key of keys) {
-      if (key.startsWith('signet:'))
-        add(
-          threadId,
-          key.slice('signet:'.length),
-          taken.filter((post) => post.memberKey === key),
-        );
-      else if (key.startsWith('local:')) {
+    for (const { member, memberKey } of taken) {
+      if (member.kind === 'signet') {
+        const own = taken.filter((post) => post.memberKey === memberKey);
+        add(threadId, member.id, own);
+      } else {
         relayedFrom.add(threadId);
-        for (const host of this.locals.hostsOf(key.slice('local:'.length))) relayedFrom.add(host);
+        for (const host of this.locals.hostsOf(member.id)) relayedFrom.add(host);
       }
     }
-    const heard = store
-      .phasesOf(threadId, 'shared-entry-delivered')
-      .filter((row) => row.turnId === turnId)
-      .map((row) => row.record as { hostThreadId: string; hostSeq: number });
-    if (heard.length) {
-      const entries = store
-        .phasesOf(threadId, 'shared-entry')
-        .map((row) => row.record as unknown as SharedEntryRecord);
-      for (const { hostThreadId, hostSeq } of heard) {
-        const entry = entries.find(
-          (candidate) => candidate.hostThreadId === hostThreadId && candidate.hostSeq === hostSeq,
-        );
-        if (entry?.kind === 'owner') continue;
-        if (entry?.hostTurnId) {
-          if (seen.has(`${hostThreadId}:${entry.hostTurnId}`)) continue;
-          for (const actor of this.turnActors(hostThreadId, entry.hostTurnId, seen))
-            if (!actors.has(actor.member.id)) actors.set(actor.member.id, actor);
-        } else relayedFrom.add(hostThreadId);
-      }
+    const heard = new Set(
+      conversationPhasesOf(store, threadId, 'shared-entry-delivered')
+        .filter((row) => row.turnId === turnId)
+        .map(({ record }) => sharedEntryKey(record)),
+    );
+    for (const { record: entry } of conversationPhasesOf(store, threadId, 'shared-entry')) {
+      if (!heard.has(sharedEntryKey(entry)) || entry.kind === 'owner') continue;
+      if (!entry.hostTurnId) relayedFrom.add(entry.hostThreadId);
+      else if (!seen.has(`${entry.hostThreadId}:${entry.hostTurnId}`))
+        for (const actor of this.turnActors(entry.hostThreadId, entry.hostTurnId, seen))
+          if (!actors.has(actor.member.id)) actors.set(actor.member.id, actor);
     }
     for (const host of relayedFrom)
       for (const signet of this.deps.hosted())
@@ -101,23 +89,16 @@ export class TurnActors {
     signetId: string,
     own?: readonly MemberPostRecord[],
   ): TurnActor {
-    const key = memberKey({ kind: 'signet', id: signetId });
-    const post = this.deps.store
-      .phasesOf(threadId, 'member-post')
-      .map((row) => row.record as unknown as MemberPostRecord)
-      .findLast((candidate) => candidate.memberKey === key);
-    const signet = this.deps.hosted().find((candidate) => candidate.signetId === signetId);
-    // Revocation only ever makes it stricter: a member gone from the thread holds nothing now.
-    const member = !!signet && this.signets.reach(signet, threadId) !== undefined;
-    // What it holds now can only narrow what its posts were admitted under: a permission dropped
-    // mid-turn, or a snapshot newer than its last frame, takes effect at the next gate call.
-    const now = member ? this.signets.memberPermissions(signetId, threadId) : [];
+    // What it holds now can only narrow what its posts were admitted under: a member gone from the
+    // thread holds nothing, and a permission dropped mid-turn, or a snapshot newer than its last
+    // frame, takes effect at the next gate call.
+    const now = this.signets.memberPermissions(signetId, threadId);
     const permissions = own?.length
       ? now.filter((permission) => own.every((taken) => taken.permissions?.includes(permission)))
       : now;
     return {
-      member: { kind: 'signet', id: signetId },
-      displayName: post?.displayName ?? 'a member',
+      member: signetMember(signetId),
+      displayName: this.signets.posted(signetId, threadId).at(-1)?.displayName ?? 'a member',
       permissions,
     };
   }

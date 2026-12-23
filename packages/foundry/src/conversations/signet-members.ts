@@ -9,11 +9,20 @@ import type {
   ThreadOperation,
 } from '@inixiative/integrations/contracts';
 import type { HostedSignet } from '@inixiative/signet';
+import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationThreads } from './conversation-threads';
 import { ownersClient, seenKey, signetMember } from './member-keys';
 import { conversationRows, rowsPermit } from './membership';
 import type { ConversationServiceDeps } from './service-deps';
 import { joiningDefault, type MemberPostRecord, memberKey } from './types';
+
+/** What any call Kingdom relays from a member says about it: who, where, and what it holds now. */
+export interface MemberFrame {
+  signetId: string;
+  threadId: string;
+  permissions: readonly ConversationPermission[];
+  acceptedRevision: number;
+}
 
 /** Which Signets are members of a thread and what each holds there, from Kingdom’s snapshot and frames. */
 export class SignetMembers {
@@ -41,14 +50,14 @@ export class SignetMembers {
    * the member is missing from the snapshot, or once the snapshot is newer than that frame (§4.5).
    */
   memberPermissions(signetId: string, threadId: string): ConversationPermission[] {
-    const signet = this.deps.hosted().find((candidate) => candidate.signetId === signetId);
+    const signet = this.listed(signetId);
     if (!signet || signet.revision < this.acceptedRevision(signetId, threadId)) return [];
     return this.reach(signet, threadId)?.permissions ?? [];
   }
 
   /**
    * The one membership read (§4.1). A `conversation` resource row for this thread makes a listed
-   * Signet a member (with `operations`, only when a row permits one of them). A scope row reaches
+   * Signet a member. A scope row reaches
    * what Kingdom says it reaches, never what the host guesses: a Signet holding one is a member
    * through Kingdom's latest frame for this thread, until the snapshot shows a newer revision than
    * the frame's. Rows only say who is a member and which calls it may make (`prompt.resolve` for the
@@ -57,18 +66,26 @@ export class SignetMembers {
   reach(
     signet: HostedSignet,
     threadId: string,
-    operations?: readonly ThreadOperation[],
   ): { permissions: ConversationPermission[]; standing?: true } | undefined {
     const { face, scoped } = conversationRows(signet, threadId);
     const frame = this.latestFrame(signet.signetId, threadId);
     const held = frame && signet.revision <= frame.revision ? frame : undefined;
-    if (face.length)
-      return !operations || rowsPermit(face, operations)
-        ? { permissions: held?.permissions ?? [] }
-        : undefined;
-    if (!scoped.length || !held) return undefined;
-    if (operations && !rowsPermit(scoped, operations)) return undefined;
-    return { permissions: held.permissions, standing: true };
+    if (face.length) return { permissions: held?.permissions ?? [] };
+    return scoped.length && held ? { permissions: held.permissions, standing: true } : undefined;
+  }
+
+  /** The Signet, while the latest snapshot lists it. */
+  private listed(signetId: string): HostedSignet | undefined {
+    return this.deps.hosted().find((signet) => signet.signetId === signetId);
+  }
+
+  /** What this member posted on the thread, oldest first. */
+  posted(signetId: string, threadId: string): MemberPostRecord[] {
+    const value = memberKey(signetMember(signetId));
+    return conversationPhasesOf(this.deps.store, threadId, 'member-post', {
+      key: 'memberKey',
+      value,
+    }).map(({ record }) => record);
   }
 
   /** Kingdom's latest frame from this Signet for this thread: this run's, or its last post's. */
@@ -78,14 +95,9 @@ export class SignetMembers {
   ): { revision: number; permissions: ConversationPermission[] } | undefined {
     const live = this.frames.get(seenKey(signetMember(signetId), threadId));
     if (live) return live;
-    const post = this.deps.store
-      .phasesOf(threadId, 'member-post', {
-        key: 'memberKey',
-        value: memberKey(signetMember(signetId)),
-      })
-      .map((row) => row.record as unknown as MemberPostRecord)
-      .filter((record) => record.acceptedRevision !== undefined && record.permissions)
-      .at(-1);
+    const post = this.posted(signetId, threadId).findLast(
+      (record) => record.acceptedRevision !== undefined && record.permissions,
+    );
     return post
       ? { revision: post.acceptedRevision!, permissions: [...post.permissions!] }
       : undefined;
@@ -99,8 +111,13 @@ export class SignetMembers {
    * never the owner.
    */
   isOwnerSignet(signetId: string): boolean {
-    const signet = this.deps.hosted().find((candidate) => candidate.signetId === signetId);
+    const signet = this.listed(signetId);
     return !!signet && ownersClient(signet);
+  }
+
+  /** The same question of a stored row, which names its member by key (`memberKey`). */
+  isOwnerKey(key: string): boolean {
+    return key.startsWith('signet:') && this.isOwnerSignet(key.slice('signet:'.length));
   }
 
   /** Whether any listed Signet holds this thread's conversation. */
@@ -116,12 +133,8 @@ export class SignetMembers {
   }
 
   /** A newer revision than the snapshot has: the member reads as holding nothing until it catches up. */
-  noteRevision(
-    signetId: string,
-    revision: number,
-    threadId: string,
-    permissions: readonly ConversationPermission[],
-  ): void {
+  noteFrame(frame: MemberFrame): void {
+    const { signetId, threadId, permissions, acceptedRevision: revision } = frame;
     if ((this.accepted.get(signetId) ?? 0) < revision) this.accepted.set(signetId, revision);
     const key = seenKey(signetMember(signetId), threadId);
     if ((this.frames.get(key)?.revision ?? 0) <= revision)
@@ -130,16 +143,10 @@ export class SignetMembers {
 
   /** The newest revision any frame from this member carried, kept in the journal across restarts. */
   private acceptedRevision(signetId: string, threadId: string): number {
-    let revision = this.accepted.get(signetId) ?? 0;
-    for (const row of this.deps.store.phasesOf(threadId, 'member-post', {
-      key: 'memberKey',
-      value: memberKey(signetMember(signetId)),
-    }))
-      revision = Math.max(
-        revision,
-        (row.record as unknown as MemberPostRecord).acceptedRevision ?? 0,
-      );
-    return revision;
+    return this.posted(signetId, threadId).reduce(
+      (newest, post) => Math.max(newest, post.acceptedRevision ?? 0),
+      this.accepted.get(signetId) ?? 0,
+    );
   }
 
   /**
@@ -149,7 +156,7 @@ export class SignetMembers {
    * snapshot doesn't list.
    */
   outbound(signetId: string, threadId: string): ConversationOutbound {
-    const signet = this.deps.hosted().find((candidate) => candidate.signetId === signetId);
+    const signet = this.listed(signetId);
     // A member no longer listed on this thread is reviewed, whatever the owner set for it.
     if (!signet || !this.reach(signet, threadId)) return 'review';
     const audience = signet.recipient.audience;
@@ -165,12 +172,9 @@ export class SignetMembers {
    * holding the conch is for), not a past poster.
    */
   isMember(threadId: string, signetId: string): boolean {
-    return this.deps
-      .hosted()
-      .some(
-        (signet) =>
-          signet.signetId === signetId &&
-          this.reach(signet, threadId, ['thread.prompt']) !== undefined,
-      );
+    const signet = this.listed(signetId);
+    if (!signet || !this.reach(signet, threadId)) return false;
+    const { face, scoped } = conversationRows(signet, threadId);
+    return rowsPermit(face.length ? face : scoped, ['thread.prompt'] satisfies ThreadOperation[]);
   }
 }

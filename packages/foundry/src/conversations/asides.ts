@@ -3,17 +3,23 @@
  * @kind service
  * @partOf feature:conversations
  */
-import { newId } from '@inixiative/foundry-core';
+import { newId, type Thread } from '@inixiative/foundry-core';
 import type { ConversationMember } from '@inixiative/integrations/contracts';
 import type { Admission } from './admission';
 import { boundedText } from './bounded-text';
+import {
+  appendConversationPhase,
+  authoredPhase,
+  conversationPhasesOf,
+  orderedConversationPhases,
+} from './conversation-journal';
 import type { ConversationThreads } from './conversation-threads';
 import type { JournalPump } from './journal-pump';
 import type { MemberViews } from './member-views';
 import { refusalText } from './refusal';
 import { quotedName } from './roster';
 import type { ConversationServiceDeps } from './service-deps';
-import { type AsidePromotedRecord, type AsideRecord, memberKey } from './types';
+import { type AsideRecord, memberKey } from './types';
 import { sameMember } from './view';
 
 /** Asides (ATTENTION-BOARD M6): person to person, out of the log until the owner promotes one. */
@@ -22,7 +28,7 @@ export class Asides {
     private readonly deps: ConversationServiceDeps,
     private readonly threads: ConversationThreads,
     private readonly memberViews: MemberViews,
-    private readonly journal: JournalPump,
+    private readonly pump: JournalPump,
     private readonly admission: Admission,
   ) {}
 
@@ -38,36 +44,24 @@ export class Asides {
     text: string,
     postId: string = newId('aside'),
   ): { journalSeq: number; duplicate: boolean } {
-    const thread = this.deps.thread(threadId);
-    const closed = this.threads.closedReason(thread);
-    if (closed || !thread) throw Error('This thread is not open');
-    const key = memberKey(by.member);
-    const outcome = this.deps.store.transaction(() => {
-      const prior = this.deps.store
-        .phasesOf(thread.id, 'aside', { key: 'postId', value: postId })
-        .find((row) => (row.record as unknown as AsideRecord).memberKey === key);
-      if (prior) return { journalSeq: this.deps.store.phaseSeq(prior.id) ?? 0, duplicate: true };
-      const record: AsideRecord = {
+    const thread = this.threads.requireOpen(threadId);
+    const { store } = this.deps;
+    const outcome = store.transaction(() => {
+      const prior = authoredPhase(store, thread.id, 'aside', by.member, postId);
+      if (prior) return { journalSeq: store.phaseSeq(prior.id) ?? 0, duplicate: true };
+      const id = appendConversationPhase(store, thread, 'aside', {
         member: by.member,
-        memberKey: key,
+        memberKey: memberKey(by.member),
         displayName: by.displayName,
         postId,
         text: boundedText(text),
-      };
-      const id = newId('phase');
-      this.deps.store.appendPhase(thread, {
-        id,
-        phase: 'aside',
-        turnId: null,
-        dispatchId: null,
-        record: record as unknown as Record<string, unknown>,
       });
-      return { journalSeq: this.deps.store.phaseSeq(id) ?? 0, duplicate: false };
+      return { journalSeq: store.phaseSeq(id) ?? 0, duplicate: false };
     });
     if (!outcome.duplicate) {
       this.deps.journalChanged?.(thread);
       this.deps.changed?.(thread.id);
-      this.journal.pump(thread.id);
+      this.pump.pump(thread.id);
     }
     return outcome;
   }
@@ -78,70 +72,67 @@ export class Asides {
    * floor and a pause still decide it.
    */
   promoteAside(threadId: string, asideId: string): string {
+    const { store } = this.deps;
     const thread = this.threads.requireThread(threadId);
-    const row = this.deps.store.phasesOf(threadId, 'aside').find((item) => item.id === asideId);
+    const row = conversationPhasesOf(store, threadId, 'aside').find((item) => item.id === asideId);
     if (!row) throw Error('No such aside in this thread');
-    const done = this.deps.store
-      .phasesOf(threadId, 'aside-promoted')
-      .some((item) => item.record.asideId === asideId);
-    if (done) throw Error('That aside was already promoted');
-    const aside = row.record as unknown as AsideRecord;
-    const promoted = (record: AsidePromotedRecord) =>
-      this.deps.store.appendPhase(thread, {
-        id: newId('phase'),
-        phase: 'aside-promoted',
-        turnId: null,
-        dispatchId: null,
-        record: record as unknown as Record<string, unknown>,
-      });
-    if (aside.member.kind === 'owner') {
-      const turns = this.deps.turns();
-      if (!turns) throw Error('Turns are not available');
-      const accepted = turns.accept({ threadId, payload: aside.text });
-      if (!accepted.ok) throw Error(String(accepted.body.error));
-      promoted({ asideId, turnId: accepted.turnId });
-      this.deps.changed?.(threadId);
-      return 'Posted your aside to the thread.';
-    }
-    const permissions =
-      this.memberViews.members(threadId).find((member) => sameMember(member.member, aside.member))
-        ?.permissions ?? [];
+    const match = { key: 'asideId', value: asideId };
+    if (conversationPhasesOf(store, threadId, 'aside-promoted', match).length)
+      throw Error('That aside was already promoted');
+    const aside = row.record;
+    const own = aside.member.kind === 'owner';
+    const became = own ? this.sayAsOwner(thread, aside) : this.postAsMember(thread, asideId, aside);
+    appendConversationPhase(store, thread, 'aside-promoted', { asideId, ...became });
+    this.deps.changed?.(threadId);
+    return own
+      ? 'Posted your aside to the thread.'
+      : `Posted ${quotedName(aside.displayName)}'s aside to the thread.`;
+  }
+
+  private sayAsOwner(thread: Thread, aside: AsideRecord): { turnId: string } {
+    const turns = this.deps.turns();
+    if (!turns) throw Error('Turns are not available');
+    const accepted = turns.accept({ threadId: thread.id, payload: aside.text });
+    if (!accepted.ok) throw Error(String(accepted.body.error));
+    return { turnId: accepted.turnId };
+  }
+
+  private postAsMember(thread: Thread, asideId: string, aside: AsideRecord): { postSeq: number } {
+    const author = this.memberViews
+      .members(thread.id)
+      .find((member) => sameMember(member.member, aside.member));
     const outcome = this.admission.admitPost(thread, {
       member: aside.member,
       displayName: aside.displayName,
       postId: `aside:${asideId}`,
       text: aside.text,
-      permissions,
+      permissions: author?.permissions ?? [],
     });
     if (!outcome.ok) throw Error(refusalText(outcome.refusal, outcome.message));
-    promoted({ asideId, postSeq: outcome.result.journalSeq });
-    this.deps.changed?.(threadId);
-    return `Posted ${quotedName(aside.displayName)}'s aside to the thread.`;
+    return { postSeq: outcome.result.journalSeq };
   }
 
-  /** The thread's asides, oldest first, each with whether it was promoted. */
+  /**
+   * The thread's asides, oldest first, each with whether it was promoted; and how many of them are
+   * others', since the owner last wrote in the thread: "N asides since your last post".
+   */
   asides(threadId: string) {
+    const { store } = this.deps;
     const promoted = new Set(
-      this.deps.store.phasesOf(threadId, 'aside-promoted').map((row) => String(row.record.asideId)),
+      conversationPhasesOf(store, threadId, 'aside-promoted').map(({ record }) => record.asideId),
     );
-    return this.deps.store.phasesOf(threadId, 'aside').map((row) => {
-      const aside = row.record as unknown as AsideRecord;
-      return {
-        id: row.id,
-        journalSeq: this.deps.store.phaseSeq(row.id) ?? 0,
-        at: new Date(row.storedAt).toISOString(),
-        member: { ...aside.member, name: aside.displayName },
-        text: aside.text,
-        promoted: promoted.has(row.id),
-      };
-    });
-  }
-
-  /** Others' asides since the owner last wrote in the thread: "N asides since your last post". */
-  asidesSinceOwnerPost(threadId: string): number {
-    const last = this.deps.store.lastOwnerSeq(threadId);
-    return this.asides(threadId).filter(
+    const asides = orderedConversationPhases(store, threadId, 'aside').map((row) => ({
+      id: row.id,
+      journalSeq: row.seq,
+      at: new Date(row.storedAt).toISOString(),
+      member: { ...row.record.member, name: row.record.displayName },
+      text: row.record.text,
+      promoted: promoted.has(row.id),
+    }));
+    const last = store.lastOwnerSeq(threadId);
+    const asidesSinceYourPost = asides.filter(
       (aside) => aside.member.kind !== 'owner' && aside.journalSeq > last,
     ).length;
+    return { asides, asidesSinceYourPost };
   }
 }

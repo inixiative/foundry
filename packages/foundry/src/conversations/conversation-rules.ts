@@ -5,6 +5,7 @@
  */
 import type { Thread } from '@inixiative/foundry-core';
 import type { ConversationThreads } from './conversation-threads';
+import { conchOf } from './floor-rules';
 import type { MemberPosts } from './member-posts';
 import type { ConversationServiceDeps } from './service-deps';
 import { resolveConversationSettings } from './settings';
@@ -70,15 +71,7 @@ export class ConversationRules {
   floorState(thread: Thread) {
     const record = this.threads.record(thread.id);
     const settings = this.settings(thread, record);
-    const now = Date.now();
-    const conch =
-      settings.floor === 'conch'
-        ? record.invitations.find(
-            (invitation) =>
-              invitation.standing &&
-              (!invitation.expiresAt || Date.parse(invitation.expiresAt) > now),
-          )
-        : undefined;
+    const conch = settings.floor === 'conch' ? conchOf(record) : undefined;
     return {
       mode: settings.floor,
       holder: conch?.to ?? null,

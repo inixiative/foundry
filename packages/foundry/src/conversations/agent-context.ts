@@ -3,12 +3,15 @@
  * @kind service
  * @partOf feature:conversations
  */
-import { newId, type PromptBlock } from '@inixiative/foundry-core';
+import type { PromptBlock } from '@inixiative/foundry-core';
 import { memberPostReception } from '../agents/chorus-reception';
+import { appendConversationPhase } from './conversation-journal';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
+import { stands } from './floor-rules';
 import { hostName } from './host-name';
 import type { LocalMembers } from './local-members';
+import { localMember } from './member-keys';
 import type { MemberPosts } from './member-posts';
 import type { MemberViews } from './member-views';
 import type { Mirror } from './mirror';
@@ -86,7 +89,7 @@ export class AgentContext {
           voice: this.rules.voice(
             record,
             this.rules.settings(host, record),
-            memberKey({ kind: 'local', id: threadId }),
+            memberKey(localMember(threadId)),
           ),
           floor: this.ownFloor(hostId) ?? '',
         },
@@ -96,7 +99,6 @@ export class AgentContext {
 
   /** The floor now (mode, conch, reply invitations, a pause), for the turn being sent. */
   floorNow(threadId: string): string | undefined {
-    if (!this.wraps(threadId)) return undefined;
     const own =
       this.deps.store.conversation(threadId) !== undefined || this.signets.hostedOn(threadId)
         ? this.ownFloor(threadId)
@@ -114,24 +116,16 @@ export class AgentContext {
     if (!thread) return undefined;
     const record = this.threads.record(threadId);
     const floor = this.rules.floorState(thread);
-    const now = Date.now();
     const members = this.memberViews.members(threadId);
     const name = (id: string) =>
       members.find((member) => member.member.id === id)?.displayName ?? id;
     const invited = new Map<string, number>();
     for (const invitation of record.invitations)
-      if (
-        !invitation.standing &&
-        invitation.to.kind !== 'owner' &&
-        (!invitation.expiresAt || Date.parse(invitation.expiresAt) > now)
-      )
+      if (!invitation.standing && stands(invitation))
         invited.set(invitation.to.id, (invited.get(invitation.to.id) ?? 0) + 1);
     return conversationFloor({
       floor: floor.mode,
-      conch:
-        floor.holder && floor.holder.kind !== 'owner'
-          ? { holder: name(floor.holder.id), expiresAt: floor.expiresAt }
-          : null,
+      conch: floor.holder ? { holder: name(floor.holder.id), expiresAt: floor.expiresAt } : null,
       invited: [...invited].map(([id, invitations]) => ({ displayName: name(id), invitations })),
       paused:
         this.rules.paused(threadId, record) && record.paused
@@ -158,26 +152,18 @@ export class AgentContext {
     const notes = this.posts.pendingNotes(threadId, seq);
     // What the threads it is a local member of said since its last turn (the mirror, §4.10).
     const heard = this.mirror.unheard(threadId);
-    if (notes.length || heard.length)
-      store.transaction(() => {
-        for (const post of notes)
-          store.appendPhase(thread, {
-            id: newId('phase'),
-            phase: 'member-post-delivered',
-            turnId,
-            dispatchId: null,
-            record: { postId: post.postId, memberKey: post.memberKey },
-          });
-        for (const entry of heard)
-          store.appendPhase(thread, {
-            id: newId('phase'),
-            phase: 'shared-entry-delivered',
-            turnId,
-            dispatchId: null,
-            record: { hostThreadId: entry.hostThreadId, hostSeq: entry.hostSeq },
-          });
-      });
-    if (notes.length || heard.length) this.deps.changed?.(threadId);
+    if (!notes.length && !heard.length) return [];
+    store.transaction(() => {
+      for (const post of notes) {
+        const delivered = { postId: post.postId, memberKey: post.memberKey };
+        appendConversationPhase(store, thread, 'member-post-delivered', delivered, turnId);
+      }
+      for (const { hostThreadId, hostSeq } of heard) {
+        const delivered = { hostThreadId, hostSeq };
+        appendConversationPhase(store, thread, 'shared-entry-delivered', delivered, turnId);
+      }
+    });
+    this.deps.changed?.(threadId);
     return [
       ...notes.map((post) => ({
         role: 'content' as const,

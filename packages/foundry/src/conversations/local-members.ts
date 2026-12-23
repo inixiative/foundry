@@ -3,14 +3,15 @@
  * @kind service
  * @partOf feature:conversations
  */
-import { type Thread, threadTitle } from '@inixiative/foundry-core';
-import type { ConversationMember } from '@inixiative/integrations/contracts';
+import type { Thread } from '@inixiative/foundry-core';
 import type { ConversationThreads } from './conversation-threads';
+import { leaveFloor } from './floor-rules';
+import { hostName } from './host-name';
 import { localOf } from './local-member';
+import { localMember } from './member-keys';
 import type { RaisedHands } from './raised-hands';
 import type { ConversationServiceDeps } from './service-deps';
 import { DEFAULT_LOCAL_PERMISSIONS, memberKey } from './types';
-import { sameMember } from './view';
 
 /** Local members (§4.11): the owner’s own threads that take part in another of his threads. */
 export class LocalMembers {
@@ -38,12 +39,8 @@ export class LocalMembers {
       throw Error('A local member must be a thread of the same project');
     if (this.reaches(member.id, host.id) || this.ancestorOf(member.id, host))
       throw Error('That thread already takes part in this conversation through its own members');
-    const name =
-      displayName?.replace(/\s+/g, ' ').trim().slice(0, 200) ||
-      threadTitle(member.meta)?.text ||
-      member.id;
-    this.deps.store.transaction(() => {
-      const record = this.threads.record(host.id);
+    const name = displayName?.replace(/\s+/g, ' ').trim().slice(0, 200) || hostName(member);
+    this.threads.change(host, (record) => {
       record.locals = record.locals ?? [];
       if (localOf(record, member.id)) throw Error(`${name} is already a member`);
       record.locals.push({
@@ -53,7 +50,6 @@ export class LocalMembers {
         joinedAt: new Date().toISOString(),
         fromSeq: this.deps.store.journalSeq(host.id),
       });
-      this.threads.save(host, record);
       this.threads.control(host, {
         action: 'join',
         target: name,
@@ -70,16 +66,13 @@ export class LocalMembers {
   /** The owner lets a local member go: it stops hearing the thread; its posts stay in the log. */
   leaveLocal(hostThreadId: string, memberThreadId: string): void {
     const host = this.threads.requireThread(hostThreadId);
-    const gone: ConversationMember = { kind: 'local', id: memberThreadId };
-    this.deps.store.transaction(() => {
-      const record = this.threads.record(host.id);
+    const gone = localMember(memberThreadId);
+    this.threads.change(host, (record) => {
       const local = localOf(record, memberThreadId);
       if (!local) throw Error('Not a member of this conversation');
       record.locals = (record.locals ?? []).filter((item) => item !== local);
-      record.requests = record.requests.filter((request) => !sameMember(request.member, gone));
-      record.invitations = record.invitations.filter((item) => !sameMember(item.to, gone));
+      leaveFloor(record, gone);
       if (record.voices) delete record.voices[memberKey(gone)];
-      this.threads.save(host, record);
       this.threads.control(host, {
         action: 'leave',
         target: local.displayName,

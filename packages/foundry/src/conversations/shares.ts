@@ -4,9 +4,7 @@
  * @partOf feature:conversations
  */
 import type { Thread } from '@inixiative/foundry-core';
-import type { HostedSignet } from '@inixiative/signet';
 import type { ConversationThreads } from './conversation-threads';
-import { ownersClient } from './member-keys';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
 
@@ -21,10 +19,8 @@ export class Shares {
   /** The owner shares what was said before the share: members read the whole journal (§4.9, B3). */
   shareHistory(threadId: string): void {
     const thread = this.threads.requireThread(threadId);
-    this.deps.store.transaction(() => {
-      const record = this.threads.record(thread.id);
+    this.threads.change(thread, (record) => {
       record.sharedFromSeq = 0;
-      this.threads.save(thread, record);
     });
     this.deps.changed?.(threadId);
   }
@@ -39,15 +35,8 @@ export class Shares {
   }
 
   /** Mark the share on every thread a listed non-owner Signet holds now: members read from here on. */
-  markShared(hosted: readonly HostedSignet[]): void {
-    if (!hosted.length) return;
+  markShared(): void {
     for (const thread of this.deps.threads())
-      if (
-        this.threads.record(thread.id).sharedFromSeq === undefined &&
-        hosted.some(
-          (signet) => !ownersClient(signet) && this.signets.reach(signet, thread.id) !== undefined,
-        )
-      )
-        this.sharedFrom(thread);
+      if (this.signets.isShared(thread.id)) this.sharedFrom(thread);
   }
 }

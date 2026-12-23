@@ -8,13 +8,15 @@ import type {
   ConversationOutbound,
   ConversationPermission,
 } from '@inixiative/integrations/contracts';
+import { conversationPhasesOf } from './conversation-journal';
 import type { ConversationRules } from './conversation-rules';
 import type { ConversationThreads } from './conversation-threads';
+import { conchOf } from './floor-rules';
 import type { LiveViews } from './live-views';
-import { ownersClient, seenKey, signetMember } from './member-keys';
+import { localMember, ownersClient, signetMember } from './member-keys';
 import type { ConversationServiceDeps } from './service-deps';
 import type { SignetMembers } from './signet-members';
-import { type MemberPostRecord, memberKey, type Voice } from './types';
+import { memberKey, type Voice } from './types';
 import { sameMember } from './view';
 
 /** One member of a conversation as the owner sees it (the participants panel, §4.7). */
@@ -48,6 +50,9 @@ export interface ConversationMemberView {
   voice?: Voice;
 }
 
+/** A member before what moves by the minute is read: its presence and the conch. */
+type KnownMember = Omit<ConversationMemberView, 'present' | 'lastSeen' | 'holdsConch'>;
+
 /** Who is in a conversation, Signets and local members alike, as the owner sees them. */
 export class MemberViews {
   constructor(
@@ -58,111 +63,78 @@ export class MemberViews {
     private readonly views: LiveViews,
   ) {}
 
-  memberName(threadId: string, member: ConversationMember | null): string {
-    if (!member || member.kind === 'owner') return 'the owner';
-    return (
-      this.members(threadId).find((view) => sameMember(view.member, member))?.displayName ??
-      member.id
-    );
+  memberName(threadId: string, member: ConversationMember): string {
+    const view = this.members(threadId).find((candidate) => sameMember(candidate.member, member));
+    return view?.displayName ?? member.id;
   }
 
   /** Members of a thread: listed Signets holding its conversation, and anyone who has posted to it. */
   members(threadId: string): ConversationMemberView[] {
-    const views = new Map<string, ConversationMemberView>();
-    const present = new Set(
-      this.deps
-        .subscriptions()
-        .filter((view) => view.threadId === threadId && this.views.cursors.has(view.subscriptionId))
-        .map((view) => memberKey(signetMember(view.signetId))),
-    );
+    const thread = this.deps.thread(threadId);
     const record = this.threads.stored(threadId);
-    const now = Date.now();
-    const holder = record?.invitations.find(
-      (invitation) =>
-        invitation.standing && (!invitation.expiresAt || Date.parse(invitation.expiresAt) > now),
-    )?.to;
+    const known = new Map<string, KnownMember>();
     const lastPost = new Map<string, number>();
-    for (const row of this.deps.store.phasesOf(threadId, 'member-post')) {
-      const post = row.record as unknown as MemberPostRecord;
-      lastPost.set(post.memberKey, row.storedAt);
-      if (!views.has(post.memberKey))
-        views.set(post.memberKey, {
-          member: post.member,
-          displayName: post.displayName,
+    const posts = conversationPhasesOf(this.deps.store, threadId, 'member-post');
+    for (const { storedAt, record: post } of posts) {
+      const { memberKey: key, member, displayName } = post;
+      lastPost.set(key, storedAt);
+      // Known only from its posts it holds nothing; a listed Signet or a local member replaces this.
+      if (!known.has(key))
+        known.set(key, {
+          member,
+          displayName,
           listed: false,
           permissions: [],
           outbound: 'review',
-          present: false,
-          lastSeen: null,
-          holdsConch: false,
         });
     }
     for (const signet of this.deps.hosted()) {
       const reach = this.signets.reach(signet, threadId);
       if (!reach) continue;
       const member = signetMember(signet.signetId);
-      views.set(memberKey(member), {
+      known.set(memberKey(member), {
         member,
         displayName: signet.recipient.displayName,
         listed: true,
         recipientModel: signet.recipient.recipientModel,
-        permissions: [],
-        outbound: 'review',
+        permissions: this.signets.memberPermissions(signet.signetId, threadId),
+        outbound: this.signets.outbound(signet.signetId, threadId),
         ...(ownersClient(signet) ? { ownerClient: true as const } : {}),
         ...(reach.standing ? { standing: true as const } : {}),
         revision: signet.revision,
-        limits: {
-          maxRequests: signet.maxRequests,
-          expiresAt: signet.expiresAt,
-        },
-        present: false,
-        lastSeen: null,
-        holdsConch: false,
+        limits: { maxRequests: signet.maxRequests, expiresAt: signet.expiresAt },
       });
     }
-    const thread = this.deps.thread(threadId);
     for (const local of record?.locals ?? []) {
-      const member: ConversationMember = { kind: 'local', id: local.threadId };
-      views.set(memberKey(member), {
+      const member = localMember(local.threadId);
+      const key = memberKey(member);
+      known.set(key, {
         member,
         displayName: local.displayName,
         listed: true,
         recipientModel: 'agent on this machine',
         permissions: [...local.permissions],
         outbound: 'auto',
-        present: false,
-        lastSeen: null,
-        holdsConch: false,
         ...(thread && record
-          ? {
-              voice: this.rules.voice(
-                record,
-                this.rules.settings(thread, record),
-                memberKey(member),
-              ),
-            }
+          ? { voice: this.rules.voice(record, this.rules.settings(thread, record), key) }
           : {}),
       });
     }
-    for (const [key, view] of views) {
-      if (view.member.kind === 'signet') {
-        view.outbound = this.signets.outbound(view.member.id, threadId);
-        view.permissions = this.signets.memberPermissions(view.member.id, threadId);
-      }
-      if (view.member.kind === 'local') view.present = !!this.deps.store.openTurn(view.member.id);
-      if (view.member.kind !== 'local') view.present = present.has(key);
-      const last = Math.max(
-        this.views.seen.get(seenKey(view.member, threadId)) ?? 0,
-        lastPost.get(key) ?? 0,
-      );
-      view.lastSeen = view.present
-        ? new Date().toISOString()
-        : last
-          ? new Date(last).toISOString()
-          : null;
-      view.holdsConch = sameMember(holder ?? null, view.member);
-    }
-    return [...views.values()];
+    const viewing = new Set(this.views.on(threadId).map((view) => view.signetId));
+    const holder = record ? conchOf(record)?.to : undefined;
+    return [...known].map(([key, view]) => {
+      const { member } = view;
+      const present =
+        member.kind === 'local' ? !!this.deps.store.openTurn(member.id) : viewing.has(member.id);
+      const last = Math.max(this.views.lastSeen(member, threadId), lastPost.get(key) ?? 0);
+      const seenAt = present ? Date.now() : last;
+      return {
+        ...view,
+        present,
+        lastSeen: seenAt ? new Date(seenAt).toISOString() : null,
+        holdsConch: sameMember(holder ?? null, member),
+      };
+    });
   }
 
   /** A member named by its Signet id or its display name, among this thread's members. */
