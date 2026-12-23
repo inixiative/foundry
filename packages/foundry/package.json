@@ -28,17 +28,17 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "^2.1.92",
     "@hono/bun": "^1.0.2",
-    "@inixiative/agent-session": "^0.30.1",
-    "@inixiative/archive": "^0.38.1",
+    "@inixiative/agent-session": "^0.31.2",
+    "@inixiative/archive": "^0.38.2",
     "@inixiative/atlas": "^0.6.0",
     "@inixiative/config": "^0.5.300",
     "@inixiative/field-map": "^0.3.0",
     "@inixiative/foundry-core": "workspace:*",
     "@inixiative/gloss": "0.1.1",
-    "@inixiative/integrations": "^0.9.2",
-    "@inixiative/json-rules": "^4.14.0",
+    "@inixiative/integrations": "^0.11.0",
+    "@inixiative/json-rules": "^4.15.1",
     "@inixiative/secret-scratch": "^0.1.0",
-    "@inixiative/signet": "^0.38.0",
+    "@inixiative/signet": "^0.38.1",
     "@inixiative/vcr": "^0.1.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@prisma/client": "^6.6.0",
@@ -50,7 +50,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@muse-code/sdk": "1.5.1",
+    "@muse-code/sdk": "1.5.4",
     "@types/node": "^25.5.2",
     "playwright": "^1.66.0"
   },
