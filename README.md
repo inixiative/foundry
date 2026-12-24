@@ -294,6 +294,10 @@ Thanks to **[T3 Code](https://github.com/pingdotgg/t3code)** (Theo and the Ping 
 
 Thanks to **UserEvidence** for supporting open-source software.
 
+## Contributing
+
+Contributions are welcome. Read the [contributing guide](https://github.com/inixiative/.github/blob/main/CONTRIBUTING.md) before you open a pull request. Aron Greenspan and the inixiative project own all inixiative work, and merged contributions become theirs under the contributor agreement.
+
 ## License
 
 - `@inixiative/foundry-core` (`packages/core/`) and `@inixiative/foundry-acp` (`packages/acp/`) are licensed under [MIT](./LICENSE-MIT).
