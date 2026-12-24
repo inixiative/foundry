@@ -1,5 +1,5 @@
 {
-  "version": "1.5.4",
+  "version": "1.5.5",
   "transport": "process",
   "status": 0,
   "body": {
@@ -16,7 +16,7 @@
       {
         "after": 0,
         "stream": "stdout",
-        "data": "{\"allowance\":{\"tier\":\"Muse Code Everyday Usage\"}}",
+        "data": "{\"allowance\":null,\"reason\":\"server_sent_no_usage\"}",
         "kept": true
       }
     ],
@@ -29,12 +29,12 @@
   "recorded": {
     "service": "muse",
     "transport": "process",
-    "recordedAt": "2026-12-23T18:36:43.247Z",
+    "recordedAt": "2026-12-24T06:42:27.684Z",
     "environment": "terminal",
     "cli": "muse",
-    "durationMs": 1243,
+    "durationMs": 1508,
     "metadata": {
-      "@inixiative/agent-session": "0.31.2"
+      "@inixiative/agent-session": "0.31.4"
     }
   }
 }
