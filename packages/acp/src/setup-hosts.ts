@@ -51,6 +51,9 @@ export function setupHosts(home = homedir(), environment = process.env): SetupHo
   ];
 }
 
+/** The ones that have run on this Mac. */
+export const hostsHere = () => setupHosts().filter(({ home }) => existsSync(home));
+
 /** The settings with Foundry set in the list at `keys`, everything else kept; throws on a shape it would overwrite. */
 export function withFoundry(settings: unknown, keys: readonly string[], entry: Json): Json {
   if (settings !== undefined && !isRecord(settings))
@@ -67,6 +70,15 @@ const read = (file: string): unknown => {
   } catch {
     throw Error(`${file} is not valid JSON; add Foundry by hand`);
   }
+};
+
+/** Whether an editor's settings list Foundry. */
+export const hasFoundry = (host: SetupHost): boolean => {
+  const agents = host.agents.reduce<unknown>(
+    (settings, key) => (isRecord(settings) ? settings[key] : undefined),
+    read(host.file),
+  );
+  return isRecord(agents) && 'foundry' in agents;
 };
 
 /** Adds Foundry to one editor's settings, keeping a copy of the old file; says whether it has Foundry now. */
@@ -95,7 +107,7 @@ export async function addToHost(
 /** Adds Foundry to every editor found here, and says how to add it to another; the names it was added to. */
 export async function addToHosts(command: readonly string[], yes: boolean): Promise<string[]> {
   const added: string[] = [];
-  for (const host of setupHosts().filter(({ home }) => existsSync(home)))
+  for (const host of hostsHere())
     try {
       if (await addToHost(host, command, yes)) added.push(host.name);
     } catch (error) {

@@ -12,7 +12,8 @@
  * `--permission-mode <mode>`: the mode every session this host opens starts in, for a host whose
  * own permission setting never reaches the agent. A mode the host sets on a session wins.
  *
- * `foundry-acp setup` installs Foundry and points hosts at it.
+ * `foundry-acp setup` installs Foundry and points hosts at it; `foundry-acp doctor` says what of that
+ * works on this Mac.
  */
 import { Readable, Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
@@ -20,10 +21,16 @@ import { ndJsonStream } from '@agentclientprotocol/sdk';
 import packageJson from '../package.json' with { type: 'json' };
 import { createFoundryAgent } from './agent';
 
+const COMMANDS: Record<string, (args: string[]) => Promise<number>> = {
+  setup: async (args) => (await import('./setup')).runSetup(args),
+  doctor: async () => (await import('./doctor')).runDoctor(),
+};
+
 const [command, ...rest] = process.argv.slice(2);
-if (command === 'setup') {
+const run = command ? COMMANDS[command] : undefined;
+if (run) {
   try {
-    process.exit(await (await import('./setup')).runSetup(rest));
+    process.exit(await run(rest));
   } catch (error) {
     process.stderr.write(`foundry-acp ${command}: ${(error as Error).message}\n`);
     process.exit(1);

@@ -21,7 +21,7 @@ export interface ChorusHostsHealthRouteDeps {
 /**
  * `GET /api/chorus-hosts/health[?project=<id>][&fresh=1]`: every project's hosted Chorus health
  * (`viewer/chorus-hosts-health.ts`). `fresh=1` asks each hosted Chorus first instead of the last poll's
- * answer. 200 with `ok` saying whether every chorus is healthy (`foundry doctor --chorus`); 404 for
+ * answer. 200 with `ok` saying whether every chorus is healthy (`bun run doctor --chorus`); 404 for
  * a `project` this Foundry does not have.
  */
 export function registerChorusHostsHealthRoutes(app: Hono, deps: ChorusHostsHealthRouteDeps) {

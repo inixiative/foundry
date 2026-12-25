@@ -555,7 +555,7 @@ not granted. Each comes with what to do about it
 (`packages/foundry/src/providers/hosted-chorus-project.ts`), and an editor shows
 both in the thread ([FOUNDRY-ACP.md](reference/FOUNDRY-ACP.md)). `GET /api/projects/:id/chorus`
 gives the status and the host's last report; the viewer's Knowledge and Wardens
-page and `foundry doctor --chorus` show the same. A thread without a project has
+page and `bun run doctor --chorus` show the same. A thread without a project has
 none, and there is no local fallback and no developer mode that adds one.
 
 **The setting** is this machine's only: `chorus` in a repository's

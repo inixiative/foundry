@@ -18,6 +18,7 @@ export type { MessageSummary } from '../persistence/local-session-store';
 export type { ChorusLinkAsk, ChorusLinkState } from '../providers/chorus-links';
 export type { MessageWardens, NoWardens } from '../providers/chorus-remotes';
 export type { ClientMcpServer, ThreadLaunchPatch } from '../providers/thread-launch';
+export type { ProjectChorusHealth } from '../viewer/chorus-hosts-health';
 export type { TurnTerminal } from '../viewer/data-streams';
 export type { LiveActivity, StreamBufferSnapshot, TurnAppend } from '../viewer/stream-buffer';
 export { DAEMON_LABEL, daemonDomain, daemonPlistPath, daemonTarget, startDaemon } from './daemon';

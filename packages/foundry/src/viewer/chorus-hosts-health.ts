@@ -21,6 +21,8 @@ export interface ProjectChorusHealth {
   readonly on: boolean;
   /** Why the project has no Wardens, when it has none. */
   readonly reason?: string;
+  /** What to do about it. */
+  readonly fix?: string;
   /** Where its hosted Chorus is reached (`kingdom:<host>`). */
   readonly remote?: string;
   readonly host?: ChorusHostHealth;
@@ -50,6 +52,7 @@ export function chorusHostsHealth(
       label,
       on: status.on,
       ...(status.reason ? { reason: status.reason } : {}),
+      ...(status.fix ? { fix: status.fix } : {}),
       ...(status.remote ? { remote: status.remote } : {}),
     };
     if (!status.on) return { ...base, state: 'idle', ok: true };
