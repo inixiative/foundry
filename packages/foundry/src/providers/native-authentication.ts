@@ -65,6 +65,7 @@ const GOOGLE_COMPETING_ENV = new Set([
   'AGY_LLM_GATEWAY_API_KEY',
   'GOOGLE_GEMINI_BASE_URL',
   'CLOUD_CODE_URL',
+  'USER_INFO_OVERRIDE_URL',
 ]);
 
 export type NativeAuthenticationSource = {
