@@ -351,6 +351,14 @@ describe('FileExternalSessionStore', () => {
     expect(await second.load('t2', 'codex')).toBe('xyz');
   });
 
+  test('a lookup waits for a save under way, so a thread reopened at that moment keeps its conversation', async () => {
+    const store = new FileExternalSessionStore(newStorePath());
+    const saving = store.save('t1', 'claude-code', 'abc');
+    expect(await store.load('t1', 'claude-code')).toBe('abc');
+    expect(await store.bindings()).toEqual({ 'claude-code': { t1: 'abc' } });
+    await saving;
+  });
+
   test('writes are atomic (valid JSON after concurrent saves)', async () => {
     const path = newStorePath();
     const store = new FileExternalSessionStore(path);
