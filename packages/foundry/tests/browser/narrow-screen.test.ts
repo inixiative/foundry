@@ -156,6 +156,8 @@ test('compact navigation puts every view in one row and both panes return to cha
       expect((await shown.boundingBox())?.width ?? 0).toBeGreaterThan(800);
       await back.press('Space');
       await page.locator('.panel-center textarea.chat-input').waitFor();
+      // why: a press returns focus to the message box twice, the second time 60 ms later; a key pressed before that is lost.
+      await page.evaluate(() => new Promise((settled) => setTimeout(settled, 100)));
     }
     await pane('Panels').click();
     await page.keyboard.press('Alt+BracketRight');
