@@ -30,7 +30,7 @@ describe("a project's hosted Chorus host in plain words", () => {
       progress: { done: 0, total: 75 },
     });
     expect(a.summary).toBe(
-      "Getting Kingdom's 75 Wardens ready. Reminders may be slower until they are.",
+      "Getting Kingdom's 75 Wardens ready. Reminders may be slower until then.",
     );
     expect(a.summary).not.toContain('proj_1');
     expect(a.detail).toContain('proj_1 starting: 0/75 held (start), served by kingdom:k.example');
@@ -42,6 +42,9 @@ describe("a project's hosted Chorus host in plain words", () => {
       summary: "Kingdom's 75 Wardens are ready.",
     });
     expect(said(host({ status: 'serving', rosterRevision: 'r9' })).detail).toContain('roster r9');
+    expect(said(host({ status: 'serving', held: 1, expected: 1 })).summary).toBe(
+      "Kingdom's 1 Warden is ready.",
+    );
   });
 
   test('serving with Wardens down is degraded and names them', () => {

@@ -17,7 +17,7 @@ import {
 } from '@inixiative/foundry-core';
 import { Hono } from 'hono';
 import { captureThread } from '../src/archives/capture';
-import { AGENT_CLIS, REQUIRED_AGENT_CLIS } from '../src/daemon/agent-clis';
+import { AGENT_CLIS } from '../src/daemon/agent-clis';
 import {
   SUBSCRIPTION_WORKERS,
   WORKER_NAMES,
@@ -148,7 +148,6 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
     expect(workerHostsFoundryTools('gemini-cli')).toBe(true);
     expect(AGENT_CLIS).toContain('agy');
     expect(AGENT_CLIS).toContain('gemini');
-    expect(REQUIRED_AGENT_CLIS).toEqual(['claude', 'codex']);
     expect(defaultThreadRole(undefined, 'agy')).toBe(CODER_ROLE);
     expect(defaultThreadRole(undefined, 'gemini-cli')).toBe(CODER_ROLE);
   });

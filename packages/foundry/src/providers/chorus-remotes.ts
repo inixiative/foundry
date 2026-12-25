@@ -30,7 +30,16 @@ export interface ChorusHostState {
 /** Whether a project has Wardens (its chorus enabled here, a hosted Chorus serving it), and if not, why in plain words. */
 export type ChorusRemoteOrReason =
   | { readonly remote: ChorusRemote }
-  | { readonly reason: string; readonly remote?: undefined };
+  | (NoWardens & { readonly remote?: undefined });
+
+/** Why there are no Wardens, as a clause, and the sentence that says what to do about it. */
+export interface NoWardens {
+  readonly reason: string;
+  readonly fix?: string;
+}
+
+/** A message's Wardens: they are asked about it, or the thread has none. */
+export type MessageWardens = 'asked' | NoWardens;
 
 /** `ChorusRemoteOrReason` as the viewer and the doctor show it. */
 export interface ProjectChorusStatus {
@@ -39,6 +48,8 @@ export interface ProjectChorusStatus {
   readonly enabled: boolean;
   /** Why it is off: not enabled, not paired, the project not linked, or no Chorus granted. */
   readonly reason?: string;
+  /** What to do about it. */
+  readonly fix?: string;
   /** Where its hosted Chorus is reached (`kingdom:<host>`), when one serves. */
   readonly remote?: string;
 }
@@ -48,7 +59,10 @@ export function projectChorusStatus(
   enabled: boolean,
   chorus: ChorusRemoteOrReason,
 ): ProjectChorusStatus {
-  if (!chorus.remote) return { on: false, enabled, reason: chorus.reason };
+  if (!chorus.remote) {
+    const { reason, fix } = chorus;
+    return { on: false, enabled, reason, ...(fix ? { fix } : {}) };
+  }
   return { on: true, enabled, remote: chorus.remote.endpoint };
 }
 
@@ -89,7 +103,7 @@ export interface HostedProjectTarget {
  * `status` on every poll (`poll`) and on demand (`check`), which reads without keeping it warm.
  */
 export function chorusRemotes(options: {
-  readonly hostedProject: (projectId: string) => HostedProjectTarget | { readonly reason: string };
+  readonly hostedProject: (projectId: string) => HostedProjectTarget | NoWardens;
   readonly log?: (message: string) => void;
   readonly onHost?: (projectId: string, state: ChorusHostState) => void;
 }) {
@@ -101,7 +115,7 @@ export function chorusRemotes(options: {
 
   const remoteOrReason = (projectId: string): ChorusRemoteOrReason => {
     const hosted = options.hostedProject(projectId);
-    if ('reason' in hosted) return { reason: hosted.reason };
+    if ('reason' in hosted) return hosted;
     const key = separatedKey('kingdom', hosted.key, hosted.kingdomProjectId);
     const known = remotes.get(key);
     if (known) return { remote: known.remote };

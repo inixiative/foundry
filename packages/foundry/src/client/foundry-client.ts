@@ -6,7 +6,10 @@
 import type { ActionPrompt } from '@inixiative/foundry-core';
 import type { FeedbackView } from '../feedback/view';
 import type { MessageSummary } from '../persistence/local-session-store';
+import type { ChorusLinkAsk, ChorusLinkState } from '../providers/chorus-links';
+import type { MessageWardens } from '../providers/chorus-remotes';
 import type { ThreadLaunchPatch } from '../providers/thread-launch';
+import type { ChorusHostsHealth, ProjectChorusHealth } from '../viewer/chorus-hosts-health';
 import type { threadToJSON } from '../viewer/http-helpers';
 
 /** GET /api/threads/:id/launch. */
@@ -121,6 +124,26 @@ export class FoundryClient {
     return typeof body.pid === 'number' ? body.pid : undefined;
   }
 
+  /** Give a folder its Chorus: linked now, or the review a person approves in Kingdom first. */
+  linkChorus(ask: ChorusLinkAsk): Promise<ChorusLinkState> {
+    return this.request('POST', '/api/kingdom/chorus', ask);
+  }
+
+  /** How this `linkChorus` stands; refused once another replaced it. */
+  chorusLink({ path, chorusId }: ChorusLinkAsk): Promise<ChorusLinkState> {
+    return this.request('GET', `/api/kingdom/chorus?${new URLSearchParams({ path, chorusId })}`);
+  }
+
+  /** A project's Chorus, asked now. */
+  async chorusHealth(projectId: string): Promise<ProjectChorusHealth | undefined> {
+    const query = new URLSearchParams({ project: projectId, fresh: '1' });
+    const { projects } = await this.request<ChorusHostsHealth>(
+      'GET',
+      `/api/chorus-hosts/health?${query}`,
+    );
+    return projects[0];
+  }
+
   /** Archive a thread (its history stays on disk; it takes no more turns). */
   archiveThread(threadId: string): Promise<{ ok: boolean }> {
     return this.request('POST', '/api/actions', {
@@ -205,8 +228,8 @@ export class FoundryClient {
     steer?:
       | { steered: true; into: string; native: 'steered' | 'unknown' }
       | { steered: false; reason: string };
-    /** The thread is setting up its Wardens: the turn waits queued until it is ready. */
-    settingUp?: boolean;
+    /** Whether the message's Wardens are asked, or why the thread has none. */
+    wardens?: MessageWardens;
   }> {
     return this.request('POST', '/api/messages/send', turn);
   }

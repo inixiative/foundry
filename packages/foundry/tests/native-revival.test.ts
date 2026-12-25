@@ -90,6 +90,17 @@ function claudeProvider(
   return { adapter, provider };
 }
 
+/** A session's binding is persisted as it reports itself, after the answer. */
+const bound = (
+  adapter: { getExternalSessionId(threadId: string): Promise<string | null | undefined> },
+  threadId: string,
+  sessionId: string,
+) =>
+  until(
+    async () => (await adapter.getExternalSessionId(threadId)) === sessionId,
+    `the thread's session is ${sessionId}`,
+  );
+
 for (const gated of [true, false]) {
   test(`Claude${gated ? ' (tool gate)' : ''}: a session whose process died comes back on the next turn, resuming its binding`, async () => {
     const j = journal();
@@ -97,9 +108,7 @@ for (const gated of [true, false]) {
     const { provider, adapter } = claudeProvider(j.dir, j.store, cli, gated);
     const first = await provider.complete(message('first'), { threadId: j.thread.id });
     expect(first.content).toBe('answer-1');
-    await Bun.sleep(20); // the binding is persisted as the session reports it
-    const binding = await adapter.getExternalSessionId(j.thread.id);
-    expect(binding).toBe('claude-session-1');
+    await bound(adapter, j.thread.id, 'claude-session-1');
     // The native process dies while the thread is idle (killed, crashed, the machine slept).
     cli.launches[0]!.exit(1);
     await Bun.sleep(5);
@@ -107,7 +116,9 @@ for (const gated of [true, false]) {
     expect(second.content).toBe('answer-2');
     expect(cli.launches).toHaveLength(2);
     expect(cli.launches[1]!.argv).toContain('--resume');
-    expect(cli.launches[1]!.argv[cli.launches[1]!.argv.indexOf('--resume') + 1]).toBe(binding!);
+    expect(cli.launches[1]!.argv[cli.launches[1]!.argv.indexOf('--resume') + 1]).toBe(
+      'claude-session-1',
+    );
     // Resumed: the native conversation holds its history, so nothing is seeded.
     expect(cli.launches[1]!.turns[0]).not.toContain('# The conversation so far');
   });
@@ -139,8 +150,7 @@ for (const gated of [true, false]) {
     expect(seeded).toContain('Anything new?');
     expect((answer.raw as { seededHistoryChars?: number }).seededHistoryChars).toBeGreaterThan(0);
     // The new native session is the thread's binding now; the next turn resumes it, unseeded.
-    await Bun.sleep(20);
-    expect(await adapter.getExternalSessionId(j.thread.id)).toBe('claude-session-1');
+    await bound(adapter, j.thread.id, 'claude-session-1');
     await provider.complete(message('and now?'), { threadId: j.thread.id });
     expect(cli.launches).toHaveLength(2);
     expect(cli.launches[1]!.turns[1]).not.toContain('# The conversation so far');
@@ -207,8 +217,7 @@ test('Codex: after a daemon restart, a rollout that is gone starts a fresh threa
   expect(server.turns[0]).toContain('# The conversation so far');
   expect(server.turns[0]).toContain('Track the Lisbon roles.');
   expect(server.turns[0]).toContain('Tracking them.');
-  await Bun.sleep(20);
-  expect(await adapter.getExternalSessionId(j.thread.id)).toBe('codex-fresh');
+  await bound(adapter, j.thread.id, 'codex-fresh');
 });
 
 test('the journal history is the conversation as its reader sees it: member posts labelled, the current turn left out, oldest dropped past the budget', () => {

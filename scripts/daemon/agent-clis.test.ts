@@ -6,7 +6,6 @@ import {
   AGENT_CLIS,
   ensureAgentClisOnPath,
   newestInstall,
-  REQUIRED_AGENT_CLIS,
 } from '../../packages/foundry/src/daemon/agent-clis';
 
 const home = await mkdtemp(join(tmpdir(), 'foundry-agent-clis-'));
@@ -98,8 +97,6 @@ test('a CLI found off PATH joins the PATH after the existing entries; one on PAT
 test('AGENT_CLIS includes optional agy and gemini CLIs and disables auto-update while probing', async () => {
   expect(AGENT_CLIS).toContain('agy');
   expect(AGENT_CLIS).toContain('gemini');
-  expect(REQUIRED_AGENT_CLIS).not.toContain('agy');
-  expect(REQUIRED_AGENT_CLIS).not.toContain('gemini');
 
   const agy = await install(
     '.local/bin/agyprobe',

@@ -189,7 +189,7 @@ export class KingdomInstallationConnection {
   }
   /** Whether Kingdom currently lists this Signet for this Installation. */
   holds(signetId: string) {
-    return this.current() && !!this.snapshot?.signetIds.has(signetId);
+    return this.isCurrent && !!this.snapshot?.signetIds.has(signetId);
   }
   get isRevoked() {
     return this.revoked;
@@ -202,14 +202,39 @@ export class KingdomInstallationConnection {
   grantsOf(signetId: string): readonly SignetGrant[] {
     return this.latest?.signets.find((signet) => signet.signetId === signetId)?.resources ?? [];
   }
-  /** Whether Kingdom's latest snapshot grants this Foundry a Chorus resource for `projectId`. */
-  hasChorusGrant(projectId: string): boolean {
+  /** Whether this connection has what Kingdom last said of this Foundry; nothing is kept once it is disconnected. */
+  get reached(): boolean {
+    return this.latest !== null;
+  }
+  /** Where a request this Foundry made stands in Kingdom, as of the last snapshot. */
+  inquiryStatus(inquiryId: string) {
+    return this.latest?.inquiries.find((inquiry) => inquiry.id === inquiryId)?.status;
+  }
+  /** The grant of the Chorus with this resource id: its Kingdom project and the Signet holding it. */
+  chorusGrant(chorusId: string): { projectId: string; signetId: string } | undefined {
+    for (const signet of this.latest?.signets ?? [])
+      for (const grant of signet.resources)
+        if (
+          grant.resourceModel === 'IntegrationResource' &&
+          grant.kind === chorusResourceKind &&
+          grant.integrationResourceId === chorusId &&
+          grant.externalId
+        )
+          return { projectId: grant.externalId, signetId: signet.signetId };
+    return undefined;
+  }
+  /**
+   * Whether Kingdom's latest snapshot grants this Foundry the project's Chorus: the one with
+   * `chorusId`, or any of the project's when the link names none.
+   */
+  hasChorusGrant({ projectId, chorusId }: { projectId: string; chorusId?: string }): boolean {
     return (this.latest?.signets ?? []).some((signet) =>
       signet.resources.some(
         (grant) =>
           (grant.resourceModel === 'IntegrationResource' &&
             grant.kind === chorusResourceKind &&
-            grant.externalId === projectId) ||
+            grant.externalId === projectId &&
+            (!chorusId || grant.integrationResourceId === chorusId)) ||
           (grant.resourceModel === 'Integration' &&
             grant.kind === chorusResourceKind &&
             (!grant.projectId || grant.projectId === projectId)),
@@ -248,6 +273,11 @@ export class KingdomInstallationConnection {
     const parsed = kingdomIntegrationSchema.parse(integration);
     if (parsed.url !== this.url) throw Error('Integration belongs to another Kingdom');
     this.integrations.set(kingdomIntegrationId(parsed), parsed);
+    if (this.revoked) {
+      // Paired again after Kingdom disconnected it: the next `start` opens a new socket.
+      this.revoked = false;
+      this.firstContact = Promise.withResolvers<void>();
+    }
     this.rehold();
   }
   removeIntegration(id: string) {
@@ -261,8 +291,8 @@ export class KingdomInstallationConnection {
   }
   /** Opens the socket; resolves once the first snapshot authorizes this Foundry, rejects if it does not in time. */
   async start(): Promise<void> {
+    const { keyFile } = await kingdomInstallation(this.options.configDir, this.url);
     if (!this.socket && !this.revoked) {
-      const { keyFile } = await kingdomInstallation(this.options.configDir, this.url);
       this.threadHost = this.options.host ? new ThreadHostExtension(this.options.host) : null;
       this.socket = new InstallationSocket({
         url: this.url,
@@ -280,6 +310,7 @@ export class KingdomInstallationConnection {
           this.firstContact.resolve();
           // Its members went with it.
           this.latest = null;
+          this.snapshot = null;
           this.unreadHosted = false;
           this.droppedHosted = new Set();
           this.options.onHostedChanged?.();
@@ -312,7 +343,8 @@ export class KingdomInstallationConnection {
       this.pairing--;
     }
   }
-  private current() {
+  /** Whether what Kingdom last said still counts, whatever it lists. */
+  get isCurrent(): boolean {
     if (!this.snapshot || this.revoked) return false;
     return (
       !!this.socket?.connected ||
@@ -421,6 +453,10 @@ export class KingdomInstallationConnections {
   all(): KingdomInstallationConnection[] {
     return [...this.connections.values()];
   }
+  /** The connection to the Kingdom at `url`. */
+  at(url: string): KingdomInstallationConnection | undefined {
+    return this.connections.get(authorizingServerOrigin(url));
+  }
   /** The connection that carries the paired Kingdom with this id. */
   get(id: string): KingdomInstallationConnection | undefined {
     return this.all().find((connection) =>
@@ -506,7 +542,7 @@ export class KingdomInstallationConnections {
   }
   /** The owner changed whether the Kingdom at `url` may open the viewer. */
   setViewerServing(url: string, serving: boolean) {
-    this.connections.get(authorizingServerOrigin(url))?.serveViewer(serving);
+    this.at(url)?.serveViewer(serving);
   }
   /** Every Signet issued on this Foundry's integrations, across paired Kingdoms. */
   hostedSignets(): HostedSignet[] {
@@ -522,7 +558,7 @@ export class KingdomInstallationConnections {
   }
   /** Runs a pairing against `url` without the live connection dropping the Signet it collects. */
   whilePairing<T>(url: string, pair: () => Promise<T>): Promise<T> {
-    const connection = this.connections.get(authorizingServerOrigin(url));
+    const connection = this.at(url);
     return connection ? connection.whilePairing(pair) : pair();
   }
   stop(): void {

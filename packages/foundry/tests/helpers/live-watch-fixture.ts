@@ -17,7 +17,7 @@ import type { CreateSessionOpts, SessionAdapter } from '../../src/providers/sess
 import { SessionBackedProvider } from '../../src/providers/session-backed';
 import { ThreadLaunchSettings } from '../../src/providers/thread-launch';
 import { lateBoundToolGate, type ThreadToolGate } from '../../src/turns/tool-gate';
-import { ConfigStore, starterConfig } from '../../src/viewer/config';
+import { ConfigStore, type FoundryConfig, starterConfig } from '../../src/viewer/config';
 import { createViewer } from '../../src/viewer/server';
 import { connectStreams } from './data-stream';
 
@@ -41,6 +41,8 @@ export async function liveWatchFixture(
     imageInput?: boolean;
     /** The session's transport steers a running turn (default) or can't (`none`); CORE-001. */
     push?: 'steer' | 'none';
+    /** Changes the saved settings before the viewer starts; the project is `P`. */
+    configure?: (config: FoundryConfig) => void;
   } = {},
 ) {
   await mkdir(dir, { recursive: true });
@@ -228,6 +230,7 @@ export async function liveWatchFixture(
       temperature: 0,
     },
   };
+  options.configure?.(config);
   const events = new EventStream(),
     stack = new ContextStack();
   const manager = new ThreadRuntimeManager({

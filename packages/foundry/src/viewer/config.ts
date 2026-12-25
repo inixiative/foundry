@@ -469,6 +469,8 @@ export interface ProjectKingdomLink {
   kingdom: string;
   /** The Kingdom project's id. */
   projectId: string;
+  /** The Chorus this machine uses there (its Kingdom resource id), for a project with several; absent: the project's only one. */
+  chorusId?: string;
 }
 
 /**
@@ -947,6 +949,9 @@ function validateProjectCapacity(config: FoundryConfig, project: ProjectSettings
   if (project.kingdomProject) {
     if (!uuidPattern.test(project.kingdomProject.projectId))
       throw Error(`Project ${project.id}: kingdomProject.projectId must be a Kingdom project id`);
+    const { chorusId } = project.kingdomProject;
+    if (chorusId !== undefined && !uuidPattern.test(chorusId))
+      throw Error(`Project ${project.id}: kingdomProject.chorusId must be a Kingdom resource id`);
     selectKingdomIntegration(config.kingdomIntegrations, project.kingdomProject.kingdom);
   }
   if (project.capacity === undefined && project.kingdomCapacity === undefined) return;

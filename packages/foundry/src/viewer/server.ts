@@ -38,17 +38,21 @@ import { LocalSessionStore } from '../persistence/local-session-store';
 import { PhasePersistence } from '../persistence/phase-persistence';
 import { isThreadRole, MAIN_ROLE, SCOPE_ROLES } from '../prompts/instruction-settings';
 import { forgetSharedRoleViews } from '../prompts/instruction-stack';
+import { makeChorusLinks } from '../providers/chorus-links';
 import {
   type ChorusHostState,
+  type MessageWardens,
   type ProjectChorusStatus,
   projectChorusStatus,
 } from '../providers/chorus-remotes';
+import { noWardensForFolder } from '../providers/hosted-chorus-project';
 import { installationNameOf } from '../providers/kingdom-cli';
 import { KingdomHolders } from '../providers/kingdom-holder';
 import {
   KingdomInstallationConnections,
   type KingdomIntegration,
 } from '../providers/kingdom-installation-connection';
+import { makeKingdomPairings } from '../providers/kingdom-pairings';
 import { FileExternalSessionStore } from '../providers/session-adapter';
 import type { TaskSink } from '../providers/session-backed';
 import { ThreadLaunchSettings } from '../providers/thread-launch';
@@ -92,9 +96,11 @@ import { AnalyticsStore } from './analytics';
 import { ConfigStore, DEFAULT_RAW_MIDDLEWARE_DAYS, threadOnMerge } from './config';
 import { threadRoleOf } from './config-resolve';
 import { createViewerStreams } from './data-streams';
+import { kingdomLostReason } from './kingdom-lost-reason';
 import { directLoopback, sameOrigin } from './request-auth';
 import { respondToRouteError } from './respond-to-route-error';
 import { registerChorusHostsHealthRoutes } from './routes/chorus-hosts-health';
+import { registerChorusLinkRoutes } from './routes/chorus-link';
 import { registerControlRoutes } from './routes/control';
 import { registerConversationRoutes } from './routes/conversations';
 import { registerDaemonUpdateRoutes } from './routes/daemon-update';
@@ -256,7 +262,7 @@ export function createViewer(config: ViewerConfig) {
       } catch {
         return isPage(c.req.path)
           ? c.redirect('/kingdom')
-          : c.json({ error: 'Kingdom authorization unavailable', recoveryUrl: '/kingdom' }, 503);
+          : c.json({ error: kingdomLostReason(kingdom.all()) }, 503);
       }
     }
     return next();
@@ -717,12 +723,27 @@ export function createViewer(config: ViewerConfig) {
   } catch (error) {
     console.warn(`[Secrets] scratch pads not swept: ${(error as Error).message}`);
   }
+  const pairings = makeKingdomPairings({ store: configStore, configDir, connections: kingdom });
+  registerChorusLinkRoutes(
+    app,
+    makeChorusLinks({
+      store: configStore,
+      configDir,
+      connections: kingdom,
+      pairings,
+      onLinked: (projectId, projects) => {
+        config.projectRegistry?.loadFromConfigs(projects);
+        config.projectActive?.(projectId);
+      },
+    }),
+  );
   registerKingdomRoutes(
     app,
     configStore,
     configDir,
     kingdom,
     holders,
+    pairings,
     (threadId) => {
       const thread = directory.get(threadId);
       return thread ? (threadTitle(thread.meta)?.text ?? thread.id) : undefined;
@@ -809,12 +830,31 @@ export function createViewer(config: ViewerConfig) {
     } catch (error) {
       console.warn(`[Models] ${thread.id} not moved off its retired model: ${String(error)}`);
     }
+  // A viewer started without the daemon has no chorus to report.
+  const chorusStatus =
+    config.chorusStatus ??
+    ((projectId: string) =>
+      projectChorusStatus(configStore.config.projects[projectId]?.chorus?.enabled === true, {
+        reason: 'this viewer is not connected to a running Foundry',
+      }));
+  /** Whether a message's Wardens are asked, or why there are none; nothing when nobody here turned them on. */
+  const messageWardens = (threadId: string): MessageWardens | undefined => {
+    const projectId = directory.get(threadId)?.meta.projectId;
+    const project = projectId ? configStore.config.projects[projectId] : undefined;
+    if (project?.chorus?.enabled === false) return undefined;
+    if (!kingdom.size && !project?.kingdomProject) return undefined;
+    if (!projectId) return noWardensForFolder;
+    const { on, reason, fix } = chorusStatus(projectId);
+    if (on) return 'asked';
+    return reason ? { reason, ...(fix ? { fix } : {}) } : undefined;
+  };
   const { turns, fork, createThread } = registerRuntimeRoutes(app, {
     modelSuccession,
     nativeRecovery,
     ...(config.workerSessions ? { workerSessions: config.workerSessions } : {}),
     restartGate: restartRoll,
     threadLaunch,
+    messageWardens,
     harness,
     eventStream,
     interventions,
@@ -1007,13 +1047,6 @@ export function createViewer(config: ViewerConfig) {
       service.dispose();
     });
   }
-  // A viewer started without the daemon has no chorus to report.
-  const chorusStatus =
-    config.chorusStatus ??
-    ((projectId: string) =>
-      projectChorusStatus(configStore.config.projects[projectId]?.chorus?.enabled === true, {
-        reason: 'this viewer is not connected to a running Foundry',
-      }));
   registerChorusHostsHealthRoutes(app, {
     configStore,
     status: chorusStatus,

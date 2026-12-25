@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 import { join, resolve } from 'node:path';
-import { separatedKey } from '@inixiative/field-map';
 import { stampFoundryRun } from './archives/run-stamp';
 import { privateDirectory } from './client/private-file';
 import { AGENT_CLIS, ensureAgentClisOnPath } from './daemon/agent-clis';
@@ -15,12 +14,9 @@ import { subscriptionWorker, WORKER_SESSION_RUNTIMES } from './models/registry';
 import { providerBaseUrl, providerContextBudget, providerEnabled } from './models/vendors';
 import { chorusRemotes, projectChorusStatus } from './providers/chorus-remotes';
 import { harnessSettingSources } from './providers/harness-settings';
+import { hostedChorusProject } from './providers/hosted-chorus-project';
 import { KingdomAuthentication } from './providers/kingdom-authentication';
-import {
-  type KingdomInstallationConnections,
-  kingdomIntegrationId,
-  selectKingdomIntegration,
-} from './providers/kingdom-installation-connection';
+import type { KingdomInstallationConnections } from './providers/kingdom-installation-connection';
 import { makeFetchKingdomSignetClients } from './providers/kingdom-signet-clients';
 import { projectCapacity } from './providers/kingdom-subscription-authentication';
 import { LoginPoolAuthentication, LoginRunLog } from './providers/login-pool';
@@ -641,31 +637,15 @@ const fetchKingdomSignetClients = makeFetchKingdomSignetClients({
   connections: () => kingdomConnections,
 });
 const remotes = chorusRemotes({
-  hostedProject: (projectId) => {
-    if (liveConfig.projects?.[projectId]?.chorus?.enabled !== true)
-      return { reason: 'the chorus is not enabled for this project' };
-    const link = liveConfig.projects?.[projectId]?.kingdomProject;
-    if (!link) return { reason: 'the project is not linked to a Kingdom project' };
-    const paired = (() => {
-      try {
-        return selectKingdomIntegration(liveConfig.kingdomIntegrations, link.kingdom);
-      } catch (error) {
-        return error as Error;
-      }
-    })();
-    if (paired instanceof Error)
-      return { reason: `this Foundry is not paired to that Kingdom (${paired.message})` };
-    const integration = paired;
-    const id = kingdomIntegrationId(integration);
-    if (!kingdomConnections?.get(id)?.hasChorusGrant(link.projectId))
-      return { reason: 'Kingdom has not granted this Foundry a Chorus for the project' };
-    return {
-      key: separatedKey(id, integration.url, integration.signetId),
-      endpoint: `kingdom:${new URL(integration.url).host}`,
-      kingdomProjectId: link.projectId,
-      fetchSignets: () => fetchKingdomSignetClients(integration),
-    };
-  },
+  hostedProject: (projectId) =>
+    hostedChorusProject(
+      {
+        config: liveConfig,
+        connections: kingdomConnections,
+        fetchSignets: fetchKingdomSignetClients,
+      },
+      projectId,
+    ),
   log: (line) => console.log(line),
   onHost: (projectId, state) => {
     const activity = chorusHostActivity(

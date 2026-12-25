@@ -16,18 +16,14 @@ import {
   kingdomIntegrationId,
   overallStatus,
 } from '../../providers/kingdom-installation-connection';
-import {
-  disconnectKingdom,
-  type KingdomReview,
-  kingdomPairInputSchema,
-  pairKingdomIntegration,
-  withdrawKingdomRegistration,
-} from '../../providers/kingdom-pairing';
+import { disconnectKingdom, kingdomPairInputSchema } from '../../providers/kingdom-pairing';
+import type { KingdomPairings } from '../../providers/kingdom-pairings';
 import {
   readStoredSubscriptionLogin,
   uploadSubscriptionLogin,
 } from '../../providers/kingdom-subscription-login';
 import type { LoginSetup } from '../../providers/login-setup';
+import { shownError } from '../../providers/shown-error';
 import type { ConfigStore } from '../config';
 
 /** The operations each asked-for resource picks (a Project row asks for none). */
@@ -148,18 +144,6 @@ export interface KingdomRoutesOptions {
   isRemoteRequest?: (request: Request) => boolean;
 }
 
-/** A message safe to show: our own errors as written, anything else generic. */
-const shown = (error: unknown, fallback: string) =>
-  error instanceof Error && error.name === 'Error' ? error.message : fallback;
-
-type Pairing = {
-  url: string;
-  replace?: string;
-  review?: KingdomReview;
-  waiting?: string;
-  controller: AbortController;
-};
-
 /**
  * Settings → Kingdom. Pairing runs in the background: Kingdom shows a review code, a person approves
  * it there, and the pairing completes on its own; the page polls status until it has.
@@ -170,14 +154,13 @@ export function registerKingdomRoutes(
   configDir: string,
   connections: KingdomInstallationConnections,
   holders: KingdomHolders,
+  pairings: KingdomPairings,
   threadNames: ThreadNames = () => undefined,
   options: KingdomRoutesOptions = {},
 ) {
   const loginSetup = options.loginSetup;
   const uploadLogin = options.uploadLogin ?? uploadSubscriptionLogin;
   const isRemoteRequest = options.isRemoteRequest ?? (() => false);
-  let pairing: Pairing | undefined;
-  let failure: string | undefined;
   const status = async (includeLocalLogins = true) => {
     const config = await store.load();
     const integrations = await Promise.all(
@@ -207,6 +190,7 @@ export function registerKingdomRoutes(
         };
       }),
     );
+    const { current: pairing, failure } = pairings;
     return {
       defaultUrl: defaultKingdomUrl(),
       installationName: installationNameOf(config),
@@ -253,7 +237,8 @@ export function registerKingdomRoutes(
     }),
   );
   app.post('/api/kingdom/pair', async (c) => {
-    if (pairing) return c.json({ error: 'Already pairing; cancel pending pairing first.' }, 409);
+    if (pairings.current)
+      return c.json({ error: 'Already pairing; cancel pending pairing first.' }, 409);
     const body = await c.req.json().catch(() => null);
     // The Foundry's name is its profile name (Settings → Profile) unless the request names one.
     const parsed = pairSchema.safeParse(
@@ -269,52 +254,12 @@ export function registerKingdomRoutes(
         },
         400,
       );
-    const { replace, ...input } = parsed.data;
-    const current: Pairing = {
-      url: input.url,
-      ...(replace ? { replace } : {}),
-      controller: new AbortController(),
-    };
-    pairing = current;
-    failure = undefined;
-    const reviewed = Promise.withResolvers<void>();
-    void pairKingdomIntegration(store, configDir, {
-      ...input,
-      ...(replace ? { replace } : {}),
-      signal: current.controller.signal,
-      around: (url, pair) => connections.whilePairing(url, pair),
-      onReview: (review) => {
-        current.review = review;
-        reviewed.resolve();
-      },
-      onWaiting: (message) => {
-        current.waiting = message;
-      },
-    }).then(
-      async ({ settings }) => {
-        // The review is over once Kingdom approved: never show its code beside the live connection.
-        if (pairing === current) pairing = undefined;
-        await connections.set(settings).catch((error) => {
-          failure = shown(error, 'Paired, but the connection to Kingdom did not start.');
-        });
-      },
-      (error) => {
-        reviewed.reject(error);
-        if (pairing !== current) return;
-        pairing = undefined;
-        failure = shown(
-          error,
-          'Pairing did not complete. Check the Foundry in Kingdom and pair again.',
-        );
-      },
-    );
     try {
-      await reviewed.promise;
+      await pairings.start(parsed.data);
     } catch (error) {
-      failure = undefined;
       return c.json(
         {
-          error: shown(
+          error: shownError(
             error,
             'Could not start pairing. Check your Kingdom API address and private configuration directory.',
           ),
@@ -324,19 +269,9 @@ export function registerKingdomRoutes(
     }
     return c.json(await status());
   });
-  const cancelPairing = async (canceled: Pairing) => {
-    canceled.controller.abort(Error('Pairing canceled'));
-    if (pairing === canceled) pairing = undefined;
-    await withdrawKingdomRegistration(configDir, canceled.url).catch((error) => {
-      failure = shown(
-        error,
-        'Pairing canceled, but Kingdom could not withdraw the request; decline it in Kingdom.',
-      );
-    });
-  };
   app.post('/api/kingdom/cancel', async (c) => {
-    failure = undefined;
-    if (pairing) await cancelPairing(pairing);
+    pairings.clearFailure();
+    await pairings.cancel();
     return c.json(await status());
   });
   app.post('/api/kingdom/viewer', async (c) => {
@@ -366,7 +301,7 @@ export function registerKingdomRoutes(
     if (!removed) return c.json({ error: 'That Kingdom is not paired.' }, 404);
     connections.remove(removed.id);
     holders.forget(removed.id);
-    if (pairing?.replace === removed.id) await cancelPairing(pairing);
+    if (pairings.current?.replace === removed.id) await pairings.cancel();
     for (const setup of loginSetup?.list() ?? [])
       if (setup.kingdomId === removed.id) loginSetup?.cancel(setup.id);
     return c.json(await status());
@@ -390,7 +325,7 @@ export function registerKingdomRoutes(
       });
       return c.json(view);
     } catch (error) {
-      return c.json({ error: shown(error, 'Could not start subscription sign-in.') }, 400);
+      return c.json({ error: shownError(error, 'Could not start subscription sign-in.') }, 400);
     }
   });
 
@@ -408,7 +343,7 @@ export function registerKingdomRoutes(
       loginSetup.sendCode(view.id, parsed.data.code);
       return c.json({ ok: true });
     } catch (error) {
-      return c.json({ error: shown(error, 'Could not send sign-in code.') }, 400);
+      return c.json({ error: shownError(error, 'Could not send sign-in code.') }, 400);
     }
   });
 
@@ -445,7 +380,7 @@ export function registerKingdomRoutes(
         ...stored,
       });
     } catch (error) {
-      return c.json({ error: shown(error, 'Could not upload that login to Kingdom.') }, 400);
+      return c.json({ error: shownError(error, 'Could not upload that login to Kingdom.') }, 400);
     }
   });
 }

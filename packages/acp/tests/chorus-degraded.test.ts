@@ -3,7 +3,6 @@ import { contextSummary } from '../src/context';
 import { guardComments } from '../src/guard';
 
 // FEAT-008 in hosts: a degraded chorus is said in the "Foundry: context" item and as a guard comment.
-// ACP has no action channel for Retry; the viewer has it.
 
 const degraded = [{ domain: 'security', kind: 'timeout', layer: 1, reason: 'late' }];
 
@@ -56,17 +55,17 @@ test('a guard row with unheard Wardens becomes a comment even with no findings',
 
 test('a chorus call that brought nothing back is said once, on the message and on the guard', () => {
   const unanswered = [
-    { operation: 'chorus.advise', kind: 'not-sent', reason: 'Chorus refused: chorus_warming' },
+    { operation: 'chorus.advise', kind: 'not-sent', reason: 'the Chorus is still starting' },
   ];
   const record = { unanswered: [{ ...unanswered[0], request: { status: 'supplied' } }] };
   const summary = contextSummary({
     phases: [{ phase: 'advice', record: { trigger: 'user-message', participants: [], ...record } }],
   })!;
   expect(summary.text).toBe(
-    'The Wardens were not heard: Chorus refused: chorus_warming. The turn went on without them. Retry is in the Foundry viewer.',
+    'The Wardens were not heard: the Chorus is still starting. The turn went on without them.',
   );
   expect(summary.unanswered).toEqual(unanswered);
   const [comment] = guardComments({ phases: [{ id: 'g1', phase: 'guard-outcome', record }] });
-  expect(comment!.text).toContain('The Wardens were not heard: Chorus refused: chorus_warming.');
+  expect(comment!.text).toContain('The Wardens were not heard: the Chorus is still starting.');
   expect(comment!.meta.unanswered).toEqual(unanswered);
 });

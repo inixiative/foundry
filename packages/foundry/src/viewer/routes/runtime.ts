@@ -67,6 +67,7 @@ import {
   type ThreadScope,
   threadRoles,
 } from '../../prompts/instruction-settings';
+import type { MessageWardens } from '../../providers/chorus-remotes';
 import { workerModelRequirement } from '../../providers/subscription-policy';
 import {
   describeMcpServers,
@@ -100,6 +101,8 @@ import { resolveSnooze, type SnoozeRequest } from '../thread-snooze';
 import { turnTimeline } from '../turn-timeline';
 
 export interface RuntimeRoutesDeps {
+  /** Whether a message's Wardens are asked, or why the thread has none. */
+  messageWardens?: (threadId: string) => MessageWardens | undefined;
   harness: Harness;
   eventStream: EventStream;
   interventions: InterventionLog;
@@ -415,8 +418,10 @@ export function registerRuntimeRoutes(
       ...(delivery ? { delivery } : {}),
     });
     if (!accepted.ok) return c.json(accepted.body, accepted.status);
+    const wardens = deps.messageWardens?.(accepted.threadId);
     return c.json(
       {
+        ...(wardens ? { wardens } : {}),
         id: accepted.turnId,
         threadId: accepted.threadId,
         status: accepted.steer?.steered ? 'steered' : 'accepted',

@@ -22,7 +22,7 @@ export function chorusHostActivity(
     progress: { done: state.held, total: state.expected },
   };
   const detail = `${projectId} ${state.status}: ${state.held}/${state.expected} held${state.wardensDown ? `, down: ${state.wardensDown.join(', ')}` : ''}${state.rosterRevision ? `, roster ${state.rosterRevision}` : ''}${state.reason ? ` (${state.reason})` : ''}, served by ${state.remote}`;
-  const count = state.expected;
+  const wardens = `${state.expected} ${state.expected === 1 ? 'Warden' : 'Wardens'}`;
   const reason = state.reason;
   if (state.status === 'closed' || reason === 'idle' || reason === 'no Wardens')
     return {
@@ -42,20 +42,20 @@ export function chorusHostActivity(
     return {
       ...base,
       state: 'working',
-      summary: `Getting ${projectLabel}'s ${count} Wardens ready. Reminders may be slower until they are.`,
+      summary: `Getting ${projectLabel}'s ${wardens} ready. Reminders may be slower until then.`,
       detail,
     };
   if (state.wardensDown)
     return {
       ...base,
       state: 'degraded',
-      summary: `${state.wardensDown.length} of ${projectLabel}'s ${count} Wardens ${state.wardensDown.length === 1 ? 'keeps' : 'keep'} failing to start (${state.wardensDown.join(', ')}); the rest are answering.`,
+      summary: `${state.wardensDown.length} of ${projectLabel}'s ${wardens} ${state.wardensDown.length === 1 ? 'keeps' : 'keep'} failing to start (${state.wardensDown.join(', ')}); the rest are answering.`,
       detail,
     };
   return {
     ...base,
     state: 'ready',
-    summary: `${projectLabel}'s ${count} Wardens are ready.`,
+    summary: `${projectLabel}'s ${wardens} ${state.expected === 1 ? 'is' : 'are'} ready.`,
     detail,
   };
 }

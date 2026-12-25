@@ -4,14 +4,26 @@
  * @partOf feature:acp
  */
 import type { SessionUpdate, StopReason, ToolCallStatus } from '@agentclientprotocol/sdk';
-import type { LiveActivity, StreamBufferSnapshot } from '@inixiative/foundry/client';
-import { type ContextSummary, contextSummary } from './context';
+import type {
+  LiveActivity,
+  MessageWardens,
+  StreamBufferSnapshot,
+} from '@inixiative/foundry/client';
+import {
+  type ContextSummary,
+  contextSummary,
+  noWardensLine,
+  unheardLine,
+  wardensAwaitedLine,
+} from './context';
 import { guardComments } from './guard';
 import { planEntries, toolKind, toolLocations, toolTitle } from './tools';
 
 /** How long a finished turn seen only in a snapshot waits for its own terminal before settling from the snapshot. */
 const TERMINAL_GRACE_MS = 1_000;
 const JOURNAL_WAIT_MS = 2_000;
+/** Running Wardens answer within 8 s (p95); a Chorus that has to start took 12 to 56 s. */
+const WARDENS_WAIT_MS = 15_000;
 
 export class TurnFailedError extends Error {
   constructor(
@@ -36,6 +48,10 @@ export class TurnProjection {
   cancelRequested = false;
   /** The daemon accepted the turn; from here a snapshot without it means it was lost. */
   accepted = false;
+  /** The turn's Wardens, as the daemon said when it took the turn. */
+  private wardens: MessageWardens | undefined;
+  private running = false;
+  private wardensWait: ReturnType<typeof setTimeout> | null = null;
   private settled = false;
   private streamed = false;
   private contextClosed = false;
@@ -47,7 +63,6 @@ export class TurnProjection {
   private readonly calls = new Map<string, string>();
   private readonly guards = new Set<string>();
   private lastPlan = '';
-  private waitingForSetup = false;
   private fallback: ReturnType<typeof setTimeout> | null = null;
   private closing: Promise<void> | null = null;
   private resolve!: (reason: StopReason) => void;
@@ -60,6 +75,8 @@ export class TurnProjection {
     private readonly cwd?: string,
     /** The turn's journalled phase rows, for a turn that settles before its flow append arrives. */
     private readonly journal?: () => Promise<unknown>,
+    /** The Wardens were asked before the agent spoke: why none was heard, or nothing when they were. */
+    private readonly onWardensAsked?: (unheard: string | undefined) => void,
   ) {
     this.done = new Promise<StopReason>((resolve, reject) => {
       this.resolve = resolve;
@@ -69,31 +86,6 @@ export class TurnProjection {
 
   private get contextId() {
     return `foundry-context:${this.turnId}`;
-  }
-
-  /**
-   * The thread is setting up its Wardens and the turn waits for it: say so, and say when it is ready
-   * (the turn's first output).
-   */
-  settingUp(): void {
-    if (this.waitingForSetup) return;
-    this.waitingForSetup = true;
-    this.emit({
-      sessionUpdate: 'agent_thought_chunk',
-      content: {
-        type: 'text',
-        text: "Setting up your thread; feel free to start typing; we'll tell you when it's ready.\n",
-      },
-    });
-  }
-
-  private setupReady(): void {
-    if (!this.waitingForSetup) return;
-    this.waitingForSetup = false;
-    this.emit({
-      sessionUpdate: 'agent_thought_chunk',
-      content: { type: 'text', text: 'Your thread is ready.\n' },
-    });
   }
 
   /** The visible middleware item opens as soon as the turn is sent. */
@@ -107,20 +99,50 @@ export class TurnProjection {
     });
   }
 
+  accept(wardens: MessageWardens | undefined): void {
+    this.accepted = true;
+    this.wardens = wardens;
+    this.awaitWardens();
+  }
+
+  /** A running turn asks its Wardens first: say so in the thread when they keep it waiting. */
+  private awaitWardens(): void {
+    if (this.wardens !== 'asked' || !this.running || this.closing || this.contextClosed) return;
+    this.wardensWait ??= setTimeout(() => {
+      if (this.cancelRequested) return;
+      this.emit({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: `${wardensAwaitedLine}\n\n` },
+      });
+    }, WARDENS_WAIT_MS);
+  }
+
+  private stopAwaitingWardens(): void {
+    if (this.wardensWait) clearTimeout(this.wardensWait);
+  }
+
   private closeContext(): void {
     if (this.contextClosed) return;
     this.contextClosed = true;
+    this.stopAwaitingWardens();
+    const noWardens = this.wardens === 'asked' ? undefined : this.wardens;
     const summary = this.summary;
+    const unheard = unheardLine(summary);
+    if (!this.streamed && (unheard || summary?.participants.length)) this.onWardensAsked?.(unheard);
     this.emit({
       sessionUpdate: 'tool_call_update',
       toolCallId: this.contextId,
+      ...(noWardens ? { title: 'Foundry: no Wardens' } : {}),
+      ...(unheard ? { title: 'Foundry: Wardens not heard' } : {}),
       status: 'completed',
       content: [
         {
           type: 'content',
           content: {
             type: 'text',
-            text: summary?.text ?? 'No advice was recorded for this turn.',
+            text: noWardens
+              ? noWardensLine(noWardens)
+              : (summary?.text ?? 'No advice was recorded for this turn.'),
           },
         },
       ],
@@ -138,7 +160,6 @@ export class TurnProjection {
 
   private chunk(text: string): void {
     if (!text) return;
-    this.setupReady();
     this.output();
     this.streamed = true;
     this.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
@@ -153,7 +174,6 @@ export class TurnProjection {
   flowTurn(turn: unknown): void {
     if (this.settled) return;
     if ((turn as { turnId?: unknown } | null)?.turnId !== this.turnId) return;
-    this.setupReady();
     for (const guard of guardComments(turn)) {
       if (this.guards.has(guard.id)) continue;
       this.guards.add(guard.id);
@@ -179,7 +199,9 @@ export class TurnProjection {
   }
 
   activity(row: LiveActivity, appended?: string): void {
-    if (this.settled) return;
+    // A steered message is a person's, not something the agent did.
+    if (this.settled || row.kind === 'steer') return;
+    this.output();
     if (row.kind === 'thought') {
       const prior = this.thoughts.get(row.id) ?? '';
       const next = row.text ?? '';
@@ -210,7 +232,6 @@ export class TurnProjection {
     const title = toolTitle(row.toolName ?? 'Tool', row.input);
     const kind = toolKind(row.toolName ?? '');
     if (known === undefined) {
-      this.output();
       this.tools.set(row.id, row.state);
       if (row.callId) this.calls.set(row.callId, row.id);
       this.emit({
@@ -251,6 +272,10 @@ export class TurnProjection {
           'Foundry no longer holds this turn (the daemon restarted); see its journal for the outcome.',
         );
       return;
+    }
+    if (turn.status === 'running') {
+      this.running = true;
+      this.awaitWardens();
     }
     for (const row of turn.activity) this.activity(row);
     if (turn.status !== 'completed' && turn.status !== 'failed') return;
@@ -301,13 +326,14 @@ export class TurnProjection {
     });
   }
 
-  /** The executor has produced output, so its route and advice rows are sealed: complete the context item now. */
+  /** The executor has done something, so its route and advice rows are sealed: complete the context item now. */
   private output(): void {
     if (!this.contextClosed) void this.closeFromJournal();
   }
 
   /** The route and advice rows are durable before the executor runs; read them from the journal once. */
   private closeFromJournal(): Promise<void> {
+    this.stopAwaitingWardens();
     this.closing ??= (async () => {
       if (!this.contextClosed && !this.summary && this.journal) {
         const detail = await Promise.race([

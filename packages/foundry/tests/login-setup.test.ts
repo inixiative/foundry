@@ -6,7 +6,11 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { writePrivateJson } from '../src/client/private-file';
 import { isFoundryLogin } from '../src/providers/default-profiles';
-import { kingdomIntegrationId } from '../src/providers/kingdom-installation-connection';
+import {
+  type KingdomInstallationConnections,
+  kingdomIntegrationId,
+} from '../src/providers/kingdom-installation-connection';
+import { makeKingdomPairings } from '../src/providers/kingdom-pairings';
 import {
   LoginSetup,
   removeLogin,
@@ -17,6 +21,13 @@ import { readSetupToken } from '../src/providers/native-authentication';
 import { ConfigStore, defaultConfig } from '../src/viewer/config';
 import { registerKingdomRoutes } from '../src/viewer/routes/kingdom';
 import { registerLoginRoutes } from '../src/viewer/routes/logins';
+
+const connections = {
+  all: () => [],
+  connected: () => true,
+  grants: () => [],
+  remove: () => {},
+} as unknown as KingdomInstallationConnections;
 
 const TOKEN = `sk-ant-oat01-${'x'.repeat(40)}`;
 let root: string;
@@ -218,8 +229,9 @@ test('Kingdom upload sign-in streams PTY, uploads token straight to Kingdom, and
     app,
     store,
     configDir,
-    { all: () => [], connected: () => true, grants: () => [], remove: () => {} } as never,
+    connections,
     { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
+    makeKingdomPairings({ store, configDir, connections }),
     undefined,
     { loginSetup: setup, uploadLogin: upload },
   );
@@ -336,8 +348,9 @@ test('POST /api/kingdom/logins/upload pushes existing Foundry Claude setup-token
     app,
     store,
     configDir,
-    { all: () => [], connected: () => true, grants: () => [], remove: () => {} } as never,
+    connections,
     { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
+    makeKingdomPairings({ store, configDir, connections }),
     undefined,
     { uploadLogin: upload },
   );
@@ -403,8 +416,9 @@ test('Kingdom login setups are hidden from /api/providers/logins/setup/* and rem
     app,
     store,
     configDir,
-    { all: () => [], connected: () => true, grants: () => [], remove: () => {} } as never,
+    connections,
     { get: async () => ({ status: 'ok', holder: undefined }), forget: () => {} } as never,
+    makeKingdomPairings({ store, configDir, connections }),
     undefined,
     { loginSetup: setup, isRemoteRequest: () => remote },
   );

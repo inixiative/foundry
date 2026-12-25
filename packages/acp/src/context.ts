@@ -9,6 +9,7 @@
  * before the executor runs, so the host sees it before the agent's first output.
  */
 
+import type { NoWardens } from '@inixiative/foundry/client';
 import { ADVICE_RESULTS, recordedOutcomeLabel } from '@inixiative/foundry-core';
 
 type Record_ = Record<string, unknown>;
@@ -42,12 +43,23 @@ export function unansweredOf(record: unknown): ContextSummary['unanswered'] {
   }));
 }
 
+/** "No Wardens in this thread: …": why, and what to do about it. */
+export const noWardensLine = ({ reason, fix }: NoWardens) =>
+  `No Wardens in this thread: ${reason}.${fix ? ` ${fix}` : ''}`;
+
+/** Said when a message has waited longer than its Wardens take to answer: their Chorus stops when idle. */
+export const wardensAwaitedLine =
+  'Waiting for this project’s Wardens. After a quiet spell they can take a minute to start.';
+
 /** "The Wardens were not heard: …" for each call that brought nothing back. */
 export const unansweredLines = (unanswered: ContextSummary['unanswered']): string[] =>
   unanswered.map(
-    ({ reason }) =>
-      `The Wardens were not heard: ${reason}. The turn went on without them. Retry is in the Foundry viewer.`,
+    ({ reason }) => `The Wardens were not heard: ${reason}. The turn went on without them.`,
   );
+
+/** Why no Warden was heard on a turn; none when one was, or when none was asked. */
+export const unheardLine = (summary: ContextSummary | null): string | undefined =>
+  summary?.participants.length ? undefined : unansweredLines(summary?.unanswered ?? [])[0];
 
 /** "Some Wardens went unheard …" in words: which Wardens went unheard, at which layer, and why. */
 export function degradedLine(degraded: readonly Record_[]): string | null {
@@ -58,7 +70,7 @@ export function degradedLine(degraded: readonly Record_[]): string | null {
       d.kind === 'timeout' ? 'timed out' : d.kind === 'not-started' ? 'not started' : 'failed';
     return `${String(d.domain)} (${layer}${kind})`;
   });
-  return `Some Wardens went unheard; the turn went on without them: ${what.join(', ')}. Retry is in the Foundry viewer.`;
+  return `Some Wardens went unheard; the turn went on without them: ${what.join(', ')}.`;
 }
 
 /** The summary for one flow-stream turn, or null while its advice row has not been recorded. */
