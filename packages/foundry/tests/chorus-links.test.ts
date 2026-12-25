@@ -72,6 +72,12 @@ async function setUp() {
     (await (await send({ path, chorusId })).json()) as ChorusLinkState;
   const stateOf = (path: string, chorusId = chorus.shared) =>
     fetch(`${url}?${new URLSearchParams({ path, chorusId })}`);
+  const newThread = (cwd: string) =>
+    fetch(new URL('/api/threads', url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cwd }),
+    });
   const settled = async (path: string, chorusId = chorus.shared) => {
     for (let tries = 0; tries < 300; tries++) {
       const state = (await (await stateOf(path, chorusId)).json()) as ChorusLinkState;
@@ -95,7 +101,7 @@ async function setUp() {
       },
       projectId,
     );
-  return { kingdom, send, link, stateOf, settled, settings, served };
+  return { kingdom, send, link, stateOf, newThread, settled, settings, served };
 }
 
 /** Links a folder all the way, and says which project it became. */
@@ -178,6 +184,16 @@ test("a second project's Chorus is one more grant on the same Signet; a denied o
   });
 });
 
+test('an ask that Kingdom itself canceled ends, and can be made again', async () => {
+  const f = await setUp();
+  await linked(f, f.kingdom, await checkout());
+  const path = await checkout();
+  await f.link(path, chorus.personal);
+  f.kingdom.answerChange('canceled');
+  expect(await f.settled(path, chorus.personal)).toMatchObject({ state: 'failed' });
+  expect(await f.link(path, chorus.personal)).toMatchObject({ state: 'review' });
+});
+
 test('asking for another folder withdraws the open ask', async () => {
   const f = await setUp(),
     { projectId } = await linked(f, f.kingdom, await checkout()),
@@ -190,7 +206,7 @@ test('asking for another folder withdraws the open ask', async () => {
   const replaced = await f.stateOf(path, chorus.personal);
   expect(replaced.status).toBe(404);
   expect(await replaced.json()).toEqual({
-    error: 'Another setup, or a restart of Foundry, ended this one. Run the command again.',
+    error: 'Another setup replaced this one, or Foundry restarted. Run the command again.',
   });
   f.kingdom.answerChange('approved');
   await f.settled(other, chorus.personal);
@@ -206,6 +222,11 @@ test('a Foundry whose Signet was removed in Kingdom is paired again, and its pro
     { projectId, signetId } = await linked(f, f.kingdom, path);
   f.kingdom.list(signetId, false);
   expect(await f.served(projectId)).toMatchObject({ fix: expect.any(String) });
+  const thread = await f.newThread(path);
+  expect(thread.status).toBe(503);
+  expect(((await thread.json()) as { error: string }).error).toContain(
+    'no longer lets this Foundry run. Open the project in Kingdom and run its editor setup command again',
+  );
   expect(await f.link(path)).toMatchObject({ state: 'review', reviewCode: expect.any(String) });
   f.kingdom.approve(approver);
   expect(await f.settled(path)).toEqual({ state: 'linked', projectId });

@@ -409,7 +409,7 @@ export function mockKingdom(
             (item) => item.id === body.inquiryId && item.status === 'sent',
           );
           if (!inquiry) return refuse(404);
-          installation.inquiries = installation.inquiries.filter((item) => item !== inquiry);
+          inquiry.status = 'canceled';
           canceled.push(inquiry.id);
           push(installation);
           return data({ id: inquiry.id });
@@ -484,7 +484,8 @@ export function mockKingdom(
         const thumbprint = await prove(frame.proof, 'installationSocket').catch(() => undefined);
         const installation = thumbprint ? installations.get(thumbprint) : undefined;
         if (!installation || installation.revoked) {
-          ws.send(JSON.stringify({ type: 'installationRejected' }));
+          const type = installation ? 'installationRevoked' : 'installationRejected';
+          ws.send(JSON.stringify({ type }));
           return;
         }
         sockets.set(ws, thumbprint);
@@ -568,7 +569,7 @@ export function mockKingdom(
       return id;
     },
     /** A person answers the open ask to change a Signet. */
-    answerChange(status: 'approved' | 'denied') {
+    answerChange(status: 'approved' | 'denied' | 'canceled') {
       const installation = [...installations.values()].find(openChange);
       const inquiry = installation && openChange(installation);
       if (!inquiry) throw Error('No change is waiting for review');

@@ -29,7 +29,7 @@ import { shownError } from './shown-error';
 export const chorusLinkInputSchema = z
   .object({
     /** The folder whose threads get the Chorus's Wardens. */
-    path: z.string().max(500).refine(isAbsolute, 'path must be absolute'),
+    path: z.string().refine(isAbsolute, 'path must be absolute'),
     /** The Chorus, by its Kingdom resource id. */
     chorusId: z.uuid(),
     /** Who this Foundry belongs to in Kingdom: an owner key, its user left empty for whoever approves. */
@@ -163,10 +163,16 @@ export function makeChorusLinks({
     });
     return {
       review: { review: review.review, reviewCode: review.reviewCode },
-      decided: paired.then(async ({ signetId }) => {
-        await until(() => !!connections.at(input.url)?.holds(signetId));
-        return linkApproved(input);
-      }),
+      decided: paired.then(
+        async ({ signetId }) => {
+          await until(() => !!connections.at(input.url)?.holds(signetId));
+          return linkApproved(input);
+        },
+        (error) => {
+          if (Date.parse(review.expiresAt) > Date.now()) throw error;
+          throw Error('The code expired before anyone approved it. Run the command again.');
+        },
+      ),
       cancel: () => pairings.cancel(),
     };
   };
@@ -193,7 +199,7 @@ export function makeChorusLinks({
     });
     let isWithdrawn = false;
     const status = () => connection.inquiryStatus(inquiryId);
-    const isDeclined = () => isWithdrawn || status() === 'denied';
+    const isDeclined = () => isWithdrawn || status() === 'denied' || status() === 'canceled';
     return {
       review: { review: reviewUrl },
       ...(expiresAt ? { expiresAt } : {}),

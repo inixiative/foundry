@@ -23,6 +23,7 @@ import { linkChorus, projectFolder } from './setup-chorus';
 import { claudeProblem } from './setup-claude';
 import { ask, info, ok, warn } from './setup-console';
 import { addToHosts } from './setup-hosts';
+import { withoutPackageBins } from './setup-path';
 
 export const SETUP_USAGE = `foundry-acp setup [--chorus <id> --owner <owner> [--repository <owner/name>]] [--yes]
 
@@ -80,8 +81,9 @@ async function stablePackage(
     ))
   )
     throw Error(`Setup needs a stable install for hosts and launchd: run \`bun add -g ${spec}\``);
-  const added = await $`bun add -g ${spec}`.nothrow();
-  if (added.exitCode !== 0) throw Error(`bun add -g ${spec} failed`);
+  const added = await $`bun add -g ${spec}`.quiet().nothrow();
+  if (added.exitCode !== 0)
+    throw Error(`bun add -g ${spec} failed: ${added.stderr.toString().trim()}`);
   ok(`installed ${spec} (${globalDir})`);
   return { directory: globalDir, isNew: true };
 }
@@ -157,7 +159,6 @@ async function setUpDaemon(options: {
     workingDirectory,
     ...(program ? { program } : {}),
     port: PORT,
-    log: info,
   });
   ok(`Foundry is installed (logs: ${DAEMON_LOG_DIR}/foundry.out.log)`);
 }
@@ -181,6 +182,7 @@ export async function runSetup(args: string[]): Promise<number> {
     return 0;
   }
   if (process.platform !== 'darwin') throw Error('Foundry runs on macOS only for now.');
+  process.env.PATH = withoutPackageBins(process.env.PATH);
   const { chorus, owner } = values;
   if (!chorus !== !owner)
     throw Error('--chorus and --owner go together. Copy the whole command from Kingdom.');

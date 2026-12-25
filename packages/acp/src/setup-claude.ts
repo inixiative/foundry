@@ -11,5 +11,5 @@ export async function claudeProblem(): Promise<string | undefined> {
     return "Claude Code isn't installed. Install it from https://claude.com/claude-code, sign in, and run this command again.";
   return (await hasClaudeSubscription())
     ? undefined
-    : "Claude Code isn't signed in with a Claude subscription, which Foundry runs on; an API key won't do. Run `claude`, type /login, and run this command again.";
+    : "Foundry runs on a Claude subscription, and Claude Code didn't say it is signed in with one; an API key won't do. Run `claude`, type /login, and run this command again.";
 }

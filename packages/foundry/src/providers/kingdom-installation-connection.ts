@@ -189,7 +189,7 @@ export class KingdomInstallationConnection {
   }
   /** Whether Kingdom currently lists this Signet for this Installation. */
   holds(signetId: string) {
-    return this.current() && !!this.snapshot?.signetIds.has(signetId);
+    return this.isCurrent && !!this.snapshot?.signetIds.has(signetId);
   }
   get isRevoked() {
     return this.revoked;
@@ -202,7 +202,7 @@ export class KingdomInstallationConnection {
   grantsOf(signetId: string): readonly SignetGrant[] {
     return this.latest?.signets.find((signet) => signet.signetId === signetId)?.resources ?? [];
   }
-  /** Whether Kingdom has answered this Foundry since it started. */
+  /** Whether this connection has what Kingdom last said of this Foundry; nothing is kept once it is disconnected. */
   get reached(): boolean {
     return this.latest !== null;
   }
@@ -291,8 +291,8 @@ export class KingdomInstallationConnection {
   }
   /** Opens the socket; resolves once the first snapshot authorizes this Foundry, rejects if it does not in time. */
   async start(): Promise<void> {
+    const { keyFile } = await kingdomInstallation(this.options.configDir, this.url);
     if (!this.socket && !this.revoked) {
-      const { keyFile } = await kingdomInstallation(this.options.configDir, this.url);
       this.threadHost = this.options.host ? new ThreadHostExtension(this.options.host) : null;
       this.socket = new InstallationSocket({
         url: this.url,
@@ -343,7 +343,8 @@ export class KingdomInstallationConnection {
       this.pairing--;
     }
   }
-  private current() {
+  /** Whether what Kingdom last said still counts, whatever it lists. */
+  get isCurrent(): boolean {
     if (!this.snapshot || this.revoked) return false;
     return (
       !!this.socket?.connected ||

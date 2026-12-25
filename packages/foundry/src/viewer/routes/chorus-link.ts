@@ -20,7 +20,7 @@ export function registerChorusLinkRoutes(app: Hono, links: ReturnType<typeof mak
       ? c.json(state)
       : c.json(
           {
-            error: 'Another setup, or a restart of Foundry, ended this one. Run the command again.',
+            error: 'Another setup replaced this one, or Foundry restarted. Run the command again.',
           },
           404,
         );

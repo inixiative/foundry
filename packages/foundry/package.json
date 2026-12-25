@@ -26,7 +26,6 @@
     "start": "bun run src/start.ts"
   },
   "dependencies": {
-    "@anthropic-ai/claude-code": "^2.1.92",
     "@hono/bun": "^1.0.2",
     "@inixiative/agent-session": "^0.33.0",
     "@inixiative/archive": "^0.38.2",

@@ -141,7 +141,23 @@ test('Claude Code on an API key is refused before anything is installed, as Foun
       claude: `case "$1" in --version) echo 9.9.9;; *) echo '{"loggedIn":true,"authMethod":"${authMethod}"}';; esac`,
     });
   expect((await signedIn('claude.ai')).said).toEqual(['']);
-  expect((await signedIn('api_key')).said[0]).toStartWith(
-    "Claude Code isn't signed in with a Claude subscription",
+  expect((await signedIn('api_key')).said[0]).toStartWith('Foundry runs on a Claude subscription');
+});
+
+test("a package's own claude, put first on PATH by bunx, is not taken for this Mac's", async () => {
+  const folder = await temporary();
+  const bins = join(folder, 'node_modules/.bin');
+  await Bun.write(join(bins, 'claude'), '#!/bin/sh\necho 9.9.9\n');
+  await chmod(join(bins, 'claude'), 0o755);
+  const source = resolve(import.meta.dir, '../src/setup-path.ts');
+  const { said } = await step(
+    `claudeProblem((process.env.PATH = (await import(${JSON.stringify(source)})).withoutPackageBins(${JSON.stringify(`${bins}:`)} + process.env.PATH)))`,
+    folder,
+    {
+      file: 'setup-claude',
+      claude:
+        'case "$1" in --version) echo 9.9.9;; *) echo \'{"loggedIn":true,"authMethod":"claude.ai"}\';; esac',
+    },
   );
+  expect(said).toEqual(['']);
 });
