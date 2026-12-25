@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   authorizingServerOrigin,
   readPrivateJson,
@@ -15,6 +14,7 @@ import {
   writePrivateJson,
 } from '@inixiative/signet';
 import { z } from 'zod';
+import { writePrivateFile } from '../client/private-file';
 import {
   KingdomClient,
   type KingdomSelection,
@@ -149,7 +149,7 @@ export class KingdomAuthentication {
     // One resolver per binding directory across processes; a crashed holder's lock is reclaimed.
     await withHoldLock(directory, async () => {
       const bindingFile = join(directory, 'binding.json'),
-        credentialFile = join(directory, 'run-credential.json');
+        tokenFile = join(directory, 'run-token');
       let envelope: z.infer<typeof kingdomEnvelopeSchema>;
       if (existsSync(bindingFile)) {
         const stored = storedSchema.parse(await readPrivateJson(bindingFile));
@@ -181,13 +181,7 @@ export class KingdomAuthentication {
           throw Error('Kingdom Signet belongs to another owner');
         if (envelope.runtime !== runtime)
           throw Error('Kingdom selected a different native runtime');
-        const delegated = await client.delegate(envelope.id);
-        await writePrivateJson(credentialFile, {
-          url: source.url,
-          bindingId: envelope.id,
-          refreshCredential: delegated.secret,
-          expiresAt: delegated.expiresAt,
-        });
+        writePrivateFile(tokenFile, await client.renew(envelope.id));
         await writePrivateJson(bindingFile, { fingerprint, threadId, runtime, envelope });
       }
       if (Date.parse(envelope.expiresAt) <= Date.now())
@@ -202,15 +196,7 @@ export class KingdomAuthentication {
             runtime,
             mode: 'gateway',
             baseUrl: `${source.url}${envelope.gatewayPath}`,
-            credential: {
-              type: 'command',
-              command: process.execPath,
-              args: [
-                fileURLToPath(new URL('./kingdom-token-helper.ts', import.meta.url)),
-                credentialFile,
-              ],
-              refreshIntervalMs: 60000,
-            },
+            credential: { type: 'command', command: '/bin/cat', args: [tokenFile] },
           },
         ],
       });

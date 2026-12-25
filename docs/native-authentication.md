@@ -51,13 +51,13 @@ A command credential replaces the environment credential object:
 ```json
 {
   "type": "command",
-  "command": "/absolute/path/to/kingdom-token-helper",
-  "args": ["--integration", "2617c05a-f3c2-4f7d-9b29-603d1666908a"],
+  "command": "/absolute/path/to/token-helper",
+  "args": ["--account", "work"],
   "refreshIntervalMs": 300000
 }
 ```
 
-A custom executable must already exist and print the token expected by the CLI. Kingdom configuration uses Foundry's bundled `kingdom-token-helper.ts` automatically; manual gateway sources must supply their own helper. Arguments and paths are configuration, not secret storage; never put tokens in arguments. Foundry passes the refresh interval into the native helper configuration. It is a cache/refresh setting, not a guarantee that authentication can renew unattended. A helper must enforce the Integration's `autoRenew` policy and report required user interaction. The bundled Kingdom helper enforces the server's `autoRenew` policy for subsequent token issuance. Native-profile mode leaves native refresh behavior in the CLI and cannot promise to disable it through Kingdom.
+A custom executable must already exist and print the token expected by the CLI. For a Kingdom run Foundry writes the run's token to a private file and the helper prints that file; a manual gateway source supplies its own helper. Arguments and paths are configuration, not secret storage; never put tokens in arguments. Foundry passes the refresh interval into the native helper configuration. It is a cache/refresh setting, not a guarantee that authentication can renew unattended. A Kingdom run has one token for as long as the run lasts, so nothing renews it: Kingdom checks the run on every call, and ending the run or revoking the Signet stops the next one. Native-profile mode leaves native refresh behavior in the CLI and cannot promise to disable it through Kingdom.
 
 Refresh is distinct from buying capacity, consuming account resets or switching subscriptions. Passkey/MFA user presence cannot be replaced by a saved password bundle.
 

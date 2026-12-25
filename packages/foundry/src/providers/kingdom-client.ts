@@ -10,7 +10,6 @@ import {
   signetCredentialSchema,
 } from '@inixiative/signet';
 import { z } from 'zod';
-import { refreshSecretPattern, runSecretPattern } from './kingdom-secrets';
 
 /** The native harnesses whose subscription logins Kingdom holds and releases. */
 export const subscriptionRuntimeSchema = z.enum(['claude', 'codex', 'muse']);
@@ -106,7 +105,7 @@ export type KingdomRunEnvelope = z.infer<typeof kingdomEnvelopeSchema>;
 const RELEASE_PATH = '/api/v1/access/releaseSubscription';
 /** Whether Kingdom hands this run its login, for a provider whose calls can't go through Kingdom yet. */
 export const isReleasedRun = ({ gatewayPath }: KingdomRunEnvelope) => gatewayPath === RELEASE_PATH;
-/** Resolves, delegates and revokes native runs by presenting the Signet this Foundry's integration holds. */
+/** Resolves, renews and revokes native runs by presenting the Signet this Foundry's integration holds. */
 export class KingdomClient {
   private constructor(
     private signet: SignetClient,
@@ -141,15 +140,10 @@ export class KingdomClient {
       throw Error('Kingdom returned a mismatched run binding');
     return run;
   }
-  async delegate(bindingId: string) {
-    return z
-      .object({ secret: z.string().regex(refreshSecretPattern), expiresAt: z.string().datetime() })
-      .parse(await this.signet.post('delegateRun', { bindingId }));
-  }
   /** The token a run calls Kingdom's gateway with. It ends with the run. */
   async renew(bindingId: string) {
     return z
-      .object({ secret: z.string().regex(runSecretPattern) })
+      .object({ secret: z.string().regex(/^kingdom_run_[a-zA-Z0-9_-]{43}$/) })
       .parse(await this.signet.post('renewRun', { bindingId })).secret;
   }
   async revoke(bindingId: string) {
@@ -182,26 +176,4 @@ export class KingdomClient {
         await this.signet.post('reportCredentialRejected', { executionId, credentialVersion }),
       );
   }
-}
-
-/** Exchanges a run's delegated refresh credential for a short-lived run token; no Signet involved. */
-export async function refreshKingdomRun(url: string, refreshCredential: string, bindingId: string) {
-  const response = await fetch(`${authorizingServerOrigin(url)}/api/v1/access/refreshRun`, {
-    method: 'POST',
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${refreshCredential}` },
-    body: JSON.stringify({ bindingId }),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw Error(`Kingdom refreshRun failed (${response.status})`);
-  }
-  return z
-    .object({
-      id: z.string().uuid(),
-      secret: z.string().regex(runSecretPattern),
-      expiresAt: z.string().datetime(),
-    })
-    .parse(z.object({ data: z.unknown() }).parse(await response.json()).data);
 }

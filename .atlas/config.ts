@@ -160,7 +160,6 @@ export default defineConfig({
       partOf: 'feature:nativeAuth',
     },
     { include: `${FOUNDRY}/providers/{kingdom-*,signet-cli}.ts`, partOf: 'integration:kingdom' },
-    { include: `${FOUNDRY}/providers/kingdom-secrets.ts`, partOf: 'primitive:secrets' },
     {
       include: [
         `${FOUNDRY}/providers/typesafe*.ts`,

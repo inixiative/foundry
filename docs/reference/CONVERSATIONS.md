@@ -66,7 +66,7 @@ What outreach means (rulings, 2026-10-19):
 
 | Precedent | Primitive (where it runs) | What Kingdom holds |
 |---|---|---|
-| Foundry inference (`k/docs/foundry-integration.md`) | The native run, runtime profile and token helper (Foundry) | The `inference.create` Signet held by the Foundry integration, plus `RunBinding`, caps and usage |
+| Foundry inference (`k/docs/foundry-integration.md`) | The native run, its runtime profile and its token file (Foundry) | The `inference.create` Signet held by the Foundry integration, plus `RunBinding`, caps and usage |
 | Archive `sessions.write` (`k/docs/session-archives.md`) | Sessions, revisions and conflicts (Archive) | The Signet on `archiveLibrary`, the source check and usage. No stored sessions |
 | Archive sharing (`documents.read`) | The documents (Archive) | A Signet whose lens fixes `documentIds` and fields. Kingdom **relays** content (capped at 16,000 characters) and never stores it |
 | **Agent conversations** | The main thread and its wrapper: members, floor, depth, settings (Foundry) | A Signet on the thread's `conversation` resource with the member's permissions, the join request, the socket relay, presence and usage |
