@@ -1048,11 +1048,11 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
             ...(images.length ? { images: images.map((image) => image.id) } : {}),
             ...(session.steer ? { delivery: session.steer } : {}),
           });
-          turn.accepted = true;
+          turn.accept(sent.wardens);
           // Steered into the running turn: this prompt is answered when that turn ends.
           if (sent.steer?.steered) turn.steeredInto(session.turns.get(sent.steer.into));
-          turn.noWardens = sent.noWardens;
-          if (sent.noWardens) sayWardensAbsent(session, noWardensLine(sent.noWardens));
+          if (sent.wardens && sent.wardens !== 'asked')
+            sayWardensAbsent(session, noWardensLine(sent.wardens));
           // A cancel that arrived while the send was in flight could not name an accepted turn.
           if (turn.cancelRequested)
             void foundry.http

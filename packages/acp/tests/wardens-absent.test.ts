@@ -1,7 +1,8 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, jest, test } from 'bun:test';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
+import type { MessageWardens, StreamBufferSnapshot } from '@inixiative/foundry/client';
 import type { FoundryConfig } from '../../foundry/src/viewer/config';
 import { liveWatchFixture } from '../../foundry/tests/helpers/live-watch-fixture';
 import { TurnProjection } from '../src/turn';
@@ -131,4 +132,30 @@ test('a message no Warden answered says why; one a Warden answered clears it; on
   expect(heard.told).toEqual([undefined]);
   expect(heard.item).not.toHaveProperty('title');
   expect(asked({}).told).toEqual([]);
+});
+
+test('a message its Wardens keep waiting says so once; a quick, queued or unasked one does not', () => {
+  jest.useFakeTimers();
+  cleanup.push(() => void jest.useRealTimers());
+  const advice = { turnId: 't', phases: [{ phase: 'advice', record: { participants: [] } }] };
+  const waited = (
+    wardens: MessageWardens | undefined,
+    status: 'queued' | 'running',
+    quick = false,
+  ) => {
+    const updates: SessionUpdate[] = [];
+    const turn = new TurnProjection('t', 'th', (update) => updates.push(update));
+    turn.snapshot({ messageId: 't', status, activity: [] } as unknown as StreamBufferSnapshot);
+    turn.accept(wardens);
+    if (quick) turn.flowTurn(advice);
+    jest.advanceTimersByTime(60_000);
+    turn.flowTurn(advice);
+    return spoken(updates);
+  };
+  expect(waited('asked', 'running')).toEqual([
+    'Waiting for this project’s Wardens. After a quiet spell they can take a minute to start.\n\n',
+  ]);
+  expect(waited('asked', 'running', true)).toEqual([]);
+  expect(waited('asked', 'queued')).toEqual([]);
+  expect(waited(undefined, 'running')).toEqual([]);
 });

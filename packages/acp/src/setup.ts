@@ -23,7 +23,7 @@ import { linkChorus, projectFolder } from './setup-chorus';
 import { claudeProblem } from './setup-claude';
 import { ask, info, ok, warn } from './setup-console';
 import { addToHosts } from './setup-hosts';
-import { withoutPackageBins } from './setup-path';
+import { withoutBunxFolders } from './setup-path';
 
 export const SETUP_USAGE = `foundry-acp setup [--chorus <id> --owner <owner> [--repository <owner/name>]] [--yes]
 
@@ -182,7 +182,7 @@ export async function runSetup(args: string[]): Promise<number> {
     return 0;
   }
   if (process.platform !== 'darwin') throw Error('Foundry runs on macOS only for now.');
-  process.env.PATH = withoutPackageBins(process.env.PATH);
+  process.env.PATH = withoutBunxFolders(process.env.PATH);
   const { chorus, owner } = values;
   if (!chorus !== !owner)
     throw Error('--chorus and --owner go together. Copy the whole command from Kingdom.');

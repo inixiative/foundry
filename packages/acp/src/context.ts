@@ -47,6 +47,10 @@ export function unansweredOf(record: unknown): ContextSummary['unanswered'] {
 export const noWardensLine = ({ reason, fix }: NoWardens) =>
   `No Wardens in this thread: ${reason}.${fix ? ` ${fix}` : ''}`;
 
+/** Said when a message has waited longer than its Wardens take to answer: their Chorus stops when idle. */
+export const wardensAwaitedLine =
+  'Waiting for this project’s Wardens. After a quiet spell they can take a minute to start.';
+
 /** "The Wardens were not heard: …" for each call that brought nothing back. */
 export const unansweredLines = (unanswered: ContextSummary['unanswered']): string[] =>
   unanswered.map(

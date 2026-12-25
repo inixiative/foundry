@@ -4,14 +4,26 @@
  * @partOf feature:acp
  */
 import type { SessionUpdate, StopReason, ToolCallStatus } from '@agentclientprotocol/sdk';
-import type { LiveActivity, NoWardens, StreamBufferSnapshot } from '@inixiative/foundry/client';
-import { type ContextSummary, contextSummary, noWardensLine, unheardLine } from './context';
+import type {
+  LiveActivity,
+  MessageWardens,
+  StreamBufferSnapshot,
+} from '@inixiative/foundry/client';
+import {
+  type ContextSummary,
+  contextSummary,
+  noWardensLine,
+  unheardLine,
+  wardensAwaitedLine,
+} from './context';
 import { guardComments } from './guard';
 import { planEntries, toolKind, toolLocations, toolTitle } from './tools';
 
 /** How long a finished turn seen only in a snapshot waits for its own terminal before settling from the snapshot. */
 const TERMINAL_GRACE_MS = 1_000;
 const JOURNAL_WAIT_MS = 2_000;
+/** Running Wardens answer within 8 s (p95); a Chorus that has to start takes 10 to 50 s. */
+const WARDENS_WAIT_MS = 15_000;
 
 export class TurnFailedError extends Error {
   constructor(
@@ -34,10 +46,12 @@ const status = (state: LiveActivity['state']): ToolCallStatus =>
 export class TurnProjection {
   readonly done: Promise<StopReason>;
   cancelRequested = false;
-  /** Why the thread has no Wardens, as the daemon said when it took the turn. */
-  noWardens: NoWardens | undefined;
   /** The daemon accepted the turn; from here a snapshot without it means it was lost. */
   accepted = false;
+  /** The turn's Wardens, as the daemon said when it took the turn. */
+  private wardens: MessageWardens | undefined;
+  private running = false;
+  private wardensWait: ReturnType<typeof setTimeout> | null = null;
   private settled = false;
   private streamed = false;
   private contextClosed = false;
@@ -85,16 +99,41 @@ export class TurnProjection {
     });
   }
 
+  accept(wardens: MessageWardens | undefined): void {
+    this.accepted = true;
+    this.wardens = wardens;
+    this.awaitWardens();
+  }
+
+  /** A running turn asks its Wardens first: say so in the thread when they keep it waiting. */
+  private awaitWardens(): void {
+    if (this.wardens !== 'asked' || !this.running || this.closing || this.contextClosed) return;
+    this.wardensWait ??= setTimeout(
+      () =>
+        this.emit({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: `${wardensAwaitedLine}\n\n` },
+        }),
+      WARDENS_WAIT_MS,
+    );
+  }
+
+  private stopAwaitingWardens(): void {
+    if (this.wardensWait) clearTimeout(this.wardensWait);
+  }
+
   private closeContext(): void {
     if (this.contextClosed) return;
     this.contextClosed = true;
+    this.stopAwaitingWardens();
+    const noWardens = this.wardens === 'asked' ? undefined : this.wardens;
     const summary = this.summary;
     const unheard = unheardLine(summary);
     if (!this.streamed && (unheard || summary?.participants.length)) this.onWardensAsked?.(unheard);
     this.emit({
       sessionUpdate: 'tool_call_update',
       toolCallId: this.contextId,
-      ...(this.noWardens ? { title: 'Foundry: no Wardens' } : {}),
+      ...(noWardens ? { title: 'Foundry: no Wardens' } : {}),
       ...(unheard ? { title: 'Foundry: Wardens not heard' } : {}),
       status: 'completed',
       content: [
@@ -102,8 +141,8 @@ export class TurnProjection {
           type: 'content',
           content: {
             type: 'text',
-            text: this.noWardens
-              ? noWardensLine(this.noWardens)
+            text: noWardens
+              ? noWardensLine(noWardens)
               : (summary?.text ?? 'No advice was recorded for this turn.'),
           },
         },
@@ -234,6 +273,10 @@ export class TurnProjection {
         );
       return;
     }
+    if (turn.status === 'running') {
+      this.running = true;
+      this.awaitWardens();
+    }
     for (const row of turn.activity) this.activity(row);
     if (turn.status !== 'completed' && turn.status !== 'failed') return;
     this.fallback ??= setTimeout(() => {
@@ -290,6 +333,7 @@ export class TurnProjection {
 
   /** The route and advice rows are durable before the executor runs; read them from the journal once. */
   private closeFromJournal(): Promise<void> {
+    this.stopAwaitingWardens();
     this.closing ??= (async () => {
       if (!this.contextClosed && !this.summary && this.journal) {
         const detail = await Promise.race([

@@ -30,7 +30,7 @@ export async function projectFolder(repositories: readonly string[]): Promise<st
     if (!found) warn(`${folder} is not a Git checkout.`);
     else {
       warn(
-        `${folder} is a checkout of ${found.join(', ') || 'no remote repository'}, but this project in Kingdom is ${wanted.join(', ')}.`,
+        `${folder} ${found.length ? `is a checkout of ${found.join(', ')}` : 'has no remote repository'}, but this project in Kingdom is ${wanted.join(', ')}.`,
       );
       if (await ask('Use this folder anyway?', false)) return folder;
     }

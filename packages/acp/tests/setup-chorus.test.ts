@@ -151,7 +151,7 @@ test("a package's own claude, put first on PATH by bunx, is not taken for this M
   await chmod(join(bins, 'claude'), 0o755);
   const source = resolve(import.meta.dir, '../src/setup-path.ts');
   const { said } = await step(
-    `claudeProblem((process.env.PATH = (await import(${JSON.stringify(source)})).withoutPackageBins(${JSON.stringify(`${bins}:`)} + process.env.PATH)))`,
+    `claudeProblem((process.env.PATH = (await import(${JSON.stringify(source)})).withoutBunxFolders(${JSON.stringify(`${bins}:`)} + process.env.PATH)))`,
     folder,
     {
       file: 'setup-claude',

@@ -41,7 +41,7 @@ import { forgetSharedRoleViews } from '../prompts/instruction-stack';
 import { makeChorusLinks } from '../providers/chorus-links';
 import {
   type ChorusHostState,
-  type NoWardens,
+  type MessageWardens,
   type ProjectChorusStatus,
   projectChorusStatus,
 } from '../providers/chorus-remotes';
@@ -837,15 +837,16 @@ export function createViewer(config: ViewerConfig) {
       projectChorusStatus(configStore.config.projects[projectId]?.chorus?.enabled === true, {
         reason: 'this viewer is not connected to a running Foundry',
       }));
-  /** Why a thread has no Wardens and what to do; none when it has, or when nobody here asked for them. */
-  const noWardens = (threadId: string): NoWardens | undefined => {
+  /** Whether a message's Wardens are asked, or why there are none; nothing when nobody here turned them on. */
+  const messageWardens = (threadId: string): MessageWardens | undefined => {
     const projectId = directory.get(threadId)?.meta.projectId;
     const project = projectId ? configStore.config.projects[projectId] : undefined;
     if (project?.chorus?.enabled === false) return undefined;
     if (!kingdom.size && !project?.kingdomProject) return undefined;
     if (!projectId) return noWardensForFolder;
     const { on, reason, fix } = chorusStatus(projectId);
-    return on || !reason ? undefined : { reason, ...(fix ? { fix } : {}) };
+    if (on) return 'asked';
+    return reason ? { reason, ...(fix ? { fix } : {}) } : undefined;
   };
   const { turns, fork, createThread } = registerRuntimeRoutes(app, {
     modelSuccession,
@@ -853,7 +854,7 @@ export function createViewer(config: ViewerConfig) {
     ...(config.workerSessions ? { workerSessions: config.workerSessions } : {}),
     restartGate: restartRoll,
     threadLaunch,
-    noWardens,
+    messageWardens,
     harness,
     eventStream,
     interventions,

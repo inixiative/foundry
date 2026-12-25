@@ -38,6 +38,9 @@ export interface NoWardens {
   readonly fix?: string;
 }
 
+/** A message's Wardens: they are asked about it, or the thread has none. */
+export type MessageWardens = 'asked' | NoWardens;
+
 /** `ChorusRemoteOrReason` as the viewer and the doctor show it. */
 export interface ProjectChorusStatus {
   readonly on: boolean;

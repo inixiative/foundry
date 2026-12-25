@@ -7,7 +7,7 @@ import type { ActionPrompt } from '@inixiative/foundry-core';
 import type { FeedbackView } from '../feedback/view';
 import type { MessageSummary } from '../persistence/local-session-store';
 import type { ChorusLinkAsk, ChorusLinkState } from '../providers/chorus-links';
-import type { NoWardens } from '../providers/chorus-remotes';
+import type { MessageWardens } from '../providers/chorus-remotes';
 import type { ThreadLaunchPatch } from '../providers/thread-launch';
 import type { ChorusHostsHealth, ProjectChorusHealth } from '../viewer/chorus-hosts-health';
 import type { threadToJSON } from '../viewer/http-helpers';
@@ -228,8 +228,8 @@ export class FoundryClient {
     steer?:
       | { steered: true; into: string; native: 'steered' | 'unknown' }
       | { steered: false; reason: string };
-    /** Why the thread has no Wardens and what to do, when it should have them. */
-    noWardens?: NoWardens;
+    /** Whether the message's Wardens are asked, or why the thread has none. */
+    wardens?: MessageWardens;
   }> {
     return this.request('POST', '/api/messages/send', turn);
   }
