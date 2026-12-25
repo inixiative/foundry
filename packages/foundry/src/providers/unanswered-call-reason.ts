@@ -13,6 +13,8 @@ type Unanswered = Exclude<ChorusCallOutcome<ChorusOperation>, { readonly ok: tru
 const plainWords: Partial<Record<ChorusRefusal | ChorusFailure['failure'], string>> = {
   chorus_warming: 'the Chorus is still starting, so try again in a minute',
   chorus_unavailable: "the project's Chorus isn't running, so check it on the project in Kingdom",
+  no_grant:
+    "Kingdom doesn't let this Foundry use the project's Chorus, so check on the project in Kingdom that it is on and that you still have access",
   unknown_project: 'this project has no Wardens yet, and they answer once Oracle has written them',
   timeout:
     "the project's Chorus didn't answer in time, so check it on the project in Kingdom if this goes on",
