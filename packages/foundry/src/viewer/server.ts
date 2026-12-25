@@ -843,7 +843,13 @@ export function createViewer(config: ViewerConfig) {
       config: () => configStore.config,
       update: (edit, author) => configStore.update(edit, undefined, author),
       store: localStore,
-      busy: (threadId) => turns.hasTurns(threadId) || runningTasks.runningCount(threadId) > 0,
+      // A run held across a restart is still working: the first tick comes before it resumes. One
+      // whose thread didn't load can't resume, so it never holds up the next run.
+      busy: (threadId) =>
+        turns.hasTurns(threadId) ||
+        runningTasks.runningCount(threadId) > 0 ||
+        (!!directory.get(threadId) &&
+          localStore.heldForRestart().some((held) => held.threadId === threadId)),
       ...makeScheduleRunThreads({
         threads: () => directory.all(),
         thread: (threadId) => directory.get(threadId),
