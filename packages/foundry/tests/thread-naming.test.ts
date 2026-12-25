@@ -84,7 +84,7 @@ test('work content: greetings and filler carry none; a short request does', () =
     'hey how are you doing today?',
   ])
     expect({ text, work: hasWorkContent(text) }).toEqual({ text, work: false });
-  for (const text of ['fix it', 'add dark mode', 'ZLT-42', 'why does login fail?'])
+  for (const text of ['fix it', 'add dark mode', 'ACM-42', 'why does login fail?'])
     expect({ text, work: hasWorkContent(text) }).toEqual({ text, work: true });
 });
 

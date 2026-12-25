@@ -114,13 +114,13 @@ test('missing credentials, invalid request, and denied capability never contact 
 test('uses a named per-account environment credential and pinned model', async () => {
   const c = client(
     async (_url, init) => {
-      expect((init.headers as Record<string, string>).Authorization).toBe('Bearer ue-key');
+      expect((init.headers as Record<string, string>).Authorization).toBe('Bearer acme-key');
       expect(JSON.parse(init.body as string).model).toBe('jev-1.13.0');
       return Response.json(result());
     },
     {
-      apiKeyEnv: 'UE_TYPESAFE_API_KEY',
-      environment: { UE_TYPESAFE_API_KEY: 'ue-key' },
+      apiKeyEnv: 'ACME_TYPESAFE_API_KEY',
+      environment: { ACME_TYPESAFE_API_KEY: 'acme-key' },
       model: 'jev-1.13.0',
     },
   );

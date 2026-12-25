@@ -18,7 +18,7 @@ import {
 /** One piece of written review, with what it was about. */
 export interface ReviewMoment {
   readonly id: string;
-  /** Where it was written, e.g. `PR #2116 (CHANGES_REQUESTED review, inline)` or `ZLT-4321 comment`. */
+  /** Where it was written, e.g. `PR #42 (CHANGES_REQUESTED review, inline)` or `ACM-4321 comment`. */
   readonly where: string;
   /** What the work was: PR title and description, or the issue's title and description. */
   readonly work: string;
@@ -56,7 +56,7 @@ export interface ReviewReading {
 
 /**
  * Words a reuse finding almost always carries. A change-request review is read whole; everything else
- * is read only when it matches (the method of Zealot's core-primitives findings, ZLT-5638).
+ * is read only when it matches.
  */
 export const REUSE_HINT =
   /\b(?:already (?:exists?|have|has|does|handles?|in|imported|installed|there)|existing|exists|re-?use|reimplement\w*|re-implement\w*|hand-?roll\w*|hand-?written|duplicat\w*|copy|copies|copied|parallel|second (?:copy|version|implementation)|third (?:copy|type system)|instead of|port(?:ed|ing)? (?:from|it|this|the)|from (?:the )?template|template'?s|primitive|extend(?:ing)? (?:the|it)|use (?:the |our )?[`\w]|we have|there'?s (?:a|an|already)|same (?:shape|thing|as)|like \w+ does|convention|pattern|wrapper|shared|generic|lodash|helper|util|registry|consolidate|fold (?:into|it)|one place|single source)\b/i;

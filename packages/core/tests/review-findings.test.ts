@@ -65,13 +65,13 @@ test('reviewFindingMessages carries the work, the code and the reply', () => {
     },
     {
       id: 'x2',
-      where: 'ZLT-1 issue',
-      work: 'ZLT-1: Add rewards',
+      where: 'ACM-1 issue',
+      work: 'ACM-1: Add rewards',
       text: 'build on withRule',
       mode: 'directive',
     },
   ]);
-  expect(user!.content).toContain('## x2\nWhere: ZLT-1 issue\nMode: directive');
+  expect(user!.content).toContain('## x2\nWhere: ACM-1 issue\nMode: directive');
   expect(user!.content).not.toContain('## x1\nWhere: repo PR #1 (inline)\nMode');
   expect(system!.content).toContain('ALREADY EXISTS');
   expect(user!.content).toContain('## x1');

@@ -34,7 +34,7 @@ export type WardenProbeTrigger = 'user-message' | 'agent-action';
 export interface WardenProbe {
   readonly id: string;
   readonly kind: 'positive' | 'negative';
-  /** Which context's Wardens may see it (UserEvidence probes only ever see the UserEvidence ladder). */
+  /** Which context's Wardens may see it (a probe only ever sees its own context's ladder). */
   readonly ctx: string;
   readonly project?: string;
   /** Where the Prospector found it: a session, a GitHub PR review, a Linear issue. Absent means session. */
