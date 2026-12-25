@@ -16,13 +16,18 @@ const plainWords: Partial<Record<ChorusRefusal | ChorusFailure['failure'], strin
   unknown_project: 'this project has no Wardens yet, and they answer once Oracle has written them',
   timeout:
     "the project's Chorus didn't answer in time, so check it on the project in Kingdom if this goes on",
+  unreachable: "Kingdom couldn't be reached, so check your internet connection if this goes on",
 };
+
+/** Bun ends a lost connection's error with advice for whoever wrote the fetch. */
+const withoutFetchAdvice = (message: string) =>
+  message.replace(/\.? For more information, pass `verbose.*$/s, '');
 
 /** A `chorus.*` call that brought nothing back, in words, with its code and the message that came with it. */
 export function unansweredCallReason(outcome: Unanswered): string {
   if (!('refusal' in outcome)) {
     const words = plainWords[outcome.failure];
-    return words ? `${words} (${outcome.message})` : outcome.message;
+    return words ? `${words} (${withoutFetchAdvice(outcome.message)})` : outcome.message;
   }
   const { refusal, message } = outcome;
   const code = message && message !== refusal ? `${refusal}: ${message}` : refusal;

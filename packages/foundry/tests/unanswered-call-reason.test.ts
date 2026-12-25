@@ -1,0 +1,20 @@
+// Why the Wardens were not heard, as the person in the editor reads it.
+
+import { expect, test } from 'bun:test';
+import { unansweredCallReason } from '../src/providers/unanswered-call-reason';
+
+test('a lost connection and a stopped Chorus are said in plain words, with what came with them', () => {
+  expect(
+    unansweredCallReason({
+      ok: false,
+      failure: 'unreachable',
+      message:
+        'Kingdom at kingdom:kingdom.example unreachable: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()',
+    }),
+  ).toBe(
+    "Kingdom couldn't be reached, so check your internet connection if this goes on (Kingdom at kingdom:kingdom.example unreachable: ECONNRESET: The socket connection was closed unexpectedly)",
+  );
+  expect(
+    unansweredCallReason({ ok: false, refusal: 'chorus_unavailable', message: 'host_offline' }),
+  ).toStartWith("the project's Chorus isn't running, so check it on the project in Kingdom");
+});
