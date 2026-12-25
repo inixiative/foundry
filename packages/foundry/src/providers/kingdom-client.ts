@@ -103,6 +103,9 @@ export const kingdomLimitReadingSchema = z
 export type KingdomLimitReading = z.infer<typeof kingdomLimitReadingSchema>;
 export type KingdomSelection = z.infer<typeof kingdomSelectionSchema>;
 export type KingdomRunEnvelope = z.infer<typeof kingdomEnvelopeSchema>;
+const RELEASE_PATH = '/api/v1/access/releaseSubscription';
+/** Whether Kingdom hands this run its login, for a provider whose calls can't go through Kingdom yet. */
+export const isReleasedRun = ({ gatewayPath }: KingdomRunEnvelope) => gatewayPath === RELEASE_PATH;
 /** Resolves, delegates and revokes native runs by presenting the Signet this Foundry's integration holds. */
 export class KingdomClient {
   private constructor(
@@ -129,15 +132,12 @@ export class KingdomClient {
         ...(spreadId ? { spreadId } : {}),
       }),
     );
-    const expected =
-      run.authentication === 'subscription'
-        ? '/api/v1/access/releaseSubscription'
-        : `/api/v1/access/gateway/${run.id}${run.runtime === 'codex' ? '/v1' : ''}`;
-    if (
-      run.gatewayPath !== expected ||
-      run.runId !== runId ||
-      run.signetEnrollmentId !== this.enrollmentId
-    )
+    const gatewayPath = `/api/v1/access/gateway/${run.id}${run.runtime === 'codex' ? '/v1' : ''}`;
+    // why: which logins go through Kingdom is Kingdom's to say, so moving one there needs no new Foundry
+    const isKingdoms =
+      run.gatewayPath === gatewayPath ||
+      (run.authentication === 'subscription' && isReleasedRun(run));
+    if (!isKingdoms || run.runId !== runId || run.signetEnrollmentId !== this.enrollmentId)
       throw Error('Kingdom returned a mismatched run binding');
     return run;
   }
@@ -145,6 +145,12 @@ export class KingdomClient {
     return z
       .object({ secret: z.string().regex(refreshSecretPattern), expiresAt: z.string().datetime() })
       .parse(await this.signet.post('delegateRun', { bindingId }));
+  }
+  /** The token a run calls Kingdom's gateway with. It ends with the run. */
+  async renew(bindingId: string) {
+    return z
+      .object({ secret: z.string().regex(runSecretPattern) })
+      .parse(await this.signet.post('renewRun', { bindingId })).secret;
   }
   async revoke(bindingId: string) {
     await this.signet.post('revokeRun', { bindingId });

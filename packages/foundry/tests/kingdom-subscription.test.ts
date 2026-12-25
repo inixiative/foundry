@@ -45,6 +45,7 @@ const temporary = async () => {
   return directory;
 };
 
+const runToken = `kingdom_run_${'r'.repeat(43)}`;
 const setupToken = `sk-ant-oat01-${'a'.repeat(40)}`;
 /** An opaque Muse bearer, as Meta's device sign-in returns it (no refresh token, no expiry). */
 const museToken = `muse-${'m'.repeat(40)}`;
@@ -53,7 +54,12 @@ async function kingdomWithLogin(
   runtime: 'claude' | 'codex' | 'muse',
   userClaudeDirectory?: string,
   userCodexDirectory?: string,
-  muse: {
+  {
+    isProxied = false,
+    ...muse
+  }: {
+    /** Kingdom signs this login's calls itself, so it answers its gateway's address. */
+    isProxied?: boolean;
     userConfigDirectory?: string;
     museStatus?: ConstructorParameters<typeof KingdomSubscriptionAuthentication>[0]['museStatus'];
     warn?: (message: string) => void;
@@ -66,6 +72,7 @@ async function kingdomWithLogin(
     capacityId = Bun.randomUUIDv7();
   const calls: { action: string; body: Record<string, unknown> }[] = [];
   const executionIds: string[] = [];
+  let refusesReleases = false;
   const kingdom = mockKingdom({
     onSignet: (action, body, presented) => {
       calls.push({ action, body });
@@ -82,9 +89,13 @@ async function kingdomWithLogin(
           runtime,
           authentication: 'subscription',
           expiresAt: new Date(Date.now() + 3600000).toISOString(),
-          gatewayPath: '/api/v1/access/releaseSubscription',
+          gatewayPath: isProxied
+            ? `/api/v1/access/gateway/${bindingId}${runtime === 'codex' ? '/v1' : ''}`
+            : '/api/v1/access/releaseSubscription',
         };
+      if (action === 'renewRun') return { secret: runToken };
       if (action === 'releaseSubscription') {
+        if (refusesReleases) return Response.json({}, { status: 403 });
         const executionId = Bun.randomUUIDv7();
         executionIds.push(executionId);
         return {
@@ -126,6 +137,9 @@ async function kingdomWithLogin(
     ...muse,
   });
   return {
+    refuseReleases: () => {
+      refusesReleases = true;
+    },
     executionIds,
     directory,
     auth,
@@ -182,6 +196,71 @@ test('a Kingdom-capacity Claude thread runs on the released login, in memory, in
     'releaseSubscription',
   ]);
   expect(() => again.launch(['claude', '--settings', '{}'], {})).toThrow('override refused');
+});
+
+test('a login Kingdom keeps never reaches the machine: Claude calls Kingdom with its run’s token', async () => {
+  const { directory, auth, calls, bindingId, loginId, kingdom } = await kingdomWithLogin(
+    'claude',
+    undefined,
+    undefined,
+    { isProxied: true },
+  );
+  const launch = await auth.prepare('thread-1', 'claude');
+  expect(calls.map((call) => call.action)).toEqual(['resolveRun', 'renewRun']);
+  expect(calls[1]!.body).toEqual({ bindingId });
+  expect(launch.bindingId).toBe(`thread-1:kingdom:${loginId}`);
+  const child = launch.launch(['claude', '-p'], {}, { sources: 'user', cwd: directory });
+  const address = `${kingdom.url}/api/v1/access/gateway/${bindingId}`;
+  expect(child.env).toMatchObject({
+    ANTHROPIC_BASE_URL: address,
+    CLAUDE_CODE_OAUTH_TOKEN: runToken,
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
+  });
+  launch.observeLimits?.({
+    runtime: 'claude',
+    source: 'stream',
+    observedAt: Date.now(),
+    windows: [{ id: 'five_hour', usedPercent: 10 }],
+  });
+  await Bun.sleep(50);
+  expect(calls.map((call) => call.action)).not.toContain('reportSubscriptionLimits');
+  launch.release();
+});
+
+test('two Codex threads on one proxied login each keep their own run’s address', async () => {
+  const { directory, auth, bindingId, loginId, kingdom } = await kingdomWithLogin(
+    'codex',
+    undefined,
+    undefined,
+    { isProxied: true },
+  );
+  const launch = await auth.prepare('thread-1', 'codex');
+  const child = launch.launch(['codex', 'app-server'], {});
+  const home = join(directory, 'subscriptions', loginId, 'codex');
+  const address = `${kingdom.url}/api/v1/access/gateway/${bindingId}/v1`;
+  expect(child.argv.at(-1)).toBe('app-server');
+  expect(child.argv.join(' ')).toContain(`base_url="${address}"`);
+  expect(child.argv.join(' ')).not.toContain(runToken);
+  expect(child.env.FOUNDRY_GATEWAY_TOKEN).toBe(runToken);
+  // The home is every thread's on this login, so nothing of one run is written there.
+  expect(await readFile(join(home, 'config.toml'), 'utf8')).not.toContain('gateway');
+  expect(existsSync(join(home, 'auth.json'))).toBe(false);
+  launch.release();
+});
+
+test('a Muse run at Kingdom’s own address is refused, so its token never goes to Meta', async () => {
+  const { auth, calls } = await kingdomWithLogin('muse', undefined, undefined, { isProxied: true });
+  await expect(auth.prepare('thread-1', 'muse')).rejects.toThrow('update Foundry');
+  expect(calls.map((call) => call.action)).toEqual(['resolveRun']);
+});
+
+test('a run Kingdom moved to its own address since is resolved again by the next launch', async () => {
+  const { auth, calls, refuseReleases } = await kingdomWithLogin('claude');
+  (await auth.prepare('thread-1', 'claude')).release();
+  refuseReleases();
+  await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
+  await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
+  expect(calls.filter((call) => call.action === 'resolveRun')).toHaveLength(2);
 });
 
 test('a pool main thread loads the user’s own setup into the login’s home, under the guard', async () => {
