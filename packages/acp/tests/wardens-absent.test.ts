@@ -2,7 +2,11 @@ import { afterEach, expect, jest, test } from 'bun:test';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
-import type { MessageWardens, StreamBufferSnapshot } from '@inixiative/foundry/client';
+import type {
+  LiveActivity,
+  MessageWardens,
+  StreamBufferSnapshot,
+} from '@inixiative/foundry/client';
 import type { FoundryConfig } from '../../foundry/src/viewer/config';
 import { liveWatchFixture } from '../../foundry/tests/helpers/live-watch-fixture';
 import { TurnProjection } from '../src/turn';
@@ -134,28 +138,44 @@ test('a message no Warden answered says why; one a Warden answered clears it; on
   expect(asked({}).told).toEqual([]);
 });
 
-test('a message its Wardens keep waiting says so once; a quick, queued or unasked one does not', () => {
+const row = (kind: LiveActivity['kind']) =>
+  ({ id: kind, kind, admissionId: '', text: 'x' }) as LiveActivity;
+
+test('a message its Wardens keep waiting says so once; any other one does not', () => {
   jest.useFakeTimers();
   cleanup.push(() => void jest.useRealTimers());
   const advice = { turnId: 't', phases: [{ phase: 'advice', record: { participants: [] } }] };
   const waited = (
-    wardens: MessageWardens | undefined,
-    status: 'queued' | 'running',
-    quick = false,
+    early: (turn: TurnProjection) => void = () => {},
+    wardens: MessageWardens | undefined = 'asked',
+    status: 'queued' | 'running' = 'running',
   ) => {
     const updates: SessionUpdate[] = [];
     const turn = new TurnProjection('t', 'th', (update) => updates.push(update));
     turn.snapshot({ messageId: 't', status, activity: [] } as unknown as StreamBufferSnapshot);
     turn.accept(wardens);
-    if (quick) turn.flowTurn(advice);
+    early(turn);
     jest.advanceTimersByTime(60_000);
     turn.flowTurn(advice);
     return spoken(updates);
   };
-  expect(waited('asked', 'running')).toEqual([
-    'Waiting for this project’s Wardens. After a quiet spell they can take a minute to start.\n\n',
-  ]);
-  expect(waited('asked', 'running', true)).toEqual([]);
-  expect(waited('asked', 'queued')).toEqual([]);
-  expect(waited(undefined, 'running')).toEqual([]);
+  const line =
+    'Waiting for this project’s Wardens. After a quiet spell they can take a minute to start.\n\n';
+  expect(waited()).toEqual([line]);
+  expect(waited((turn) => turn.activity(row('steer')))).toEqual([line]);
+  expect(waited((turn) => turn.flowTurn(advice))).toEqual([]);
+  expect(waited((turn) => turn.activity(row('thought')))).toEqual([]);
+  expect(
+    waited((turn) => {
+      turn.cancelRequested = true;
+    }),
+  ).toEqual([]);
+  expect(waited(undefined, 'asked', 'queued')).toEqual([]);
+  expect(waited(undefined, { reason: 'switched off' })).toEqual([]);
+});
+
+test('a message steered into a turn is not shown as a tool', () => {
+  const updates: SessionUpdate[] = [];
+  new TurnProjection('t', 'th', (update) => updates.push(update)).activity(row('steer'));
+  expect(updates).toEqual([]);
 });

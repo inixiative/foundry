@@ -22,7 +22,7 @@ import { planEntries, toolKind, toolLocations, toolTitle } from './tools';
 /** How long a finished turn seen only in a snapshot waits for its own terminal before settling from the snapshot. */
 const TERMINAL_GRACE_MS = 1_000;
 const JOURNAL_WAIT_MS = 2_000;
-/** Running Wardens answer within 8 s (p95); a Chorus that has to start takes 10 to 50 s. */
+/** Running Wardens answer within 8 s (p95); a Chorus that has to start took 12 to 56 s. */
 const WARDENS_WAIT_MS = 15_000;
 
 export class TurnFailedError extends Error {
@@ -108,14 +108,13 @@ export class TurnProjection {
   /** A running turn asks its Wardens first: say so in the thread when they keep it waiting. */
   private awaitWardens(): void {
     if (this.wardens !== 'asked' || !this.running || this.closing || this.contextClosed) return;
-    this.wardensWait ??= setTimeout(
-      () =>
-        this.emit({
-          sessionUpdate: 'agent_message_chunk',
-          content: { type: 'text', text: `${wardensAwaitedLine}\n\n` },
-        }),
-      WARDENS_WAIT_MS,
-    );
+    this.wardensWait ??= setTimeout(() => {
+      if (this.cancelRequested) return;
+      this.emit({
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: `${wardensAwaitedLine}\n\n` },
+      });
+    }, WARDENS_WAIT_MS);
   }
 
   private stopAwaitingWardens(): void {
@@ -200,7 +199,9 @@ export class TurnProjection {
   }
 
   activity(row: LiveActivity, appended?: string): void {
-    if (this.settled) return;
+    // A steered message is the host's own prompt, which it already shows.
+    if (this.settled || row.kind === 'steer') return;
+    this.output();
     if (row.kind === 'thought') {
       const prior = this.thoughts.get(row.id) ?? '';
       const next = row.text ?? '';
@@ -231,7 +232,6 @@ export class TurnProjection {
     const title = toolTitle(row.toolName ?? 'Tool', row.input);
     const kind = toolKind(row.toolName ?? '');
     if (known === undefined) {
-      this.output();
       this.tools.set(row.id, row.state);
       if (row.callId) this.calls.set(row.callId, row.id);
       this.emit({
@@ -326,7 +326,7 @@ export class TurnProjection {
     });
   }
 
-  /** The executor has produced output, so its route and advice rows are sealed: complete the context item now. */
+  /** The executor has done something, so its route and advice rows are sealed: complete the context item now. */
   private output(): void {
     if (!this.contextClosed) void this.closeFromJournal();
   }

@@ -89,9 +89,9 @@ async function stablePackage(
 }
 
 /** A bun path that survives upgrades (Homebrew's Cellar path does not): bun's own, else the one on PATH. */
-function stableBun(): string {
+export function stableBun(): string {
   const own = join(process.env.BUN_INSTALL ?? join(homedir(), '.bun'), 'bin', 'bun');
-  return existsSync(own) ? own : (Bun.which('bun') ?? process.execPath);
+  return existsSync(own) ? own : (Bun.which('bun', { PATH: process.env.PATH }) ?? process.execPath);
 }
 
 /** Where `@inixiative/foundry` resolves from the given foundry-acp install. */

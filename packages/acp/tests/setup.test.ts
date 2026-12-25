@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stableBun } from '../src/setup';
 import { addToHost, setupHosts, withFoundry } from '../src/setup-hosts';
+import { withoutBunxFolders } from '../src/setup-path';
 
 const command = ['/opt/homebrew/bin/bun', '/x/foundry-acp/src/cli.ts'];
 const homes: string[] = [];
+const { PATH, BUN_INSTALL } = process.env;
 afterEach(async () => {
+  Object.assign(process.env, { PATH, BUN_INSTALL });
+  if (BUN_INSTALL === undefined) delete process.env.BUN_INSTALL;
   for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
 });
 
@@ -64,4 +69,18 @@ describe('adding Foundry to an editor', () => {
       'by hand',
     );
   });
+});
+
+test('the bun written into launchd and the editors is not the one bunx keeps in a temporary folder', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'foundry-bun-'));
+  homes.push(home);
+  const [temporary, installed] = [join(home, 'bun-node-501-x'), join(home, 'bin')];
+  for (const directory of [temporary, installed]) {
+    await mkdir(directory);
+    await Bun.write(join(directory, 'bun'), '#!/bin/sh\n');
+    await chmod(join(directory, 'bun'), 0o755);
+  }
+  process.env.BUN_INSTALL = join(home, 'none');
+  process.env.PATH = withoutBunxFolders(`${temporary}:${installed}`);
+  expect(stableBun()).toBe(join(installed, 'bun'));
 });
