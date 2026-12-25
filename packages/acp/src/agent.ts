@@ -25,6 +25,7 @@ import {
   defaultAcpLaunchPath,
   FoundryClient,
   FoundryHttpError,
+  type NoChorus,
   readAcpLaunch,
   type StreamBufferSnapshot,
   startDaemon,
@@ -34,6 +35,7 @@ import {
   type TurnAppend,
   type TurnTerminal,
 } from '@inixiative/foundry/client';
+import { noWardensLine } from './context';
 import { promptImages, promptText } from './prompt';
 import {
   clientMcpServers,
@@ -86,6 +88,8 @@ interface Session {
   launching: Promise<unknown>;
   /** The host's `steer` config option for this session; absent, the thread's setting decides. */
   steer?: SteerChoice;
+  /** Why this session has no Wardens, as last said in it. */
+  noWardens?: string;
 }
 
 const PERMISSION_OPTIONS: PermissionOption[] = [
@@ -334,11 +338,7 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
   const httpError = (error: unknown): never => {
     if (error instanceof RequestError) throw error;
     if (error instanceof FoundryHttpError) {
-      const recovery =
-        typeof error.body.recoveryUrl === 'string' && daemon
-          ? ` Reconnect at ${daemon.launch.endpoint.replace('127.0.0.1', 'localhost')}${error.body.recoveryUrl}`
-          : '';
-      throw RequestError.internalError(error.body, `Foundry: ${error.message}.${recovery}`);
+      throw RequestError.internalError(error.body, `Foundry: ${error.message}.`);
     }
     throw RequestError.internalError(undefined, `Foundry: ${(error as Error).message}`);
   };
@@ -349,6 +349,17 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
     session.outbox = session.outbox
       .then(() => target.notify('session/update', { sessionId: session.threadId, update }))
       .catch((error) => log(`session/update failed: ${(error as Error).message}`));
+  };
+
+  /** Says in the thread that it has no Wardens, or has them again: once, not on every turn. */
+  const sayWardens = (session: Session, noWardens: NoChorus | undefined) => {
+    if (session.noWardens === noWardens?.reason) return;
+    session.noWardens = noWardens?.reason;
+    const text = noWardens ? noWardensLine(noWardens) : 'The Wardens are back in this thread.';
+    send(session, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `${text}\n\n` },
+    });
   };
 
   /** Hold the session's thread and flow streams; every live turn of the session reads them. */
@@ -1040,7 +1051,8 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
           turn.accepted = true;
           // Steered into the running turn: this prompt is answered when that turn ends.
           if (sent.steer?.steered) turn.steeredInto(session.turns.get(sent.steer.into));
-          if (sent.settingUp) turn.settingUp();
+          turn.noWardens = sent.noWardens;
+          sayWardens(session, sent.noWardens);
           // A cancel that arrived while the send was in flight could not name an accepted turn.
           if (turn.cancelRequested)
             void foundry.http

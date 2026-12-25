@@ -14,7 +14,9 @@ import {
   writePrivateJson,
 } from '@inixiative/signet';
 import {
+  entitlementChangeRequestSchema,
   type HostedSignet,
+  type RegisteredResource,
   type RegistrationRequest,
   requestRegistrationSchema,
   type SignetGrant,
@@ -147,6 +149,8 @@ type Inquiry = {
   integrationId: string | null;
   signetId: string | null;
   deliverBefore: string | null;
+  /** What a `changeEntitlements` ask adds to its Signet once approved. */
+  add?: readonly RegisteredResource[];
 };
 type Installation = {
   installationId: string;
@@ -164,6 +168,7 @@ type Signet = {
   name: string;
   owner: OwnerRef;
   listed: boolean;
+  resources: SignetGrant[];
 };
 type Presented = { signetId: string; enrollmentId: string; integrationId: string; owner: OwnerRef };
 
@@ -181,6 +186,8 @@ export function mockKingdom(
     unreadable?: string;
     /** Approve every registration request as this owner shortly after it is made. */
     autoApprove?: string;
+    /** The Choruses it knows, by resource id, with the Kingdom project each serves. */
+    choruses?: Readonly<Record<string, string>>;
     onSignet?: (action: string, body: any, presented: Presented) => unknown;
   } = {},
 ) {
@@ -214,7 +221,7 @@ export function mockKingdom(
   const snapshotOf = (installation: Installation) => ({
     pending: installation.pending,
     declinedAt: installation.declinedAt,
-    inquiries: installation.inquiries,
+    inquiries: installation.inquiries.map(({ add, ...inquiry }) => inquiry),
     hostedSignetRequests: [],
     hostedSignets:
       options.listsHosted === false
@@ -236,9 +243,10 @@ export function mockKingdom(
           signet.listed &&
           integrations.get(signet.integrationId)?.thumbprint === installation.thumbprint,
       )
-      .map(({ signetId, name, owner }) => ({
+      .map(({ signetId, name, owner, resources }) => ({
         signetId,
         name,
+        resources,
         enrollmentId:
           [...enrollments.values()].findLast(
             (enrollment) =>
@@ -252,6 +260,28 @@ export function mockKingdom(
       if (thumbprint === installation.thumbprint)
         ws.send(JSON.stringify({ type: 'installation.snapshot', ...snapshotOf(installation) }));
   };
+  /** The grants a request for Choruses by id gives; other resources this mock does not track. */
+  const granted = (asked: readonly RegisteredResource[] = []): SignetGrant[] =>
+    asked.flatMap((ask) => {
+      if (!('resourceModel' in ask) || ask.resourceModel !== 'IntegrationResource') return [];
+      const externalId = options.choruses?.[ask.integrationResourceId];
+      if (!externalId) return [];
+      return [
+        {
+          id: Bun.randomUUIDv7(),
+          resourceModel: 'IntegrationResource' as const,
+          integrationResourceId: ask.integrationResourceId,
+          kind: 'chorus',
+          externalId,
+          integrationId: Bun.randomUUIDv7(),
+          full: true as const,
+        },
+      ];
+    });
+  const openChange = (installation: Installation) =>
+    installation.inquiries.find(
+      ({ type, status }) => type === 'changeEntitlements' && status === 'sent',
+    );
   const latest = () => {
     const pending = [...installations.values()].filter((item) => item.pending);
     if (!pending.length) throw Error('No registration is waiting for review');
@@ -382,6 +412,32 @@ export function mockKingdom(
           push(installation);
           return data({ id: inquiry.id });
         }
+        case 'requestEntitlementChange': {
+          const { signetId, add } = entitlementChangeRequestSchema.parse(body);
+          if (!signets.get(signetId)?.listed) return refuse(404);
+          if (openChange(installation)) return refuse(409);
+          const inquiry: Inquiry = {
+            id: Bun.randomUUIDv7(),
+            type: 'changeEntitlements',
+            status: 'sent',
+            createdAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+            owner: signets.get(signetId)!.owner,
+            ownerName: null,
+            integrationId: null,
+            signetId,
+            deliverBefore: null,
+            add,
+          };
+          installation.inquiries.unshift(inquiry);
+          push(installation);
+          return data({
+            inquiryId: inquiry.id,
+            status: inquiry.status,
+            expiresAt: inquiry.expiresAt,
+            reviewUrl: `${kingdomWebUrl}/communications/inquiries/received`,
+          });
+        }
         case 'installationSignets': {
           const { signets, hostedSignets } = snapshotOf(installation);
           return data({ signets, hostedSignets });
@@ -462,6 +518,7 @@ export function mockKingdom(
       name: installation.name,
       owner: ref,
       listed: true,
+      resources: granted(installation.requested?.resources),
     });
     installation.pending = null;
     installation.inquiries.unshift({
@@ -508,6 +565,16 @@ export function mockKingdom(
       push(installation);
       return id;
     },
+    /** A person answers the open ask to change a Signet. */
+    answerChange(status: 'approved' | 'denied') {
+      const installation = [...installations.values()].find(openChange);
+      const inquiry = installation && openChange(installation);
+      if (!inquiry) throw Error('No change is waiting for review');
+      inquiry.status = status;
+      if (status === 'approved')
+        signets.get(inquiry.signetId!)!.resources.push(...granted(inquiry.add));
+      push(installation);
+    },
     /** What the latest installation asked for when it requested registration. */
     requested: () => [...installations.values()].at(-1)?.requested,
     /** A person declines the waiting registration. */
@@ -527,6 +594,7 @@ export function mockKingdom(
         name: 'Later grant',
         owner: integration.owner,
         listed: true,
+        resources: [],
       });
       push([...installations.values()].find((item) => item.thumbprint === integration.thumbprint)!);
       return signetId;

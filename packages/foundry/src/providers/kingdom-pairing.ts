@@ -13,7 +13,7 @@ import {
   pairInstallation,
   signetCredentialFile,
 } from '@inixiative/signet';
-import type { RegisteredResource } from '@inixiative/signet/contracts';
+import type { RegisteredResource, RequestedOwner } from '@inixiative/signet/contracts';
 import { z } from 'zod';
 import type { ConfigStore } from '../viewer/config';
 import { ownerKey } from './kingdom-client';
@@ -47,7 +47,7 @@ export const kingdomPairInputSchema = z
   })
   .strict();
 
-/** What a Foundry asks Kingdom for: inference on the owner's models. */
+/** What a Foundry asks Kingdom for unless the pairing names something else: inference on the owner's models. */
 export const foundryPairingResources = [
   { resourceKind: 'model', operations: { picks: ['inference.create'] } },
 ] as const satisfies RegisteredResource[];
@@ -59,6 +59,10 @@ export interface PairKingdomIntegration {
   url: string;
   name: string;
   organization?: string;
+  /** The owner the review opens on, when it isn't an organization itself. */
+  owner?: RequestedOwner;
+  /** What to ask for; `foundryPairingResources` when absent. */
+  resources?: readonly RegisteredResource[];
   /** Id of the paired Kingdom being paired again; approval must come from its owner. */
   replace?: string;
   onReview: (review: KingdomReview) => void;
@@ -110,6 +114,9 @@ export async function pairKingdomIntegration(
   if (input.replace && (!replaced || authorizingServerOrigin(replaced.url) !== url))
     throw Error('The Kingdom to pair again is not paired at that address.');
   await privateDirectory(configDir);
+  const owner =
+    input.owner ??
+    (organization ? { ownerModel: 'Organization' as const, organization } : undefined);
   const pair = () =>
     pairInstallation({
       url,
@@ -119,8 +126,8 @@ export async function pairKingdomIntegration(
       terms: {
         name,
         lifecycle: 'ongoing',
-        ...(organization ? { owner: { ownerModel: 'Organization', organization } } : {}),
-        resources: [...foundryPairingResources],
+        ...(owner ? { owner } : {}),
+        resources: [...(input.resources ?? foundryPairingResources)],
         expiresAt: null,
         maxRequests: null,
       },

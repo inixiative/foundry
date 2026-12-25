@@ -205,7 +205,7 @@ function unansweredCall(
       ...named,
       kind: 'not-sent',
       refusal: outcome.refusal,
-      reason: `Chorus refused: ${unansweredCallReason(outcome)}`.slice(0, 500),
+      reason: unansweredCallReason(outcome).slice(0, 500),
       request,
     };
   const kind =

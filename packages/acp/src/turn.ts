@@ -4,8 +4,8 @@
  * @partOf feature:acp
  */
 import type { SessionUpdate, StopReason, ToolCallStatus } from '@agentclientprotocol/sdk';
-import type { LiveActivity, StreamBufferSnapshot } from '@inixiative/foundry/client';
-import { type ContextSummary, contextSummary } from './context';
+import type { LiveActivity, NoChorus, StreamBufferSnapshot } from '@inixiative/foundry/client';
+import { type ContextSummary, contextSummary, noWardensLine } from './context';
 import { guardComments } from './guard';
 import { planEntries, toolKind, toolLocations, toolTitle } from './tools';
 
@@ -34,6 +34,8 @@ const status = (state: LiveActivity['state']): ToolCallStatus =>
 export class TurnProjection {
   readonly done: Promise<StopReason>;
   cancelRequested = false;
+  /** Why the thread has no Wardens, as the daemon said when it took the turn. */
+  noWardens: NoChorus | undefined;
   /** The daemon accepted the turn; from here a snapshot without it means it was lost. */
   accepted = false;
   private settled = false;
@@ -47,7 +49,6 @@ export class TurnProjection {
   private readonly calls = new Map<string, string>();
   private readonly guards = new Set<string>();
   private lastPlan = '';
-  private waitingForSetup = false;
   private fallback: ReturnType<typeof setTimeout> | null = null;
   private closing: Promise<void> | null = null;
   private resolve!: (reason: StopReason) => void;
@@ -71,31 +72,6 @@ export class TurnProjection {
     return `foundry-context:${this.turnId}`;
   }
 
-  /**
-   * The thread is setting up its Wardens and the turn waits for it: say so, and say when it is ready
-   * (the turn's first output).
-   */
-  settingUp(): void {
-    if (this.waitingForSetup) return;
-    this.waitingForSetup = true;
-    this.emit({
-      sessionUpdate: 'agent_thought_chunk',
-      content: {
-        type: 'text',
-        text: "Setting up your thread; feel free to start typing; we'll tell you when it's ready.\n",
-      },
-    });
-  }
-
-  private setupReady(): void {
-    if (!this.waitingForSetup) return;
-    this.waitingForSetup = false;
-    this.emit({
-      sessionUpdate: 'agent_thought_chunk',
-      content: { type: 'text', text: 'Your thread is ready.\n' },
-    });
-  }
-
   /** The visible middleware item opens as soon as the turn is sent. */
   open(): void {
     this.emit({
@@ -111,16 +87,21 @@ export class TurnProjection {
     if (this.contextClosed) return;
     this.contextClosed = true;
     const summary = this.summary;
+    const unheard = !!summary?.unanswered.length && !summary.participants.length;
     this.emit({
       sessionUpdate: 'tool_call_update',
       toolCallId: this.contextId,
+      ...(this.noWardens ? { title: 'Foundry: no Wardens' } : {}),
+      ...(unheard ? { title: 'Foundry: Wardens not heard' } : {}),
       status: 'completed',
       content: [
         {
           type: 'content',
           content: {
             type: 'text',
-            text: summary?.text ?? 'No advice was recorded for this turn.',
+            text: this.noWardens
+              ? noWardensLine(this.noWardens)
+              : (summary?.text ?? 'No advice was recorded for this turn.'),
           },
         },
       ],
@@ -138,7 +119,6 @@ export class TurnProjection {
 
   private chunk(text: string): void {
     if (!text) return;
-    this.setupReady();
     this.output();
     this.streamed = true;
     this.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
@@ -153,7 +133,6 @@ export class TurnProjection {
   flowTurn(turn: unknown): void {
     if (this.settled) return;
     if ((turn as { turnId?: unknown } | null)?.turnId !== this.turnId) return;
-    this.setupReady();
     for (const guard of guardComments(turn)) {
       if (this.guards.has(guard.id)) continue;
       this.guards.add(guard.id);

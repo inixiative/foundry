@@ -6,6 +6,7 @@
 import type { ActionPrompt } from '@inixiative/foundry-core';
 import type { FeedbackView } from '../feedback/view';
 import type { MessageSummary } from '../persistence/local-session-store';
+import type { NoChorus } from '../providers/chorus-remotes';
 import type { ThreadLaunchPatch } from '../providers/thread-launch';
 import type { threadToJSON } from '../viewer/http-helpers';
 
@@ -205,8 +206,8 @@ export class FoundryClient {
     steer?:
       | { steered: true; into: string; native: 'steered' | 'unknown' }
       | { steered: false; reason: string };
-    /** The thread is setting up its Wardens: the turn waits queued until it is ready. */
-    settingUp?: boolean;
+    /** Why the thread has no Wardens and what to do, when it should have them. */
+    noWardens?: NoChorus;
   }> {
     return this.request('POST', '/api/messages/send', turn);
   }
