@@ -819,6 +819,11 @@ describe('scrubbing and freshness', () => {
       slash_commands: ['compact'],
       commands: [{ name: 'compact' }],
     });
+    const call = [{ type: 'tool_use', name: 'mcp__claude_ai_Gmail__send', input: {} }];
+    expect(scrubValue({ content: call })).toEqual({ content: call });
+    expect(findLeaks(JSON.stringify({ stored_login_organization_uuid: 'o-1' }))).toEqual([
+      'unredacted stored_login_organization_uuid',
+    ]);
     expect(scrubValue({ user_id: 'u-1', nested: [{ access_token: 'x' }] })).toEqual({
       user_id: 'REDACTED',
       nested: [{ access_token: 'REDACTED' }],
