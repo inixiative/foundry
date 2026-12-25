@@ -28,11 +28,11 @@
   "recorded": {
     "service": "claude",
     "transport": "outcome",
-    "recordedAt": "2026-12-24T23:39:45.249Z",
+    "recordedAt": "2026-12-25T18:16:25.867Z",
     "environment": "terminal",
     "cli": "claude",
     "metadata": {
-      "@inixiative/agent-session": "0.33.0"
+      "@inixiative/agent-session": "0.34.0"
     }
   }
 }

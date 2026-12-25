@@ -75,7 +75,7 @@ function kingdom(key = 'k1') {
     seen
       .filter((call) => call.operation === 'chorus.projectActivity')
       .map((call) => (call.input as { activity: string }).activity);
-  return { target, state, activities };
+  return { target, state, activities, resources, seen };
 }
 
 const unlinked = { reason: 'the project is not linked to a Kingdom project' };
@@ -112,6 +112,18 @@ describe('chorusRemotes', () => {
     expect(Object.keys(remotes.snapshot())).toEqual(['p1']);
     live.linked = false;
     expect(remotes.snapshot()).toEqual({});
+  });
+
+  test('a project with several Choruses asks the one it was linked to', async () => {
+    const k = kingdom();
+    const linked = { ...k.resources[0]!, id: Bun.randomUUIDv7(), name: 'Another Chorus' };
+    k.resources.push(linked);
+    const asked = async (target: HostedProjectTarget) => {
+      await chorusRemotes({ hostedProject: () => target }).activate('p1');
+      return (k.seen.at(-1)!.input as { resourceId: string }).resourceId;
+    };
+    expect(await asked({ ...k.target, chorusId: linked.id })).toBe(linked.id);
+    expect(await asked(k.target)).toBe(k.resources[0]!.id);
   });
 
   test('check reads status without touching, tells onHost only of news, and leaves never-activated or moved projects alone', async () => {

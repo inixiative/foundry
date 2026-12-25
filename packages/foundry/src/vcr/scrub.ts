@@ -68,18 +68,23 @@ const allowLoginMethod = (key: string | undefined, value: string): boolean =>
   key === 'type' && LOGIN_METHODS.has(value);
 
 /**
- * The claude.ai connectors an account has enabled (Gmail, Drive…) show up in every Claude
- * session's `system:init` `mcp_servers`. They describe the account, not the protocol: dropped so a
- * cassette neither names them nor drifts when the account adds one.
+ * The claude.ai connectors an account has enabled (Gmail, Drive…) show up in every Claude session:
+ * as `system:init` `mcp_servers`, and by prefix in its tools and commands. They describe the account,
+ * not the protocol: dropped so a cassette neither names them nor drifts when the account adds one.
  */
-const isAccountConnector = (item: unknown): boolean =>
-  !!item && typeof item === 'object' && (item as { source?: unknown }).source === 'claudeai';
+const ACCOUNT_CONNECTOR_PREFIX = 'mcp__claude_ai_';
+const isAccountConnector = (item: unknown): boolean => {
+  if (typeof item === 'string') return item.startsWith(ACCOUNT_CONNECTOR_PREFIX);
+  if (!item || typeof item !== 'object') return false;
+  const { source, name } = item as { source?: unknown; name?: unknown };
+  return source === 'claudeai' || (typeof name === 'string' && isAccountConnector(name));
+};
 
 export const foundryScrubber: Scrubber = createScrubber({
   placeholderFor: foundryPlaceholderFor,
   rules: [QUOTED_SECRET_VALUE_RULE],
   allowValue: allowLoginMethod,
-  filterArrayItem: (key, item) => !(key === 'mcp_servers' && isAccountConnector(item)),
+  filterArrayItem: (_key, item) => !isAccountConnector(item),
 });
 
 /** The real account home, even when a test points HOME at a temporary profile. */
