@@ -22,13 +22,13 @@ When you run coding agents in separate terminal windows, transcripts scatter, yo
 
 Requires [Bun](https://bun.sh) 1.4.4, at least one logged-in agent CLI (`claude` by default; optionally `codex`, `muse`, `agy`, or `gemini`), and macOS if you want the LaunchAgent daemon (`launchd`). Local Archive capture runs on Docker.
 
-Install globally and configure ACP hosts:
+Set up Foundry for your editor:
 
 ```bash
 bunx @inixiative/foundry-acp setup
 ```
 
-`foundry-acp setup` installs `@inixiative/foundry-acp` globally with Bun, installs and starts the macOS daemon from `~/.foundry/home`, and prints the provider settings for Paseo and T3 Code (pass `--write` to update `~/.paseo/config.json`, `--yes` to accept prompts, or `--reinstall` to replace an existing daemon). Open `http://localhost:4500` once running. Host details: [pointing a host at Foundry](docs/reference/FOUNDRY-ACP.md#10-pointing-a-host-at-foundry).
+`foundry-acp setup` installs `@inixiative/foundry-acp` globally with Bun, installs and starts the macOS daemon from `~/.foundry/home`, and adds Foundry to T3 Code and Paseo when they are on this Mac (`--yes` accepts its questions, `--reinstall` replaces an existing daemon). To hear a project's Wardens, run the longer command Kingdom shows on that project's page, in the project's folder: it also links the folder to its Chorus. Open `http://localhost:4500` for Foundry's own app; editors don't need it. Host details: [pointing a host at Foundry](docs/reference/FOUNDRY-ACP.md#10-pointing-a-host-at-foundry).
 
 Or run from source:
 

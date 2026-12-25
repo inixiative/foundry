@@ -1,5 +1,6 @@
 /**
  * @atlas
+ * @kind service
  * @partOf integration:kingdom
  */
 import type { ConfigStore } from '../viewer/config';

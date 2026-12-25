@@ -6,8 +6,10 @@
 import type { ActionPrompt } from '@inixiative/foundry-core';
 import type { FeedbackView } from '../feedback/view';
 import type { MessageSummary } from '../persistence/local-session-store';
+import type { ChorusLinkAsk, ChorusLinkState } from '../providers/chorus-links';
 import type { NoChorus } from '../providers/chorus-remotes';
 import type { ThreadLaunchPatch } from '../providers/thread-launch';
+import type { ChorusHostsHealth, ProjectChorusHealth } from '../viewer/chorus-hosts-health';
 import type { threadToJSON } from '../viewer/http-helpers';
 
 /** GET /api/threads/:id/launch. */
@@ -120,6 +122,26 @@ export class FoundryClient {
       throw error;
     });
     return typeof body.pid === 'number' ? body.pid : undefined;
+  }
+
+  /** Give a folder its Chorus: linked now, or the review a person approves in Kingdom first. */
+  linkChorus(ask: ChorusLinkAsk): Promise<ChorusLinkState> {
+    return this.request('POST', '/api/kingdom/chorus', ask);
+  }
+
+  /** How the last `linkChorus` stands. */
+  chorusLink(): Promise<ChorusLinkState> {
+    return this.request('GET', '/api/kingdom/chorus');
+  }
+
+  /** A project's Chorus, asked now. */
+  async chorusHealth(projectId: string): Promise<ProjectChorusHealth | undefined> {
+    const query = new URLSearchParams({ project: projectId, fresh: '1' });
+    const { projects } = await this.request<ChorusHostsHealth>(
+      'GET',
+      `/api/chorus-hosts/health?${query}`,
+    );
+    return projects[0];
   }
 
   /** Archive a thread (its history stays on disk; it takes no more turns). */

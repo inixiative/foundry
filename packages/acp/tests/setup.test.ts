@@ -1,31 +1,65 @@
-import { describe, expect, test } from 'bun:test';
-import { mergePaseoConfig, paseoProvider } from '../src/setup';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { addToHost, setupHosts, withFoundry } from '../src/setup-hosts';
 
-describe('foundry-acp setup', () => {
-  const command = ['/opt/homebrew/bin/bun', '/x/foundry-acp/src/cli.ts'];
+const command = ['/opt/homebrew/bin/bun', '/x/foundry-acp/src/cli.ts'];
+const homes: string[] = [];
+afterEach(async () => {
+  for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
+});
 
-  test('adds Foundry to Paseo next to existing providers and settings', () => {
-    const merged = mergePaseoConfig(
-      { theme: 'dark', agents: { default: 'claude', providers: { other: { extends: 'acp' } } } },
-      command,
-    );
-    expect(merged).toEqual({
-      theme: 'dark',
-      agents: {
-        default: 'claude',
-        providers: { other: { extends: 'acp' }, foundry: paseoProvider(command) },
+async function hosts() {
+  const home = await mkdtemp(join(tmpdir(), 'foundry-hosts-'));
+  homes.push(home);
+  const [t3, paseo] = setupHosts(home, {});
+  await mkdir(t3!.home, { recursive: true });
+  await mkdir(paseo!.home, { recursive: true });
+  return { t3: t3!, paseo: paseo! };
+}
+
+describe('adding Foundry to an editor', () => {
+  test('T3 Code gets a provider that starts foundry-acp, beside what it has, and the old settings are kept', async () => {
+    const { t3 } = await hosts();
+    const before = { idleCompaction: true, providerInstances: { codex: { driver: 'codex' } } };
+    await Bun.write(t3.file, JSON.stringify(before));
+    expect(await addToHost(t3, command, true)).toBe(true);
+    expect(await Bun.file(t3.file).json()).toEqual({
+      idleCompaction: true,
+      providerInstances: {
+        codex: { driver: 'codex' },
+        foundry: {
+          driver: 'acpRegistry',
+          displayName: 'Foundry',
+          enabled: true,
+          config: { source: 'local', commandPath: command[0], commandArgs: [command[1]] },
+        },
       },
+    });
+    const copy = (await readdir(t3.home)).find((name) => name.startsWith('settings.json.bak-'))!;
+    expect(await Bun.file(join(t3.home, copy)).json()).toEqual(before);
+    // A second run finds it there and writes nothing.
+    expect(await addToHost(t3, command, false)).toBe(true);
+    expect(await readdir(t3.home)).toHaveLength(2);
+  });
+
+  test('Paseo starts from no settings at all', async () => {
+    const { paseo } = await hosts();
+    expect(await addToHost(paseo, command, true)).toBe(true);
+    expect(await Bun.file(paseo.file).json()).toEqual({
+      agents: { providers: { foundry: { extends: 'acp', label: 'Foundry', command } } },
     });
   });
 
-  test('starts a Paseo config from nothing, and replaces an older Foundry entry', () => {
-    expect(mergePaseoConfig(undefined, command)).toEqual({
-      agents: { providers: { foundry: { extends: 'acp', label: 'Foundry', command } } },
-    });
-    const replaced = mergePaseoConfig(
-      { agents: { providers: { foundry: { extends: 'acp', command: ['bun', '/old/cli.ts'] } } } },
-      command,
-    ) as { agents: { providers: { foundry: { command: string[] } } } };
-    expect(replaced.agents.providers.foundry.command).toEqual(command);
+  test('nothing is written without a yes, or over settings it cannot read', async () => {
+    const { t3, paseo } = await hosts();
+    expect(await addToHost(paseo, command, false)).toBe(false);
+    expect(await Bun.file(paseo.file).exists()).toBe(false);
+    await Bun.write(t3.file, '{ "providerInstances": // mine\n {} }');
+    await expect(addToHost(t3, command, true)).rejects.toThrow('not valid JSON');
+    expect(() => withFoundry({ providerInstances: [] }, ['providerInstances'], {})).toThrow(
+      'by hand',
+    );
   });
 });

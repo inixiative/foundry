@@ -158,7 +158,7 @@ ACP-originated threads are ordinary threads, so the viewer shows them live: flow
 | ACP | Foundry machinery | Slice |
 |---|---|---|
 | **`initialize`** → `{protocolVersion: 1, agentInfo: {name: "foundry", title: "Foundry", version}, agentCapabilities: {loadSession: true, sessionCapabilities: {resume: {}, close: {}, list: {}}, promptCapabilities: {image: true, audio: false, embeddedContext: true}, mcpCapabilities: {http: true, sse: false}}, authMethods: []}` | Read the launch file and `GET /api/health`. **Daemon down:** start it through launchd (`launchctl kickstart`, or `bootstrap` of the installed LaunchAgent) and wait, bounded, for a fresh launch file and a healthy daemon; otherwise a JSON-RPC error that says to run `bun run daemon:install`. Client `fs`/`terminal` capabilities are ignored: the native worker does its own file and shell I/O. | 1 |
-| **`session/new` `{cwd, mcpServers}`** → `{sessionId}` | `POST /api/threads {cwd, tags: ["acp", "acp:<clientInfo.name>"]}`. **`sessionId` is the thread id.** The client's name is a thread tag rather than a `ThreadContext` reference, because `ThreadContextTracker` re-derives references from Archive and would overwrite it (`packages/foundry/src/archives/thread-context.ts:83-101`). **Kingdom lock:** the daemon answers 503 with `recoveryUrl`; the error names `http://localhost:<port>/kingdom`. | 1 |
+| **`session/new` `{cwd, mcpServers}`** → `{sessionId}` | `POST /api/threads {cwd, tags: ["acp", "acp:<clientInfo.name>"]}`. **`sessionId` is the thread id.** The client's name is a thread tag rather than a `ThreadContext` reference, because `ThreadContextTracker` re-derives references from Archive and would overwrite it (`packages/foundry/src/archives/thread-context.ts:83-101`). **Kingdom lock:** while no paired Kingdom authorizes this Foundry the daemon answers 503 with the reason and what to do, and the error shows both (`packages/foundry/src/viewer/kingdom-lost-reason.ts`). | 1 |
 | **`session/resume` `{sessionId, cwd, mcpServers}`** | Reattach to the existing thread, no replay. Both hosts use it only when `loadSession` is not advertised (`paseo acp-agent.ts:1856-1866`; `t3 AcpSessionRuntime.ts:2312-2326`). Foundry advertises `loadSession: true` (`packages/acp/src/agent.ts:646`), so hosts use `session/load` and resume is the fallback. A `cwd` that differs from the thread's re-points it (`PATCH /api/threads/:id {worktreePath}`). | 1 |
 | **`session/prompt` `{sessionId, prompt: ContentBlock[]}`** → `{stopReason}` | Content blocks flatten to one string: `text` verbatim, `resource_link` as `@<path or uri>`, embedded `resource` text wrapped as `<resource uri="…">…</resource>` (`packages/acp/src/prompt.ts`). `image` blocks are not text: each is stored first (`POST /api/attachments/images`, raw bytes, png/jpeg/gif/webp up to 5 MB) and the send names them, `images: [id]`, so the native session receives them in the same user turn. The proxy holds `thread:<id>` and `flow:<id>` on its own socket client id, then `POST /api/messages/send {threadId, id, message, clientId, images?}` (202). It answers when the sender-only terminal `{kind: 'done' \| 'error'}` arrives (`packages/foundry/src/viewer/data-streams.ts:21-22`); after a reconnect it settles from the thread snapshot's turn status instead. **stopReason:** `done` → `end_turn`; a cancel requested before the terminal → `cancelled`; `error` → a JSON-RPC error carrying the turn id. **Busy thread:** the turn queues (§2.2). | 1 |
 | **`session/cancel`** (notification) | `POST /api/threads/:id/turns/:turnId/interrupt` for the session's active and queued turns. The pending prompt resolves `cancelled`. (Slice 2: the client answers permission requests; on cancel the agent aborts its outstanding `request_permission` calls for that thread and resolves their Foundry prompts `rejected`, `packages/acp/src/agent.ts:823-839`.) | 1 |
@@ -177,6 +177,7 @@ ACP-originated threads are ordinary threads, so the viewer shows them live: flow
 |---|---|---|
 | Turn sent (the item opens at send, before the daemon accepts it; `packages/acp/src/turn.ts:68`) | `tool_call {toolCallId: "foundry-context:<turnId>", title: "Foundry: context", kind: "think", status: "in_progress"}`, so the host is never silent while the middleware runs. | 1 |
 | `flow:<id>` turn append whose phases include the sealed `advice` row (written before the executor, `thread-runtime.ts:946-988`) | `tool_call_update {status: "completed", content: <summary>, _meta: {foundry: {threadId, turnId, participants, degraded, unanswered}}}`. The summary lists each Warden's outcome and reason, any Wardens that went unheard (degraded), and any chorus call that brought nothing back (unanswered). When the executor's first output arrives first, the proxy reads the same row from the turn-detail route (it is durable before the executor runs), so the item completes as the answer starts. A turn with no rows recorded completes saying so; a send Foundry refused completes with the refusal. | 1 |
+| A linked project whose Wardens aren't there, or didn't answer this message | One `agent_message_chunk` before the answer: "No Wardens in this thread: <why>. <what to do>" or "The Wardens were not heard: <why>. The turn went on without them." It is said once a session, and again only when the reason changes; every turn's context item keeps it (titled "Foundry: no Wardens" or "Foundry: Wardens not heard"). Nothing is said when the project's Wardens are switched off, or when this Foundry has no Kingdom. Why in the answer: hosts fold think items away, so a thread that silently lost its Wardens looked like one that had them (`packages/acp/src/agent.ts`, `sayWardensAbsent`). | 1 |
 | `thread:<id>` `{kind: 'delta', text}` | `agent_message_chunk {content: {type: "text", text}}` | 1 |
 | `{kind: 'activity', row}` text rows | `agent_message_chunk` with the row's `appended` text; a snapshot row that extends the text already sent sends only the new suffix. | 1 |
 | `{kind: 'activity', row}` tool rows | First sight of a row: `tool_call {toolCallId: <admissionId>:<callId>, title, kind, status, rawInput, locations}`; later states: `tool_call_update {title, kind, status: completed \| failed, rawOutput, content}` (title and kind repeated, because T3 rebuilds a call's label from each update). Live ids are the stream row id (`<admissionId>:tool:<callId>`, `packages/foundry/src/viewer/stream-buffer.ts:176`); `session/load` replay uses `<turnId>:<callId>` (`packages/acp/src/session-state.ts:158`), so a replayed call does not match its live id. `kind` comes from the tool name (Paseo renders `read/edit/delete/search/execute/fetch/think/switch_mode`, `acp-agent.ts:3774-3792`); `locations` from core's `TOOL_PATH_KEYS` (`file_path`/`path`/`notebook_path` plus Antigravity/Gemini PascalCase path keys) in the input. | 1 |
@@ -359,7 +360,22 @@ ACP over stdio has no remote mode of its own.
 
 ## 10. Pointing a host at Foundry
 
-**One command:** `bunx @inixiative/foundry-acp setup` (macOS). It installs `@inixiative/foundry-acp` globally with bun (so hosts and launchd get a stable path, plus the `foundry-acp` command), installs the daemon as a launchd agent running the published Foundry from `~/.foundry/home`, and prints the Paseo and T3 Code settings below with this install's paths (it writes Paseo's `config.json` only with `--write` or your yes, keeping a timestamped backup). A daemon already installed from a checkout is left alone unless `--reinstall`. Linux and Windows are not supported yet: the daemon is a launchd agent.
+**One command:** `bunx @inixiative/foundry-acp setup` (macOS). Linux and Windows are not supported yet: the daemon is a launchd agent. It:
+
+1. installs `@inixiative/foundry-acp` globally with bun, so hosts and launchd get a stable path (plus the `foundry` and `foundry-acp` commands);
+2. installs the daemon as a launchd agent running the published Foundry from `~/.foundry/home`. A daemon already installed from a checkout is left alone unless `--reinstall`. The only agent CLI it needs is Claude Code, signed in: that is the default worker;
+3. adds Foundry to T3 Code and Paseo when their folders are on this Mac, keeping a timestamped copy of the old settings, and prints the command for any other host.
+
+**With a project's Chorus.** Kingdom shows the whole command on each project's page. Run in the project's folder, it does everything above and links the folder:
+
+```bash
+bunx @inixiative/foundry-acp setup --chorus <id> --owner <owner> --repository <owner/name>
+```
+
+- The folder is checked first, before anything is installed: the current folder must be a checkout with one of the project's repositories among its remotes. When it isn't, setup says which one it found and asks, even with `--yes`. Why: the wrong folder would get another project's Wardens, and a remote alone can't decide it (forks, renames and folders with no remote are all normal), so the person does.
+- The daemon then asks Kingdom for that one Chorus (`POST /api/kingdom/chorus`, `packages/foundry/src/providers/chorus-links.ts`): a pairing when this Foundry is not paired with that owner yet, otherwise one more grant on the Signet it has. Setup opens the review in the browser, shows its code and waits. Once approved, the daemon registers the project, sets `projects[id].kingdomProject` and turns `chorus.enabled` on.
+- Everything after the approval happens in the daemon, so closing the terminal loses nothing (restarting the daemon does: run the command again). Running the command again resumes an open review, and says "linked" at once when Kingdom already grants the Chorus.
+- It ends by asking the Chorus once and printing the answer, so a person knows it works before opening the editor.
 
 From a checkout instead: the daemon must be installed once (`bun run daemon:install` in the Foundry checkout); foundry-acp starts it when it is down, but only when it uses the default launch file: with `FOUNDRY_ACP_LAUNCH` set, it never starts a daemon (`packages/acp/src/agent.ts:135-137`). Use the checkout the daemon runs from.
 
@@ -385,7 +401,20 @@ Use the absolute path to `bun` (here `/Users/arongreenspan/.bun/bin/bun`; `which
 
 **A default mode for every session a host opens:** add `--permission-mode <default | acceptEdits | plan | bypassPermissions>` after the `cli.ts` path (Paseo: two more `command` entries; T3: two more arguments). A mode picked for a session in the host still wins. Without it, a session the host sets no mode on starts in `default`, and the host answers each ask by its own policy.
 
-**Zed / JetBrains:** a custom agent server whose command is the absolute `bun` path with the same argument **[unverified: exact settings key; no Zed install here]**.
+**Zed** (`settings.json`; from Zed's external agents documentation, not tried in Zed here). Setup prints this block with this install's paths:
+
+```json
+{
+  "agent_servers": {
+    "Foundry": {
+      "type": "custom",
+      "command": "/Users/arongreenspan/.bun/bin/bun",
+      "args": ["/Users/arongreenspan/code/inixiative/foundry/packages/acp/src/cli.ts"],
+      "env": {}
+    }
+  }
+}
+```
 
 ---
 

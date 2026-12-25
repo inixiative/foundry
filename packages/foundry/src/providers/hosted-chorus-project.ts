@@ -1,3 +1,8 @@
+/**
+ * @atlas
+ * @kind service
+ * @partOf feature:wardens
+ */
 import { separatedKey } from '@inixiative/field-map';
 import type { SignetClient } from '@inixiative/signet';
 import type { FoundryConfig } from '../viewer/config';

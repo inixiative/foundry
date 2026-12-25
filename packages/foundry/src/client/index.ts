@@ -15,7 +15,7 @@ export {
   WRITE_TOOLS,
 } from '@inixiative/foundry-core';
 export type { MessageSummary } from '../persistence/local-session-store';
-export type { ChorusLinkState } from '../providers/chorus-links';
+export type { ChorusLinkAsk, ChorusLinkState } from '../providers/chorus-links';
 export type { NoChorus } from '../providers/chorus-remotes';
 export type { ClientMcpServer, ThreadLaunchPatch } from '../providers/thread-launch';
 export type { TurnTerminal } from '../viewer/data-streams';

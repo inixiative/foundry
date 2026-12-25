@@ -3,22 +3,15 @@
  * @kind config
  * @partOf feature:acp
  */
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { acpLaunchPath, readAcpLaunch, startDaemon } from '@inixiative/foundry/client';
 import {
   DAEMON_LOG_DIR,
   daemonLoaded,
+  ensureAgentClisOnPath,
   ensureStarterSettings,
   installDaemon,
   installedConfigDirectory,
@@ -27,22 +20,28 @@ import {
 } from '@inixiative/foundry/daemon';
 import { $ } from 'bun';
 import packageJson from '../package.json' with { type: 'json' };
+import { linkChorus, projectFolder } from './setup-chorus';
+import { ask, info, ok, warn } from './setup-console';
+import { addToHosts } from './setup-hosts';
 
-export const SETUP_USAGE = `foundry-acp setup [--write] [--yes] [--reinstall]
+export const SETUP_USAGE = `foundry-acp setup [--chorus <id> --owner <owner> [--repository <owner/name>]] [--yes]
 
-Installs Foundry on this Mac and points your ACP hosts at it:
-  1. installs @inixiative/foundry-acp globally (bun), so hosts and launchd have a stable path;
+Sets up Foundry on this Mac, for your editor:
+  1. installs @inixiative/foundry-acp globally (bun), so editors and launchd have a stable path;
   2. installs and starts the Foundry daemon (a launchd agent; macOS only);
-  3. shows the Paseo and T3 Code provider settings, and writes Paseo's with --write or your yes.
+  3. adds Foundry to T3 Code and Paseo when they are here, and shows the command for other editors;
+  4. with --chorus, links this folder to that Chorus once it is approved in Kingdom.
 
-  --write        write ~/.paseo/config.json without asking
-  --yes          answer yes to every question (installs, writes)
-  --reinstall    replace an installed daemon that runs from somewhere else`;
+Kingdom shows the whole command on each project's page.
+
+  --chorus <id>             the Chorus whose Wardens answer in this folder
+  --owner <owner>           who this Foundry belongs to in Kingdom
+  --repository <owner/name> the project's repository, to check this is its folder; repeat for several
+  --kingdom <url>           Kingdom's API, when it is not the default
+  --yes                     answer yes to every question except whether this is the right folder
+  --reinstall               replace an installed daemon, or restart it on this version`;
 
 const PORT = 4500;
-const ok = (message: string) => console.log(`✓ ${message}`);
-const info = (message: string) => console.log(`  ${message}`);
-const warn = (message: string) => console.log(`! ${message}`);
 
 /** The Foundry checkout this package runs from, when it is one (development), else undefined. */
 function checkoutRoot(packageDir: string): string | undefined {
@@ -53,19 +52,11 @@ function checkoutRoot(packageDir: string): string | undefined {
     : undefined;
 }
 
-async function ask(question: string, yes: boolean): Promise<boolean> {
-  if (yes) return true;
-  if (!process.stdin.isTTY) return false;
-  const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return /^y(es)?$/i.test((await prompt.question(`${question} [y/N] `)).trim());
-  } finally {
-    prompt.close();
-  }
-}
-
-/** The global bun install of this version; installs it when this run comes from a bunx cache. */
-async function stablePackageDir(packageDir: string, yes: boolean): Promise<string> {
+/** The global bun install of this version, and whether it was installed just now (this run came from a bunx cache). */
+async function stablePackage(
+  packageDir: string,
+  yes: boolean,
+): Promise<{ directory: string; isNew: boolean }> {
   const globalDir = join(
     process.env.BUN_INSTALL ?? join(homedir(), '.bun'),
     'install',
@@ -79,8 +70,8 @@ async function stablePackageDir(packageDir: string, yes: boolean): Promise<strin
         .version
     : undefined;
   if (realpathSync(packageDir) === (existsSync(globalDir) ? realpathSync(globalDir) : ''))
-    return globalDir;
-  if (installed === packageJson.version) return globalDir;
+    return { directory: globalDir, isNew: false };
+  if (installed === packageJson.version) return { directory: globalDir, isNew: false };
   const spec = `@inixiative/foundry-acp@${packageJson.version}`;
   if (
     !(await ask(
@@ -92,7 +83,7 @@ async function stablePackageDir(packageDir: string, yes: boolean): Promise<strin
   const added = await $`bun add -g ${spec}`.nothrow();
   if (added.exitCode !== 0) throw Error(`bun add -g ${spec} failed`);
   ok(`installed ${spec} (${globalDir})`);
-  return globalDir;
+  return { directory: globalDir, isNew: true };
 }
 
 /** A bun path that survives upgrades (Homebrew's Cellar path does not): bun's own, else the one on PATH. */
@@ -121,33 +112,65 @@ async function daemonAnswers(timeoutMs: number): Promise<boolean> {
   return false;
 }
 
-/** Paseo's provider block; `command` runs this install with bun directly, since hosts start with a bare PATH. */
-export function paseoProvider(command: string[]) {
-  return { extends: 'acp', label: 'Foundry', command };
+/** Whether this machine's Claude Code is there and signed in: Foundry runs on it. */
+async function claudeProblem(): Promise<string | undefined> {
+  const claude = (await ensureAgentClisOnPath(['claude'])).get('claude');
+  if (!claude)
+    return "Claude Code isn't installed. Install it from https://claude.com/claude-code, sign in, and run this command again.";
+  const status = await $`${claude.binary} auth status --json`.quiet().nothrow();
+  return status.exitCode === 0
+    ? undefined
+    : "Claude Code isn't signed in. Run `claude`, sign in, and run this command again.";
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-
-/** The Foundry provider already in a Paseo config, if any. */
-function paseoFoundry(config: unknown): unknown {
-  return isRecord(config) && isRecord(config.agents) && isRecord(config.agents.providers)
-    ? config.agents.providers.foundry
-    : undefined;
-}
-
-/** Paseo's config with the Foundry provider set; refuses shapes it would have to overwrite. */
-export function mergePaseoConfig(existing: unknown, command: string[]) {
-  if (existing !== undefined && !isRecord(existing))
-    throw Error('The Paseo config is not a JSON object; add the block by hand');
-  const config: Record<string, unknown> = structuredClone(existing ?? {});
-  const agents = config.agents ?? {};
-  if (!isRecord(agents)) throw Error('Paseo `agents` is not an object; add the block by hand');
-  const providers = agents.providers ?? {};
-  if (!isRecord(providers))
-    throw Error('Paseo `agents.providers` is not an object; add the block by hand');
-  config.agents = { ...agents, providers: { ...providers, foundry: paseoProvider(command) } };
-  return config;
+/** Installs and starts the daemon unless one runs already; `restart` moves a running one to this version. */
+async function setUpDaemon(options: {
+  readonly checkout: string | undefined;
+  readonly program: string[] | undefined;
+  readonly reinstall: boolean;
+  readonly restart: boolean;
+}): Promise<void> {
+  const { checkout, program } = options;
+  const workingDirectory = checkout ?? join(homedir(), '.foundry', 'home');
+  const installed = installedDaemon();
+  const elsewhere =
+    installed &&
+    (!installed.readable || resolve(installed.workingDirectory) !== resolve(workingDirectory));
+  if (elsewhere && !options.reinstall) {
+    ok(
+      `a Foundry daemon is already installed${installed.readable ? `, running from ${installed.workingDirectory}` : ` (${installed.plistPath})`}`,
+    );
+    info('foundry-acp connects to whichever daemon is running; pass --reinstall to replace it');
+    if (!(await daemonLoaded())) await startDaemon();
+    return;
+  }
+  const isCurrent =
+    installed?.readable &&
+    (!program ||
+      (installed.program.length === program.length &&
+        installed.program.every((arg, i) => arg === program[i]))) &&
+    (await daemonLoaded());
+  // Reinstalling restarts the daemon and ends its live sessions: only on request, or for a new version.
+  if (isCurrent && !options.reinstall && !options.restart) {
+    const configDirectory = installedConfigDirectory();
+    const held = configDirectory ? readHold(configDirectory) : undefined;
+    if (held)
+      throw Error(
+        held.reason === 'stopped'
+          ? 'Foundry is installed but stopped. Add --reinstall to the command to start it.'
+          : `Foundry is installed but can't start (${held.error}). Add --reinstall to the command to try again.`,
+      );
+    ok('Foundry is installed and running');
+    return;
+  }
+  if (!checkout) await ensureStarterSettings(workingDirectory);
+  await installDaemon({
+    workingDirectory,
+    ...(program ? { program } : {}),
+    port: PORT,
+    log: info,
+  });
+  ok(`Foundry is installed (logs: ${DAEMON_LOG_DIR}/foundry.out.log)`);
 }
 
 export async function runSetup(args: string[]): Promise<number> {
@@ -155,7 +178,10 @@ export async function runSetup(args: string[]): Promise<number> {
     args,
     strict: true,
     options: {
-      write: { type: 'boolean' },
+      chorus: { type: 'string' },
+      owner: { type: 'string' },
+      repository: { type: 'string', multiple: true },
+      kingdom: { type: 'string' },
       yes: { type: 'boolean' },
       reinstall: { type: 'boolean' },
       help: { type: 'boolean' },
@@ -165,119 +191,46 @@ export async function runSetup(args: string[]): Promise<number> {
     console.log(SETUP_USAGE);
     return 0;
   }
+  if (process.platform !== 'darwin') throw Error('Foundry runs on macOS only for now.');
+  const { chorus, owner } = values;
+  if (!chorus !== !owner)
+    throw Error('--chorus and --owner go together. Copy the whole command from Kingdom.');
   const yes = Boolean(values.yes);
+  // Asked first, so a wrong folder or a missing login is known before anything is installed.
+  const link =
+    chorus && owner
+      ? {
+          path: await projectFolder(values.repository ?? []),
+          chorusId: chorus,
+          owner,
+          ...(values.kingdom ? { url: values.kingdom } : {}),
+        }
+      : undefined;
+  const problem = await claudeProblem();
+  if (problem && link) throw Error(problem);
+  if (problem) warn(problem);
+
   const packageDir = resolve(import.meta.dir, '..');
-  const bun = stableBun();
-
-  // 1. A stable install: the checkout in development, else the global bun install.
   const checkout = checkoutRoot(packageDir);
-  const acpDir = checkout ? packageDir : await stablePackageDir(packageDir, yes);
-  const acpCommand = [bun, join(acpDir, 'src', 'cli.ts')];
+  const { directory, isNew } = checkout
+    ? { directory: packageDir, isNew: false }
+    : await stablePackage(packageDir, yes);
   if (checkout) ok(`using the Foundry checkout at ${checkout}`);
+  const bun = stableBun();
+  await setUpDaemon({
+    checkout,
+    program: checkout ? undefined : [bun, 'run', join(foundryDir(directory), 'src', 'start.ts')],
+    reinstall: Boolean(values.reinstall),
+    restart: isNew,
+  });
+  if (!(await daemonAnswers(60_000)))
+    throw Error(`Foundry did not start within a minute; see ${DAEMON_LOG_DIR}/foundry.err.log`);
+  const editors = await addToHosts([bun, join(directory, 'src', 'cli.ts')], yes);
 
-  // 2. The daemon.
-  if (process.platform !== 'darwin') {
-    warn(
-      'The Foundry daemon is a launchd agent, so this platform is not supported yet (macOS only). Skipping it.',
-    );
-  } else {
-    const workingDirectory = checkout ?? join(homedir(), '.foundry', 'home');
-    const installed = installedDaemon();
-    const program = checkout
-      ? undefined
-      : [bun, 'run', join(foundryDir(acpDir), 'src', 'start.ts')];
-    const elsewhere =
-      installed &&
-      (!installed.readable || resolve(installed.workingDirectory) !== resolve(workingDirectory));
-    const current =
-      installed?.readable &&
-      !elsewhere &&
-      (!program ||
-        (installed.program.length === program.length &&
-          installed.program.every((arg, i) => arg === program[i]))) &&
-      (await daemonLoaded());
-    let held: ReturnType<typeof readHold>;
-    if (elsewhere && !values.reinstall) {
-      ok(
-        `a Foundry daemon is already installed${installed.readable ? `, running from ${installed.workingDirectory}` : ` (${installed.plistPath})`}`,
-      );
-      info('foundry-acp connects to whichever daemon is running; pass --reinstall to replace it');
-      if (!(await daemonLoaded())) await startDaemon();
-    } else if (current && !values.reinstall) {
-      // Reinstalling restarts the daemon and ends its live sessions: only on request.
-      const configDirectory = installedConfigDirectory();
-      held = configDirectory ? readHold(configDirectory) : undefined;
-      if (held?.reason === 'stopped')
-        warn(
-          `the Foundry daemon is installed but stopped; start it at http://localhost:${PORT} or pass --reinstall`,
-        );
-      else if (held)
-        warn(
-          `the Foundry daemon is installed but can't start (${held.error}); see http://localhost:${PORT}, or pass --reinstall`,
-        );
-      else ok('the Foundry daemon is installed and running; pass --reinstall to restart it');
-    } else {
-      if (!checkout && (await ensureStarterSettings(workingDirectory)))
-        ok(`wrote starter settings in ${join(workingDirectory, '.foundry')}`);
-      const claude = await $`claude auth status --json`.quiet().nothrow();
-      if (claude.exitCode !== 0)
-        warn(
-          '`claude auth status` failed: log in with `claude` first; Foundry runs on your Claude login.',
-        );
-      await installDaemon({
-        workingDirectory,
-        ...(program ? { program } : {}),
-        port: PORT,
-        log: info,
-      });
-      ok(`daemon installed (logs: ${DAEMON_LOG_DIR}/foundry.out.log)`);
-    }
-    // A held daemon serves only its status page: nothing to wait for.
-    if (held) info(`status page: http://localhost:${PORT}`);
-    else if (await daemonAnswers(60_000))
-      ok(`daemon answering — viewer at http://localhost:${PORT}`);
-    else warn(`the daemon did not answer within a minute; see ${DAEMON_LOG_DIR}/foundry.err.log`);
-  }
-
-  // 3. Hosts.
-  const paseoPath = join(process.env.PASEO_HOME ?? join(homedir(), '.paseo'), 'config.json');
-  const block = { agents: { providers: { foundry: paseoProvider(acpCommand) } } };
-  console.log(`\nPaseo (${paseoPath}):\n${JSON.stringify(block, null, 2)}`);
-  let existing: unknown;
-  if (existsSync(paseoPath)) {
-    try {
-      existing = JSON.parse(readFileSync(paseoPath, 'utf8'));
-    } catch {
-      throw Error(`${paseoPath} is not valid JSON; add the block above by hand`);
-    }
-  }
-  const previous = paseoFoundry(existing);
-  if (previous && JSON.stringify(previous) !== JSON.stringify(paseoProvider(acpCommand)))
-    warn(
-      `${paseoPath} already has a different Foundry provider:\n${JSON.stringify(previous, null, 2)}`,
-    );
-  if (values.write || (await ask(`Write this provider to ${paseoPath}?`, yes))) {
-    const merged = mergePaseoConfig(existing, acpCommand);
-    let backup: string | undefined;
-    if (existsSync(paseoPath)) {
-      backup = `${paseoPath}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
-      copyFileSync(paseoPath, backup);
-    }
-    mkdirSync(dirname(paseoPath), { recursive: true });
-    writeFileSync(paseoPath, `${JSON.stringify(merged, null, 2)}\n`);
-    ok(`wrote ${paseoPath}${backup ? ` (previous copy: ${backup})` : ''}`);
-  } else info('not written; paste the block above, or rerun with --write');
+  if (link) await linkChorus(readAcpLaunch(acpLaunchPath()).endpoint, link);
+  const editor = editors.length ? editors.join(' or ') : 'your editor';
   console.log(
-    [
-      '',
-      'T3 Code: Settings → Providers → Add provider → Show more → Local ACP command',
-      `  Executable:  ${acpCommand[0]}`,
-      `  Argument:    ${acpCommand[1]}`,
-      '  Label:       Foundry',
-      '  Instance ID: foundry',
-      '',
-      'Either host: add `--permission-mode <default|acceptEdits|plan|bypassPermissions>` after the path for a default mode.',
-    ].join('\n'),
+    `\nDone. In ${editor}, choose Foundry as the agent and start a new thread${link ? ` in ${link.path}` : ''}.`,
   );
   return 0;
 }

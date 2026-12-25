@@ -542,9 +542,11 @@ decides now change in one place, and only Oracle writes regions.
 
 Otherwise the project's threads have no Wardens, no call is made, and the
 reason is shown (`projectChorusStatus`, `packages/foundry/src/providers/chorus-remotes.ts`):
-"the chorus is not enabled for this project", "the project is not linked to a
-Kingdom project", "this Foundry is not paired to that Kingdom" or "Kingdom has
-not granted this Foundry a Chorus for the project". `GET /api/projects/:id/chorus`
+Wardens not turned on, the project not connected to its Kingdom project, this
+Foundry disconnected from its Kingdom, that Kingdom out of reach, or its Chorus
+not granted. Each comes with what to do about it
+(`packages/foundry/src/providers/hosted-chorus-project.ts`), and an editor shows
+both in the thread ([FOUNDRY-ACP.md](reference/FOUNDRY-ACP.md)). `GET /api/projects/:id/chorus`
 gives the status and the host's last report; the viewer's Knowledge and Wardens
 page and `foundry doctor --chorus` show the same. A thread without a project has
 none, and there is no local fallback and no developer mode that adds one.

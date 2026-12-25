@@ -25,7 +25,6 @@ import {
   defaultAcpLaunchPath,
   FoundryClient,
   FoundryHttpError,
-  type NoChorus,
   readAcpLaunch,
   type StreamBufferSnapshot,
   startDaemon,
@@ -88,8 +87,8 @@ interface Session {
   launching: Promise<unknown>;
   /** The host's `steer` config option for this session; absent, the thread's setting decides. */
   steer?: SteerChoice;
-  /** Why this session has no Wardens, as last said in it. */
-  noWardens?: string;
+  /** What this session was last told about its Wardens not answering; none once they answer. */
+  wardensAbsent?: string;
 }
 
 const PERMISSION_OPTIONS: PermissionOption[] = [
@@ -351,14 +350,14 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
       .catch((error) => log(`session/update failed: ${(error as Error).message}`));
   };
 
-  /** Says in the thread that it has no Wardens, or has them again: once, not on every turn. */
-  const sayWardens = (session: Session, noWardens: NoChorus | undefined) => {
-    if (session.noWardens === noWardens?.reason) return;
-    session.noWardens = noWardens?.reason;
-    const text = noWardens ? noWardensLine(noWardens) : 'The Wardens are back in this thread.';
+  /** Says in the thread why its Wardens don't answer: once, not on every turn it lasts. */
+  const sayWardensAbsent = (session: Session, line: string | undefined) => {
+    const isSaid = session.wardensAbsent === line;
+    session.wardensAbsent = line;
+    if (!line || isSaid) return;
     send(session, {
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: `${text}\n\n` },
+      content: { type: 'text', text: `${line}\n\n` },
     });
   };
 
@@ -1031,6 +1030,7 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
         (update) => send(session, update),
         session.cwd,
         () => foundry.http.turnDetail(session.threadId, turnId),
+        (line) => sayWardensAbsent(session, line),
       );
       session.turns.set(turnId, turn);
       try {
@@ -1052,7 +1052,7 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
           // Steered into the running turn: this prompt is answered when that turn ends.
           if (sent.steer?.steered) turn.steeredInto(session.turns.get(sent.steer.into));
           turn.noWardens = sent.noWardens;
-          sayWardens(session, sent.noWardens);
+          if (sent.noWardens) sayWardensAbsent(session, noWardensLine(sent.noWardens));
           // A cancel that arrived while the send was in flight could not name an accepted turn.
           if (turn.cancelRequested)
             void foundry.http

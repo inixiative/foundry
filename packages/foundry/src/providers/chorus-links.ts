@@ -1,3 +1,8 @@
+/**
+ * @atlas
+ * @kind service
+ * @partOf integration:kingdom
+ */
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import {
@@ -33,7 +38,11 @@ export const chorusLinkInputSchema = z
     url: z.string().transform(authorizingServerOrigin),
   })
   .strict();
-export type ChorusLinkInput = z.output<typeof chorusLinkInputSchema>;
+type ChorusLinkInput = z.output<typeof chorusLinkInputSchema>;
+/** What a caller sends: this Foundry's default Kingdom when it names no `url`. */
+export type ChorusLinkAsk = Omit<z.input<typeof chorusLinkInputSchema>, 'url'> & {
+  readonly url?: string;
+};
 
 export type ChorusLinkState =
   | { readonly state: 'linked'; readonly projectId: string }

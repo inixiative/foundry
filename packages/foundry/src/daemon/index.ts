@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { ConfigStore, starterConfig } from '../viewer/config';
 
 export { installedConfigDirectory, installedDaemon } from '../client/daemon';
+export { checkoutRepositories } from '../git/checkout-repositories';
+export { ensureAgentClisOnPath } from './agent-clis';
 export { readHold } from './boot-record';
 export { daemonLoaded, installDaemon } from './install';
 export { DAEMON_LOG_DIR } from './plist';

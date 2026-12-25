@@ -53,6 +53,10 @@ export const unansweredLines = (unanswered: ContextSummary['unanswered']): strin
     ({ reason }) => `The Wardens were not heard: ${reason}. The turn went on without them.`,
   );
 
+/** Why no Warden was heard on a turn; none when one was, or when none was asked. */
+export const unheardLine = (summary: ContextSummary | null): string | undefined =>
+  summary?.participants.length ? undefined : unansweredLines(summary?.unanswered ?? [])[0];
+
 /** "Some Wardens went unheard …" in words: which Wardens went unheard, at which layer, and why. */
 export function degradedLine(degraded: readonly Record_[]): string | null {
   if (!degraded.length) return null;

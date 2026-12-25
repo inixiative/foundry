@@ -14,12 +14,6 @@ export const SYSTEM_PATH = [
   '/sbin',
 ];
 export const AGENT_CLIS = ['claude', 'codex', 'muse', 'agy', 'gemini'] as const;
-/**
- * The CLIs the daemon cannot run without (Foundry's default workers). Muse Code,
- * Antigravity and Gemini CLI are opt-in, so a machine without them still installs the daemon; where
- * they are installed, the daemon's PATH reaches them.
- */
-export const REQUIRED_AGENT_CLIS: readonly string[] = ['claude', 'codex'];
 
 export type Install = { binary: string; version: number[] };
 
@@ -171,6 +165,11 @@ export const ensureAgentClisOnPath = async (
   return resolved;
 };
 
+/**
+ * The PATH the daemon gets: it reaches every agent CLI installed here. `missing` names an installed
+ * one that another install shadows. One not installed is left out: the readiness check refuses a
+ * machine without the CLI its settings run on.
+ */
 export const resolveDaemonPath = async (
   bunPath: string,
   home: string,
@@ -210,8 +209,7 @@ export const resolveDaemonPath = async (
   const missing: string[] = [];
   for (const cli of AGENT_CLIS) {
     const chosen = resolved.get(cli);
-    if (!chosen && !REQUIRED_AGENT_CLIS.includes(cli)) continue;
-    if (!chosen || (await whichUnder(cli, pathEntries)) !== chosen.binary) missing.push(cli);
+    if (chosen && (await whichUnder(cli, pathEntries)) !== chosen.binary) missing.push(cli);
   }
   return { pathEntries, resolved, missing };
 };

@@ -5,7 +5,7 @@
  */
 import type { SessionUpdate, StopReason, ToolCallStatus } from '@agentclientprotocol/sdk';
 import type { LiveActivity, NoChorus, StreamBufferSnapshot } from '@inixiative/foundry/client';
-import { type ContextSummary, contextSummary, noWardensLine } from './context';
+import { type ContextSummary, contextSummary, noWardensLine, unheardLine } from './context';
 import { guardComments } from './guard';
 import { planEntries, toolKind, toolLocations, toolTitle } from './tools';
 
@@ -61,6 +61,8 @@ export class TurnProjection {
     private readonly cwd?: string,
     /** The turn's journalled phase rows, for a turn that settles before its flow append arrives. */
     private readonly journal?: () => Promise<unknown>,
+    /** The Wardens were asked before the agent spoke: why none was heard, or nothing when they were. */
+    private readonly onWardensAsked?: (unheard: string | undefined) => void,
   ) {
     this.done = new Promise<StopReason>((resolve, reject) => {
       this.resolve = resolve;
@@ -87,7 +89,8 @@ export class TurnProjection {
     if (this.contextClosed) return;
     this.contextClosed = true;
     const summary = this.summary;
-    const unheard = !!summary?.unanswered.length && !summary.participants.length;
+    const unheard = unheardLine(summary);
+    if (!this.streamed && (unheard || summary?.participants.length)) this.onWardensAsked?.(unheard);
     this.emit({
       sessionUpdate: 'tool_call_update',
       toolCallId: this.contextId,

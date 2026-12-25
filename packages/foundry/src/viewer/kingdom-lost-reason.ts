@@ -1,5 +1,6 @@
 /**
  * @atlas
+ * @kind helper
  * @partOf feature:viewer
  */
 /** Why no paired Kingdom lets this Foundry run, and what the person can do. */

@@ -10,7 +10,7 @@ import type { ChorusCallOutcome } from '@inixiative/integrations/providers/choru
 const refusalWords: Partial<Record<ChorusRefusal, string>> = {
   chorus_warming: 'the Chorus is still starting, so try again in a minute',
   chorus_unavailable: "the project's Chorus isn't running, so check it on the project in Kingdom",
-  unknown_project: "Kingdom doesn't let this Foundry ask the project's Chorus",
+  unknown_project: 'this project has no Wardens yet, and they answer once Oracle has written them',
 };
 
 /** A `chorus.*` call that brought nothing back, in words; a refusal keeps its code and Chorus's own message. */
