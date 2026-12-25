@@ -137,8 +137,9 @@ export interface TurnOrigin {
    */
   schedule?: true;
   /**
-   * Not a post: Foundry's continuation of a turn it paused for a restart (`member.id` is
-   * `restart:<turn id>`), or of a thread whose background commands it stopped (`restart:<thread id>`). Foundry's line, never the owner's message; the next boot runs it first.
+   * Not a post: Foundry's continuation of a turn it paused for a restart, or of an ended one whose
+   * background commands the restart stopped (`member.id` is `restart:<turn id>`). Foundry's line,
+   * never the owner's message; the next boot runs it first.
    */
   restart?: true;
 }
@@ -383,7 +384,6 @@ export class TurnService {
   holdQueuedForRestart(): number {
     const { localStore } = this.deps;
     if (!localStore) return 0;
-    this.resumeThreadsWithBackgroundWork();
     let held = 0;
     for (const [turnId, state] of this.live) {
       if (state.phase !== 'queued') continue;
@@ -392,35 +392,43 @@ export class TurnService {
       localStore.holdForRestart(thread, turnId, state.resume);
       held++;
     }
-    return held;
+    return held + this.resumeThreadsWithBackgroundWork(localStore);
   }
 
-  private resumeThreadsWithBackgroundWork(): void {
+  private resumeThreadsWithBackgroundWork(localStore: LocalSessionStore): number {
     const resuming = new Set(
       [...this.live.values()]
         .filter((state) => state.phase === 'running' || state.resume.origin?.restart)
         .map((state) => state.threadId),
     );
+    let resumed = 0;
     for (const { id } of this.deps.directory.all()) {
       const background = this.deps.backgroundTasks?.(id) ?? [];
       if (!background.length || resuming.has(id)) continue;
-      const resumed = this.acceptRestartLine(id, id, restartStoppedNote(background));
-      if (!resumed.ok)
+      // It continues the thread's last turn that ran, so it keeps that turn's authority.
+      const last = localStore
+        .recentTurnIds(id, 50)
+        .find((turnId) => localStore.turn(turnId)?.status !== 'queued');
+      if (!last) continue;
+      const line = this.acceptRestartLine(id, last, restartStoppedNote(background));
+      if (line.ok) resumed++;
+      else
         console.warn(
-          `[Turns] ${id} is not told its background commands stopped: ${String(resumed.body.error)}`,
+          `[Turns] ${id} is not told its background commands stopped: ${String(line.body.error)}`,
         );
     }
+    return resumed;
   }
 
-  /** Queue Foundry's own line on a thread, for the next boot to run first. */
-  private acceptRestartLine(threadId: string, resumes: string, payload: string): TurnAcceptance {
+  /** Queue Foundry's own line continuing `turnId`, for the next boot to run first. */
+  private acceptRestartLine(threadId: string, turnId: string, payload: string): TurnAcceptance {
     return this.accept({
       threadId,
       payload,
       origin: {
-        member: { kind: 'local', id: `restart:${resumes}` },
+        member: { kind: 'local', id: `restart:${turnId}` },
         displayName: 'Foundry',
-        postId: `restart:${resumes}`,
+        postId: `restart:${turnId}`,
         restart: true,
       },
     });

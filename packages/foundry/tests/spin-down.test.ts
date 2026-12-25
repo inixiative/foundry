@@ -191,8 +191,15 @@ test('an agent whose turn ended with a background command running is resumed aft
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, 'sessions.sqlite');
   const first = daemon(path, dir, new Map(), trainRunning());
+  const a = first.turns.accept({ threadId: 'main', payload: 'A' });
+  if (!a.ok) throw Error('unreachable');
+  await a.settled;
+  await until(() => first.turns.liveCount() === 0);
   first.offer();
   expect(first.restarts).toEqual(['cand']);
+  // It continues the turn that started the command, so it keeps that turn's authority.
+  const [held] = first.store.heldForRestart();
+  expect(first.store.restartContinuationOf(held?.turnId ?? '')).toBe(a.turnId);
   first.store.close();
 
   const second = daemon(path, dir, new Map());
