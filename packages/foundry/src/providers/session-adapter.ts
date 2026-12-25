@@ -176,6 +176,12 @@ export class FileExternalSessionStore implements ExternalSessionStore {
     return this._cache!;
   }
 
+  /** What the store holds once the writes already under way have landed. */
+  private async _settled(): Promise<FileStoreData> {
+    await this._writeLock;
+    return this._read();
+  }
+
   /**
    * Serialize mutations end-to-end. The mutator runs inside the lock and
    * receives the freshest cache, so concurrent save/clear calls compose
@@ -204,11 +210,11 @@ export class FileExternalSessionStore implements ExternalSessionStore {
 
   /** Every binding, by runtime: which native runtime holds each thread's session. */
   async bindings(): Promise<Readonly<Record<string, Readonly<Record<string, string>>>>> {
-    return structuredClone(await this._read());
+    return structuredClone(await this._settled());
   }
 
   async load(threadId: string, runtime: string): Promise<string | null> {
-    const data = await this._read();
+    const data = await this._settled();
     return data[runtime]?.[threadId] ?? null;
   }
 
@@ -231,7 +237,7 @@ export class FileExternalSessionStore implements ExternalSessionStore {
   }
 
   async all(): Promise<Array<{ threadId: string; runtime: string; externalSessionId: string }>> {
-    const data = await this._read();
+    const data = await this._settled();
     const out: Array<{ threadId: string; runtime: string; externalSessionId: string }> = [];
     for (const [runtime, bucket] of Object.entries(data)) {
       for (const [threadId, externalSessionId] of Object.entries(bucket)) {
