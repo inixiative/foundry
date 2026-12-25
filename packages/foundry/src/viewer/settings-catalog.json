@@ -743,5 +743,10 @@
     "path": "kingdomProject.projectId",
     "scope": "project",
     "description": "The Kingdom project's id."
+  },
+  {
+    "path": "kingdomProject.chorusId",
+    "scope": "project",
+    "description": "The Chorus this machine uses there (its Kingdom resource id), for a project with several; absent: the project's only one."
   }
 ]
