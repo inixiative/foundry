@@ -4,7 +4,7 @@ import { ConfigStore, starterConfig } from '../viewer/config';
 
 export { installedConfigDirectory, installedDaemon } from '../client/daemon';
 export { checkoutRepositories } from '../git/checkout-repositories';
-export { ensureAgentClisOnPath } from './agent-clis';
+export { ensureAgentClisOnPath, whichOn } from './agent-clis';
 export { readHold } from './boot-record';
 export { hasClaudeSubscription } from './claude-subscription';
 export { daemonLoaded, installDaemon } from './install';

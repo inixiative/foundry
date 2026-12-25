@@ -199,7 +199,7 @@ export class TurnProjection {
   }
 
   activity(row: LiveActivity, appended?: string): void {
-    // A steered message is the host's own prompt, which it already shows.
+    // A steered message is a person's, not something the agent did.
     if (this.settled || row.kind === 'steer') return;
     this.output();
     if (row.kind === 'thought') {
