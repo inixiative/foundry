@@ -52,9 +52,9 @@ for (const withTools of [true, false])
       provider,
       ...(withTools ? { tools: tools() } : {}),
     });
-    const thread = new Thread('t', stack, { cwd: '/work/zealot' });
+    const thread = new Thread('t', stack, { cwd: '/work/acme' });
     thread.register(agents.get('worker')!.withStack(stack));
     await thread.dispatch('worker', 'Do the work');
     expect(seen.length).toBeGreaterThan(0);
-    for (const opts of seen) expect(opts.cwd).toBe('/work/zealot');
+    for (const opts of seen) expect(opts.cwd).toBe('/work/acme');
   });

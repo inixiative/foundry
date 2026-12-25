@@ -62,7 +62,7 @@ describe('native tools', () => {
   });
 
   test('a fetch names its item by the first id field it has', () => {
-    expect(workItemId({ id: '', issueId: 'ZLT-1', url: 'x' })).toBe('ZLT-1');
+    expect(workItemId({ id: '', issueId: 'ACM-1', url: 'x' })).toBe('ACM-1');
     expect(workItemId({ query: 'x' })).toBeUndefined();
   });
 });

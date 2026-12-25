@@ -25,7 +25,7 @@ Foundry should expose the user's devices and the projects on each device, with a
 - An existing Foundry project keeps its ID. A separate project-link record relates existing project IDs across devices; linking never rewrites grant allowlists, session ownership or history.
 - A checkout identifies one device-local repository/worktree. Its path, branch, commit, dirty state and observation time belong to that checkout, not the shared project.
 - Matching normalized Git remotes can suggest links. Explicit linking establishes the relationship. Repository URL alone cannot establish identity: this handoff deliberately contains four separate histories in one private repository.
-- Personal, inixiative and UserEvidence inventories remain separately authorized. Linking projects cannot grant another organization access to files, sessions or credentials.
+- Personal, inixiative and other organizations' inventories remain separately authorized. Linking projects cannot grant another organization access to files, sessions or credentials.
 
 ## Native surface
 

@@ -26,7 +26,7 @@ Create a service API key in the [TypeSafe console](https://console.typesafe.ai/h
 and supply it to the Foundry process as `TYPESAFE_API_KEY` through your local
 secret environment. Settings and code contain only its environment variable
 name. Different account contexts can use separate names, such as
-`INIXIATIVE_TYPESAFE_API_KEY` and `UE_TYPESAFE_API_KEY`, with separate client
+`INIXIATIVE_TYPESAFE_API_KEY` and `ACME_TYPESAFE_API_KEY`, with separate client
 instances. This is TypeSafe's service credential; Google identity, ChatGPT,
 and Claude subscriptions do not supply it. Account entitlements/billing have
 not been verified and no live requests have been made.

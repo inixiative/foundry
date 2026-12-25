@@ -3,7 +3,7 @@ import { ActionQueue, CapabilityGate } from '@inixiative/foundry-core';
 import { TypeSafeDecisionClient } from '../src/providers/typesafe';
 import { type TypeSafeShadowCatalog, TypeSafeShadowRunner } from '../src/providers/typesafe-shadow';
 
-const context = { agentId: 'warden', threadId: 'thread-ue', meta: { projectId: 'ue' } };
+const context = { agentId: 'warden', threadId: 'thread-acme', meta: { projectId: 'acme' } };
 const catalog = (): TypeSafeShadowCatalog => ({
   revision: 'v1',
   candidates: [{ id: 'hydrate-auth', description: 'Hydrate relevant login context' }],
