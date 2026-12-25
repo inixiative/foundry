@@ -21,7 +21,7 @@ type PipedSubprocess = ReturnType<NonNullable<ClaudeCodeSessionConfig['spawn']>>
 // Shared fake subprocess — same wire format as claude-code-session tests
 // ---------------------------------------------------------------------------
 
-function makeFakeProc(opts?: { sessionId?: string; compact?: boolean }): {
+function makeFakeProc(opts?: { sessionId?: string; compact?: boolean; fails?: boolean }): {
   proc: PipedSubprocess;
   stdinLines: string[];
 } {
@@ -76,7 +76,7 @@ function makeFakeProc(opts?: { sessionId?: string; compact?: boolean }): {
             emit({
               type: 'result',
               subtype: 'success',
-              is_error: false,
+              is_error: opts?.fails ?? false,
               result: 'ok',
               session_id: sessionId,
               usage: { input_tokens: 1, output_tokens: 1 },
@@ -354,8 +354,12 @@ describe('FileExternalSessionStore', () => {
   test('a lookup waits for a save under way, so a thread reopened at that moment keeps its conversation', async () => {
     const store = new FileExternalSessionStore(newStorePath());
     const saving = store.save('t1', 'claude-code', 'abc');
-    expect(await store.load('t1', 'claude-code')).toBe('abc');
-    expect(await store.bindings()).toEqual({ 'claude-code': { t1: 'abc' } });
+    const lookups = Promise.all([store.load('t1', 'claude-code'), store.bindings(), store.all()]);
+    expect(await lookups).toEqual([
+      'abc',
+      { 'claude-code': { t1: 'abc' } },
+      [{ threadId: 't1', runtime: 'claude-code', externalSessionId: 'abc' }],
+    ]);
     await saving;
   });
 
@@ -981,6 +985,44 @@ describe('Native authentication adapter integration', () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+});
+
+test('a failed Claude turn ends the session only when its login is refused', async () => {
+  for (const refused of [true, false]) {
+    let killed = false;
+    const { proc } = makeFakeProc({ fails: true });
+    const adapter = new ClaudeCodeSessionAdapter({
+      store: new InMemoryExternalSessionStore(),
+      authentication: {
+        bindingId: (threadId) => threadId,
+        prepare: async (threadId) => ({
+          bindingId: threadId,
+          sourceId: 'login',
+          integrationId: 'login',
+          mode: 'kingdom-subscription',
+          check() {},
+          launch: (argv, env) => ({ argv, env }),
+          release() {},
+          loginFailed: async () => refused,
+        }),
+      },
+      defaults: {
+        spawn: () => ({
+          ...proc,
+          kill: () => {
+            killed = true;
+            proc.kill();
+          },
+        }),
+      },
+    });
+    const session = await adapter.createSession({ threadId: 'thread', cwd: tmpdir() });
+    await session.start();
+    await session.send('hello').catch(() => undefined);
+    await Bun.sleep(0);
+    expect(killed).toBe(refused);
+    await adapter.releaseIdleSession(session);
+  }
 });
 
 test('revocation during admission prevents current and queued native writes', async () => {

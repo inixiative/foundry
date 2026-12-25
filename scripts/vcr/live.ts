@@ -133,6 +133,8 @@ const findings = checkFreshness(fixturesDir, {
   agentSession: agentSessionVersion,
 });
 for (const finding of findings) console.log(`  stale: ${finding.cassette}: ${finding.problem}`);
+if (findings.length && passthrough.length)
+  console.log('  This run left some tests out. `bun run test:live` renews every cassette.');
 
 const ok = !recorded && !replayed && !drift.length && !findings.length;
 console.log(

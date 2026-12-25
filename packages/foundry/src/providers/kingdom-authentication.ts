@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   authorizingServerOrigin,
   readPrivateJson,
@@ -15,6 +14,7 @@ import {
   writePrivateJson,
 } from '@inixiative/signet';
 import { z } from 'zod';
+import { writePrivateFile } from '../client/private-file';
 import {
   KingdomClient,
   type KingdomSelection,
@@ -149,7 +149,9 @@ export class KingdomAuthentication {
     // One resolver per binding directory across processes; a crashed holder's lock is reclaimed.
     await withHoldLock(directory, async () => {
       const bindingFile = join(directory, 'binding.json'),
-        credentialFile = join(directory, 'run-credential.json');
+        tokenFile = join(directory, 'run-token');
+      const client = await KingdomClient.fromFile(source.credentialFile);
+      if (client.origin !== source.url) throw Error('Kingdom Signet belongs to another Kingdom');
       let envelope: z.infer<typeof kingdomEnvelopeSchema>;
       if (existsSync(bindingFile)) {
         const stored = storedSchema.parse(await readPrivateJson(bindingFile));
@@ -161,8 +163,6 @@ export class KingdomAuthentication {
           throw Error('Persisted Kingdom selection changed; use a new thread');
         envelope = stored.envelope;
       } else {
-        const client = await KingdomClient.fromFile(source.credentialFile);
-        if (client.origin !== source.url) throw Error('Kingdom Signet belongs to another Kingdom');
         const intentFile = join(directory, 'intent.json');
         let runId: string;
         if (existsSync(intentFile)) {
@@ -181,17 +181,11 @@ export class KingdomAuthentication {
           throw Error('Kingdom Signet belongs to another owner');
         if (envelope.runtime !== runtime)
           throw Error('Kingdom selected a different native runtime');
-        const delegated = await client.delegate(envelope.id);
-        await writePrivateJson(credentialFile, {
-          url: source.url,
-          bindingId: envelope.id,
-          refreshCredential: delegated.secret,
-          expiresAt: delegated.expiresAt,
-        });
         await writePrivateJson(bindingFile, { fingerprint, threadId, runtime, envelope });
       }
       if (Date.parse(envelope.expiresAt) <= Date.now())
         throw Error('Persisted Kingdom run expired; start a new run');
+      writePrivateFile(tokenFile, await client.renew(envelope.id));
       const manager = new NativeAuthentication({
         directory: join(directory, 'profiles'),
         defaultSourceId: envelope.id,
@@ -202,15 +196,7 @@ export class KingdomAuthentication {
             runtime,
             mode: 'gateway',
             baseUrl: `${source.url}${envelope.gatewayPath}`,
-            credential: {
-              type: 'command',
-              command: process.execPath,
-              args: [
-                fileURLToPath(new URL('./kingdom-token-helper.ts', import.meta.url)),
-                credentialFile,
-              ],
-              refreshIntervalMs: 60000,
-            },
+            credential: { type: 'command', command: '/bin/cat', args: [tokenFile] },
           },
         ],
       });

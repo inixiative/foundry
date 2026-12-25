@@ -450,8 +450,12 @@ function freezeConstructionBinding(
   });
 }
 
-/** Recheck owned authentication before every send and on the prewrite admission boundary. */
-function wrapSendWithAuthentication(
+/**
+ * Recheck owned authentication before every send and on the prewrite admission boundary. A failed turn
+ * asks the login's provider whether the login is why; one it confirms ends the session, whose process
+ * holds the dead token, so the next turn launches on another.
+ */
+function bindAuthentication(
   session: HarnessSession,
   auth: NativeAuthenticationLaunch | undefined,
 ): void {
@@ -473,6 +477,17 @@ function wrapSendWithAuthentication(
         : options,
     );
   };
+  session.onEvent((event) => {
+    if (
+      event.kind === 'result' &&
+      event.nativeOutcome === 'failed' &&
+      event.terminal?.subtype !== 'cancelled' &&
+      event.terminal?.subtype !== 'unqueued'
+    )
+      void auth?.loginFailed?.().then((rejected) => {
+        if (rejected) session.kill();
+      });
+  });
 }
 
 /** Bridge runtime `session_compact` events into the thread's SignalBus as `session_compacted`. */
@@ -874,7 +889,7 @@ export class ClaudeCodeSessionAdapter implements SessionAdapter {
       existing: existing ?? undefined,
       logPrefix: 'ClaudeCodeSessionAdapter',
     });
-    wrapSendWithAuthentication(session, auth);
+    bindAuthentication(session, auth);
     this._configurations.set(session, attachEvidenceOwnership(session));
     bridgeCompactionSignals(session, this._signals, this.runtime, opts.threadId);
 
@@ -1115,7 +1130,7 @@ export class CodexSessionAdapter implements SessionAdapter {
     this._ownedExits.set(session, () => ownedExit);
     if (opts.nativeBridge) this._ownedBridges.set(session, opts.nativeBridge);
 
-    wrapSendWithAuthentication(session, auth);
+    bindAuthentication(session, auth);
     this._configurations.set(session, attachEvidenceOwnership(session));
     bridgeCompactionSignals(session, this._signals, this.runtime, opts.threadId);
 
@@ -1330,17 +1345,6 @@ export class MuseSessionAdapter implements SessionAdapter {
     };
     session.onEvent((event) => {
       if (event.kind === 'session_end') release();
-      // A login Meta stopped accepting fails the turn; the provider confirms before acting on it.
-      if (
-        event.kind === 'result' &&
-        event.nativeOutcome === 'failed' &&
-        event.terminal?.subtype !== 'cancelled' &&
-        event.terminal?.subtype !== 'unqueued'
-      )
-        void auth?.loginFailed?.().then((rejected) => {
-          // The host holds the dead token: end it, so the next turn launches on another login.
-          if (rejected) session.kill();
-        });
     });
     const start = session.start.bind(session);
     session.start = async () => {
@@ -1368,7 +1372,7 @@ export class MuseSessionAdapter implements SessionAdapter {
         requestedEffort: effort,
       }),
     );
-    wrapSendWithAuthentication(session, auth);
+    bindAuthentication(session, auth);
     bridgeCompactionSignals(session, this._signals, this.runtime, opts.threadId);
     return session;
   }
@@ -1630,7 +1634,7 @@ export class AcpSessionAdapter implements SessionAdapter {
       this._ownedExits.set(session, () => ownedExit);
       if (opts.nativeBridge) this._ownedBridges.set(session, opts.nativeBridge);
 
-      wrapSendWithAuthentication(session, auth);
+      bindAuthentication(session, auth);
       bridgeCompactionSignals(session, this._signals, this.runtime, opts.threadId);
 
       return session;

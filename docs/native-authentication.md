@@ -2,7 +2,7 @@
 
 Foundry binds Claude Code and Codex sessions to credential sources at its existing native process launch boundary. No extra agent or daemon is needed. The runtime still consumes its normal configuration directory, environment or credential helper.
 
-This implements local launch binding, profile ownership, source-specific session history and pre-dispatch checks. The native Kingdom integration now resolves capacities, obtains per-run gateway credentials and renews them through the included helper. Pair Foundry with Kingdom (`bun run kingdom pair`), then configure `kingdomInference` (sources keyed by Kingdom owner key, each `credentialFile` the Signet file a paired integration holds), `defaults.kingdomOwnerKey` and per-thread `kingdomInferenceAssignments`. The manually configured sources below remain useful for other gateways or existing native profiles; do not combine them with Kingdom assignments. Native subscription enrollment and OAuth refresh custody are not implemented by this launcher.
+This implements local launch binding, profile ownership, source-specific session history and pre-dispatch checks. The native Kingdom integration now resolves capacities, obtains each run's token and hands it to the CLI from a private file. Pair Foundry with Kingdom (`bun run kingdom pair`), then configure `kingdomInference` (sources keyed by Kingdom owner key, each `credentialFile` the Signet file a paired integration holds), `defaults.kingdomOwnerKey` and per-thread `kingdomInferenceAssignments`. The manually configured sources below remain useful for other gateways or existing native profiles; do not combine them with Kingdom assignments. Native subscription enrollment and OAuth refresh custody are not implemented by this launcher.
 
 ## Configure a source
 
@@ -51,13 +51,13 @@ A command credential replaces the environment credential object:
 ```json
 {
   "type": "command",
-  "command": "/absolute/path/to/kingdom-token-helper",
-  "args": ["--integration", "2617c05a-f3c2-4f7d-9b29-603d1666908a"],
+  "command": "/absolute/path/to/token-helper",
+  "args": ["--account", "work"],
   "refreshIntervalMs": 300000
 }
 ```
 
-A custom executable must already exist and print the token expected by the CLI. Kingdom configuration uses Foundry's bundled `kingdom-token-helper.ts` automatically; manual gateway sources must supply their own helper. Arguments and paths are configuration, not secret storage; never put tokens in arguments. Foundry passes the refresh interval into the native helper configuration. It is a cache/refresh setting, not a guarantee that authentication can renew unattended. A helper must enforce the Integration's `autoRenew` policy and report required user interaction. The bundled Kingdom helper enforces the server's `autoRenew` policy for subsequent token issuance. Native-profile mode leaves native refresh behavior in the CLI and cannot promise to disable it through Kingdom.
+A custom executable must already exist and print the token expected by the CLI. For a Kingdom run Foundry writes the run's token to a private file and the helper prints that file; a manual gateway source supplies its own helper. Arguments and paths are configuration, not secret storage; never put tokens in arguments. Foundry passes the refresh interval into the native helper configuration. It is a cache/refresh setting, not a guarantee that authentication can renew unattended. A Kingdom run has one token for as long as the run lasts, so nothing renews it: Kingdom checks the run on every call, so revoking the Signet stops the next one. Foundry asks for the token again each time it starts, which ends the one before. Native-profile mode leaves native refresh behavior in the CLI and cannot promise to disable it through Kingdom.
 
 Refresh is distinct from buying capacity, consuming account resets or switching subscriptions. Passkey/MFA user presence cannot be replaced by a saved password bundle.
 
@@ -125,12 +125,25 @@ A project can run on a subscription login Kingdom holds instead of this machine'
 2. **Assign the pool in Kingdom.** Add the login's capacity to a pool, set the Kingdom project's pool, and grant this Foundry's integration a Signet with `subscription.use` on the login(s) for that project.
 3. **Point the Foundry project at it.** `bun run kingdom capacity <foundry project id> kingdom --kingdom <paired id> --signet <signet id> [--project <kingdom project id>]`. `capacity: local` (the default) keeps today's behaviour. Restart Foundry: routing is built at startup.
 
-At run time `ProjectCapacityAuthentication` sends each thread of a kingdom project to `KingdomSubscriptionAuthentication`. That resolves a run (`authentication: subscription`; Kingdom picks the login from the project's pool), then releases the token on every launch (each release is Kingdom usage). The native child gets one config dir per Kingdom integration: `.foundry/kingdom/subscriptions/<integrationId>/<runtime>`.
+At run time `ProjectCapacityAuthentication` sends each thread of a kingdom project to `KingdomSubscriptionAuthentication`. That resolves a run (`authentication: subscription`; Kingdom picks the login from the project's pool). The native child gets one config dir per Kingdom integration: `.foundry/kingdom/subscriptions/<integrationId>/<runtime>`.
+
+Kingdom's answer names the address the run calls, and Foundry follows it, so Kingdom can move a provider from the second kind to the first without a new Foundry (Muse Code excepted: it needs one, and says so).
+
+**Through Kingdom** (`access/gateway/<run>`). The login stays in Kingdom, which signs each call with it, so a Signet's limits and its revocation hold on every call and not only at launch. The unmodified CLI gets Kingdom's address and its run's token (`renewRun`), which works at no other address and ends with the run. This is for your own use of your own login on your own development work; it is not a way to resell or share a subscription.
+
+- **Claude** gets `ANTHROPIC_BASE_URL`, the run's token as `CLAUDE_CODE_OAUTH_TOKEN`, and `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`, with which it ignores any address a settings file names.
+- **Codex** gets the address as `-c` arguments and the token in `FOUNDRY_GATEWAY_TOKEN`. Not in `config.toml`: the address names one run, and every thread on a login shares that file; a repository's own `.codex/config.toml` would also outrank it.
+
+Measured 2026-12-25 with Claude Code 2.1.358 and Codex 0.179.0 against a listener in Kingdom's place: each answered from it, with the run's token on every model call, and Claude did so in a repository whose settings named another address.
+
+**Handed out** (`access/releaseSubscription`), for a provider whose calls can't go through Kingdom yet. Kingdom releases the login on every launch (each release is Kingdom usage).
 
 - **Claude** gets `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN`, from memory only. `claude auth status` reports this as `oauth_token`.
 - **Codex** gets an `auth.json` holding the access and id tokens and no refresh token. It cannot become a second refresher of the login Kingdom refreshes. The file is deleted when the last holder releases.
 - **Muse Code** reads its login only from `$XDG_CONFIG_HOME/muse/auth.json` (`MUSE_AUTH_PATH` is honoured by the launcher but not by the 1.4.14 binary, measured), so the login gets its own config home, `.../<integrationId>/muse/muse-config`, with a file-backed login (`mechanism: oauth`, `storage: file`) in `muse/auth.json` (0600), deleted when the last holder releases. Every command Muse runs inherits `XDG_CONFIG_HOME`, so every other entry of the user's own config home (`$XDG_CONFIG_HOME`, else `~/.config`: git, gh and the rest) is linked in, and in `muse/` the user's files (`settings.json`, `trust.json`) are private copies, their folders links (`shareMuseUserConfig`, on the CORE-003 linking primitive). Their `auth.json` is never reached. `XDG_DATA_HOME` stays the user's, so sessions, resume and Archive capture are unchanged. A program that creates a new config directory writes it into the login's home, not the user's.
 
-The session's rate-limit events go back to Kingdom (`reportSubscriptionLimits`), so the pool skips an exhausted login; a reading carries only windows (Muse's tier and plan are not part of Kingdom's strict reading). Every other thread keeps the machine's own login.
+A handed-out login's rate-limit events go back to Kingdom (`reportSubscriptionLimits`; Kingdom reads the limits of proxied calls itself), so the pool skips an exhausted login; a reading carries only windows (Muse's tier and plan are not part of Kingdom's strict reading). Every other thread keeps the machine's own login.
 
 **A rejected login.** A Muse token has no expiry; Kingdom learns it is dead only from the machine. When a Muse turn fails (not a cancel) or its host does not start, the launch's `loginFailed` asks `muse usage --json`, in a throwaway config home holding that launch's token, whether Meta rejects the login. Only an answer naming `credential_rejected` counts; a network error, a timeout or anything else does not, and the check runs at most once every five minutes per launch, so a one-off failure never sends a working login back. A confirmed rejection ends the session (its host holds the dead token) and is reported once (`access/reportCredentialRejected` with the release's `executionId` and `credentialVersion`); Kingdom marks the login as needing a new sign-in, the next launch resolves again (another login in the pool, or Kingdom's refusal, which then names the rejected login and the fix: `bun run kingdom login muse`). Claude and Codex have no such read-only check yet; their dead logins show as Kingdom's refusal at the next release.
+
+**A refused run.** A subscription run through Kingdom can end while its session is warm: the Signet was revoked, or the login left the project's pool. When a turn fails, `loginFailed` asks Kingdom for the same run again, which changes nothing there. If Kingdom refuses it, the session ends and the next turn asks for a new run. After any other failure the run is kept, so a Kingdom that is briefly away never moves a thread to another login.

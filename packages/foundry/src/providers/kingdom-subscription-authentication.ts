@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { authorizingServerOrigin, heldSignetFile } from '@inixiative/signet';
+import { authorizingServerOrigin, heldSignetFile, SignetHttpError } from '@inixiative/signet';
 import { writePrivateFile } from '../client/private-file';
 import { capacityKingdomProject, type FoundryConfig } from '../viewer/config';
 import { resolveThreadView } from '../viewer/config-resolve';
@@ -22,9 +22,11 @@ import {
   subscriptionSettingsGuard,
 } from './harness-settings';
 import {
+  isReleasedRun,
   KingdomClient,
   type KingdomLimitReading,
   type KingdomRunEnvelope,
+  type KingdomSelection,
   type KingdomSubscriptionRelease,
   subscriptionRuntimeSchema,
 } from './kingdom-client';
@@ -55,9 +57,27 @@ export interface KingdomCapacity {
 }
 
 type Runtime = NativeRuntime;
-type Run = { envelope: KingdomRunEnvelope; client: KingdomClient; fingerprint: string };
+type Run = {
+  envelope: KingdomRunEnvelope;
+  selection: KingdomSelection;
+  client: KingdomClient;
+  fingerprint: string;
+};
+
+/** What a launch signs in with: the run's token at Kingdom's address, or the login where Kingdom hands it out. */
+type Login =
+  | { token: string; baseUrl: string; released?: undefined }
+  | { token: string; baseUrl?: undefined; released: KingdomSubscriptionRelease };
 
 const CODEX_HOME_CONFIG = 'cli_auth_credentials_store = "file"\n';
+const CODEX_TOKEN_KEY = 'FOUNDRY_GATEWAY_TOKEN';
+// why: the address names one run, and every thread on a login shares its home's config.toml
+const codexGatewayArguments = (baseUrl: string) => [
+  '-c',
+  'model_provider="foundry_gateway"',
+  '-c',
+  `model_providers.foundry_gateway={name="Foundry gateway",base_url=${JSON.stringify(baseUrl)},wire_api="responses",env_key="${CODEX_TOKEN_KEY}"}`,
+];
 /** How long `muse usage` may take to confirm a rejected login, and how soon a failed launch may ask again. */
 const MUSE_CONFIRM_DEADLINE_MS = 20_000;
 const MUSE_CONFIRM_COOLDOWN_MS = 5 * 60_000;
@@ -86,9 +106,10 @@ export function limitReading(snapshot: NativeLimitSnapshot, now = Date.now()): K
 
 /**
  * Main threads of a Kingdom-capacity project run on a subscription login Kingdom chooses from the
- * project's pool. Kingdom releases the login per launch; Foundry keeps it in memory and hands it only to
- * the native child, which runs in one config dir per Kingdom integration. Kingdom is the only refresher:
- * no refresh token ever reaches this machine.
+ * project's pool. The native child calls Kingdom with its run's token, and Kingdom signs the call with the
+ * login. For a provider whose calls can't go through Kingdom yet, Kingdom hands the login out per launch;
+ * Foundry keeps it in memory and gives it only to the child. Either way the child runs in one config dir
+ * per Kingdom integration, and no refresh token ever reaches this machine.
  */
 export class KingdomSubscriptionAuthentication implements NativeAuthenticationProvider {
   private runs = new Map<string, Run>();
@@ -134,14 +155,15 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         const client = await KingdomClient.fromFile(capacity.credentialFile);
         if (client.origin !== authorizingServerOrigin(capacity.url))
           throw Error('Kingdom Signet belongs to another Kingdom');
+        const selection: KingdomSelection = {
+          model: capacity.model,
+          effort: capacity.effort,
+          authentication: 'subscription',
+          runtime: kingdomRuntime,
+          ...(capacity.projectId ? { projectId: capacity.projectId } : {}),
+        };
         const envelope = await client
-          .resolve(Bun.randomUUIDv7(), {
-            model: capacity.model,
-            effort: capacity.effort,
-            authentication: 'subscription',
-            runtime: kingdomRuntime,
-            ...(capacity.projectId ? { projectId: capacity.projectId } : {}),
-          })
+          .resolve(Bun.randomUUIDv7(), selection)
           .catch((error: unknown) => {
             if (runtime !== 'muse' || !this.rejectedMuse.size) throw error;
             throw Error(
@@ -152,13 +174,34 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
           throw Error('Kingdom selected a login for a different runtime');
         // A login Kingdom releases again was signed in anew.
         this.rejectedMuse.delete(envelope.integrationId);
-        const run = { envelope, client, fingerprint };
+        const run = { envelope, selection, client, fingerprint };
         this.runs.set(key, run);
         return run;
       })().finally(() => this.pending.delete(key));
       this.pending.set(key, pending);
     }
     return await pending;
+  }
+  private async login({ client, envelope }: Run): Promise<Login> {
+    if (!isReleasedRun(envelope)) {
+      // why: Muse Code would send the run's token to Meta
+      if (envelope.runtime === 'muse')
+        throw Error('Kingdom now runs Muse Code through its own address; update Foundry');
+      return {
+        token: await client.renew(envelope.id),
+        baseUrl: `${client.origin}${envelope.gatewayPath}`,
+      };
+    }
+    const released = await client.release(envelope.id);
+    if (released.runtime !== envelope.runtime || released.integrationId !== envelope.integrationId)
+      throw Error('Kingdom released a different login');
+    return { token: released.accessToken, released };
+  }
+  /** Drops a run Kingdom refuses, so the next launch resolves again, and says whether it did. After any other failure the run is kept. */
+  private dropIfRefused(key: string, run: Run, error: unknown): boolean {
+    if (!(error instanceof SignetHttpError && [401, 403].includes(error.status))) return false;
+    if (this.runs.get(key) === run) this.runs.delete(key);
+    return true;
   }
   private bindingFor(threadId: string, run: Run) {
     return `${threadId}:kingdom:${run.envelope.integrationId}`;
@@ -172,12 +215,15 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
     return this.bindingFor(threadId, await this.run(threadId, runtime));
   }
   async prepare(threadId: string, runtime: Runtime): Promise<NativeAuthenticationLaunch> {
+    const key = `${runtime}:${threadId}`;
     const run = await this.run(threadId, runtime);
-    const released = await run.client.release(run.envelope.id);
-    if (released.runtime !== runtime || released.integrationId !== run.envelope.integrationId)
-      throw Error('Kingdom released a different login');
+    const { integrationId, capacityId } = run.envelope;
+    const login = await this.login(run).catch((error: unknown) => {
+      this.dropIfRefused(key, run, error);
+      throw error;
+    });
     const bindingId = this.bindingFor(threadId, run);
-    const baseHome = join(this.options.directory, released.integrationId, runtime);
+    const baseHome = join(this.options.directory, integrationId, runtime);
     // Muse reads its login only from `$XDG_CONFIG_HOME/muse/auth.json`: the login's own config home.
     let home = runtime === 'muse' ? join(baseHome, 'muse-config') : baseHome;
     let active = false,
@@ -190,9 +236,9 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
     };
     return Object.freeze({
       bindingId,
-      sourceId: released.integrationId,
-      integrationId: released.integrationId,
-      capacityId: released.capacityId,
+      sourceId: integrationId,
+      integrationId,
+      capacityId,
       mode: 'kingdom-subscription' as const,
       check,
       launch: (
@@ -214,7 +260,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
           // Every command Muse runs inherits XDG_CONFIG_HOME, so the user's other config is linked in;
           // XDG_DATA_HOME stays the user's, so sessions, resume and Archive capture are unchanged.
           shareMuseUserConfig(home, this.userConfigDirectory);
-          this.writeMuseLogin(home, released.accessToken);
+          this.writeMuseLogin(home, login.token);
           env.XDG_CONFIG_HOME = home;
         } else if (runtime === 'claude') {
           const { argv: stripped, fastMode } = extractClaudeFastMode(
@@ -225,7 +271,12 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
             throw Error('Subscription launch override refused');
           launchArgs = stripped;
           env.CLAUDE_CONFIG_DIR = home;
-          env.CLAUDE_CODE_OAUTH_TOKEN = released.accessToken;
+          env.CLAUDE_CODE_OAUTH_TOKEN = login.token;
+          if (login.baseUrl) {
+            env.ANTHROPIC_BASE_URL = login.baseUrl;
+            // why: with it Claude ignores an address its settings name, the guard's blank included
+            env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = '1';
+          }
           if (harness) {
             // The login's home is Foundry's; the user's own setup is shared into it.
             shareUserSetup(
@@ -248,13 +299,15 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         } else {
           assertCodexLaunchArguments(argv);
           const userCodex = this.options.userCodexDirectory ?? defaultProfileDirectory('codex');
-          this.writeCodexLogin(
-            home,
-            released,
-            harness
-              ? CODEX_HOME_CONFIG + codexUserConfig(userCodex, this.options.warn)
-              : CODEX_HOME_CONFIG,
+          writePrivateFile(
+            join(home, 'config.toml'),
+            CODEX_HOME_CONFIG + (harness ? codexUserConfig(userCodex, this.options.warn) : ''),
           );
+          if (login.released) this.writeCodexLogin(home, login.released);
+          else {
+            env[CODEX_TOKEN_KEY] = login.token;
+            launchArgs.splice(1, 0, ...codexGatewayArguments(login.baseUrl));
+          }
           if (harness) shareCodexUserSetup(home, userCodex);
           env.CODEX_HOME = home;
         }
@@ -269,9 +322,16 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         active = false;
         this.unhold(home, runtime);
       },
-      // Only Muse has a read-only check that names a rejected login; a Claude or Codex login that
-      // stops working shows as Kingdom's refusal at its next release.
+      // Kingdom says whether it still answers a run it signs for: asking for the run again changes
+      // nothing. Of the released logins only Muse has a read-only check that names a rejected one; a
+      // Claude or Codex login that stops working shows as Kingdom's refusal at its next release.
       loginFailed: async () => {
+        const { released } = login;
+        if (!released)
+          return await run.client.resolve(run.envelope.runId, run.selection).then(
+            () => false,
+            (error: unknown) => this.dropIfRefused(key, run, error),
+          );
         if (runtime !== 'muse') return false;
         if (reported) return true;
         if (!confirming && Date.now() - confirmedAt < MUSE_CONFIRM_COOLDOWN_MS) return false;
@@ -285,7 +345,6 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
             reported = true;
             this.rejectedMuse.add(released.integrationId);
             // The next launch resolves again: Kingdom picks another login in the pool, or says none is left.
-            const key = `${runtime}:${threadId}`;
             if (this.runs.get(key) === run) this.runs.delete(key);
             (this.options.warn ?? console.warn)(
               `[Kingdom] Meta rejected the Muse Code login ${released.integrationId}; ${recorded ? 'Kingdom now shows it as needing a new sign-in' : 'Kingdom had already marked it, or it was replaced since'}. ${SIGN_IN_AGAIN}.`,
@@ -304,11 +363,13 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         return await confirming;
       },
       observeLimits: (snapshot: NativeLimitSnapshot) => {
+        // Kingdom reads the limits of the calls that go through it.
+        if (!login.released) return;
         void run.client
           .reportLimits(run.envelope.id, limitReading(snapshot))
           .catch((error: unknown) =>
             (this.options.warn ?? console.warn)(
-              `[Kingdom] limit report for ${released.integrationId} failed: ${(error as Error).message}`,
+              `[Kingdom] limit report for ${integrationId} failed: ${(error as Error).message}`,
             ),
           );
       },
@@ -416,10 +477,9 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
   }
   /** Codex reads its ChatGPT login from CODEX_HOME. It gets the access and id tokens only: with no
    * refresh token it cannot become a second refresher of the login Kingdom refreshes. */
-  private writeCodexLogin(home: string, released: KingdomSubscriptionRelease, config: string) {
+  private writeCodexLogin(home: string, released: KingdomSubscriptionRelease) {
     if (!released.idToken || !released.accountId)
       throw Error('Kingdom released a ChatGPT login without its account; log in again');
-    writePrivateFile(join(home, 'config.toml'), config);
     writePrivateFile(
       join(home, 'auth.json'),
       JSON.stringify({

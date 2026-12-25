@@ -5,16 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readPrivateJson, SignetClient } from '@inixiative/signet';
 import { KingdomAuthentication } from '../src/providers/kingdom-authentication';
-import { kingdomToken } from '../src/providers/kingdom-token-helper';
 import { heldSignet, mockKingdom, ownerOf } from './helpers/kingdom-installation';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-const secret = (prefix: string) => `${prefix}${'x'.repeat(43)}`;
+const runToken = `kingdom_run_${'x'.repeat(43)}`;
 
-test('Kingdom resolves once through the Signet, persists source identity, and delegates only one-run renewal authority', async () => {
+test("Kingdom resolves once through the Signet, persists source identity, and gives the child only the run's token", async () => {
   const directory = await mkdtemp(join(tmpdir(), 'foundry-kingdom-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const ownerKey = `Organization::${Bun.randomUUIDv7()}:`,
@@ -39,10 +38,7 @@ test('Kingdom resolves once through the Signet, persists source identity, and de
           authentication: 'api-key',
           gatewayPath: `/api/v1/access/gateway/${bindingId}`,
         };
-      return {
-        secret: secret('kingdom_refresh_'),
-        expiresAt: new Date(Date.now() + 3600000).toISOString(),
-      };
+      return { secret: runToken, expiresAt: new Date(Date.now() + 3600000).toISOString() };
     },
   });
   cleanups.push(async () => kingdom.stop());
@@ -65,7 +61,7 @@ test('Kingdom resolves once through the Signet, persists source identity, and de
     auth.prepare('thread', 'claude'),
     auth.prepare('thread', 'claude'),
   ]);
-  expect(calls).toEqual(['resolveRun', 'delegateRun']);
+  expect(calls).toEqual(['resolveRun', 'renewRun']);
   expect(a.bindingId).toBe(b.bindingId);
   expect(a.integrationId).toBe(integrationId); // Local profile identity receives the selected remote Integration.
   expect(a.model).toBe('bound-model');
@@ -75,11 +71,15 @@ test('Kingdom resolves once through the Signet, persists source identity, and de
   const settings = await readFile(join(child.env.CLAUDE_CONFIG_DIR!, 'settings.json'), 'utf8');
   expect(settings).not.toContain(credentialFile);
   expect(settings).not.toContain(accessToken);
+  expect(settings).not.toContain(runToken);
+  const { apiKeyHelper } = JSON.parse(settings);
+  expect(await Bun.$`sh -c ${apiKeyHelper}`.text()).toBe(runToken);
   a.release();
   b.release();
   const restored = await new KingdomAuthentication(options).prepare('thread', 'claude');
   expect(restored.bindingId).toBe(a.bindingId);
-  expect(calls).toHaveLength(2);
+  // The run is kept; its token is asked for again, since the stored one may have ended.
+  expect(calls).toEqual(['resolveRun', 'renewRun', 'renewRun']);
   restored.release();
   const changed = new KingdomAuthentication({
     ...options,
@@ -94,47 +94,6 @@ test('Kingdom resolves once through the Signet, persists source identity, and de
       sources: [{ ...options.sources[0]!, id: foreign }],
     }).prepare('other-thread', 'claude'),
   ).rejects.toThrow('another owner');
-});
-
-test('concurrent helper invocations renew once and cache only the scoped access token', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'foundry-kingdom-token-'));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
-  const bindingId = Bun.randomUUIDv7();
-  let calls = 0;
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    async fetch(request) {
-      calls++;
-      expect(request.headers.get('authorization')).toBe(`Bearer ${secret('kingdom_refresh_')}`);
-      expect(await request.json()).toEqual({ bindingId });
-      return Response.json({
-        data: {
-          id: Bun.randomUUIDv7(),
-          secret: secret('kingdom_run_'),
-          expiresAt: new Date(Date.now() + 600000).toISOString(),
-        },
-      });
-    },
-  });
-  cleanups.push(async () => server.stop(true));
-  const file = join(directory, 'run.json');
-  await writeFile(
-    file,
-    JSON.stringify({
-      url: server.url.origin,
-      bindingId,
-      refreshCredential: secret('kingdom_refresh_'),
-      expiresAt: new Date(Date.now() + 3600000).toISOString(),
-    }),
-    { mode: 0o600 },
-  );
-  expect(await Promise.all([kingdomToken(file), kingdomToken(file), kingdomToken(file)])).toEqual([
-    secret('kingdom_run_'),
-    secret('kingdom_run_'),
-    secret('kingdom_run_'),
-  ]);
-  expect(calls).toBe(1);
 });
 
 test('Kingdom clients reject credential URLs, remote HTTP and public credential files', async () => {
@@ -183,10 +142,7 @@ test('a transient resolution failure can retry the same durable run intent', asy
           gatewayPath: `/api/v1/access/gateway/${bindingId}`,
         };
       }
-      return {
-        secret: secret('kingdom_refresh_'),
-        expiresAt: new Date(Date.now() + 3600000).toISOString(),
-      };
+      return { secret: runToken, expiresAt: new Date(Date.now() + 3600000).toISOString() };
     },
   });
   cleanups.push(async () => kingdom.stop());
@@ -232,10 +188,7 @@ test("a crashed resolver's lock is reclaimed instead of failing the thread forev
             authentication: 'api-key',
             gatewayPath: `/api/v1/access/gateway/${bindingId}`,
           }
-        : {
-            secret: secret('kingdom_refresh_'),
-            expiresAt: new Date(Date.now() + 3600000).toISOString(),
-          },
+        : { secret: runToken, expiresAt: new Date(Date.now() + 3600000).toISOString() },
   });
   cleanups.push(async () => kingdom.stop());
   const { credentialFile } = await heldSignet(kingdom, directory, ownerKey);
