@@ -12,7 +12,7 @@ Foundry's hardest failures happen only against the real CLIs and the real launch
 | `bun run vcr:refresh` | `test:live`, then `test:live:daemon`. Exits non-zero on any failure or drift. | The scheduled job |
 | `bun run test:live:api` | The API-key provider smoke. It uses paid keys from `.env`, so it is off the subscription cadence. | On demand |
 
-A release train runs `train:adopt`, which is `test:live` without the Muse session. On a Mac, Muse saves its login in the person's own keychain, and a train runs with nobody watching. When Muse's recording needs renewing, the train leaves its branch marked incomplete, and a person runs `test:live`.
+A release train runs `train:adopt`, which is `test:live` without the Muse session. On a Mac, Muse saves its login in the person's own keychain, and a train runs with nobody watching. Muse's recordings go stale with every new `@inixiative/agent-session`, so the train leaves that branch marked incomplete, and a person runs `test:live` on it.
 
 Run live tiers from a worktree, never from the checkout the daemon runs. They rewrite cassettes, and `vcr:refresh` refuses to run in the daemon's checkout.
 

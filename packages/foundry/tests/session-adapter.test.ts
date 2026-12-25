@@ -354,8 +354,12 @@ describe('FileExternalSessionStore', () => {
   test('a lookup waits for a save under way, so a thread reopened at that moment keeps its conversation', async () => {
     const store = new FileExternalSessionStore(newStorePath());
     const saving = store.save('t1', 'claude-code', 'abc');
-    expect(await store.load('t1', 'claude-code')).toBe('abc');
-    expect(await store.bindings()).toEqual({ 'claude-code': { t1: 'abc' } });
+    const lookups = Promise.all([store.load('t1', 'claude-code'), store.bindings(), store.all()]);
+    expect(await lookups).toEqual([
+      'abc',
+      { 'claude-code': { t1: 'abc' } },
+      [{ threadId: 't1', runtime: 'claude-code', externalSessionId: 'abc' }],
+    ]);
     await saving;
   });
 
