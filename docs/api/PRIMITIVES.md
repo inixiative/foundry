@@ -332,7 +332,7 @@ const content = await adapter.hydrate(ref);
 Orchestrator. Owns stack, agents, middleware, signals.
 
 ```ts
-import { Thread } from "@foundry/agent-primitives";
+import { Thread } from "@inixiative/foundry-core";
 
 const thread = new Thread("main", stack, {
   description: "Main conversation",
@@ -374,7 +374,7 @@ const result = await harness.send({
   payload: "Fix the auth bug",
 });
 
-// result.result          — the executor's output
+// result.result          — the executor's ExecutionResult
 // result.trace           — full Trace object, drillable
 
 // Direct dispatch to a named agent

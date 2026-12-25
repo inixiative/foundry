@@ -62,8 +62,8 @@ A Foundry thread is the root of a tree. Each **node** is one conversation: the m
 lineage: {
   kind: 'subagent' | 'fork';
   parentSessionId: string;     // the parent NODE's Archive sessionId (not always the root)
-  rootSessionId: string;       // new: the main thread's sessionId; equal to sessionId on the root itself
-  parentEntryId?: string;      // new: the parent's entry that spawned it (its tool-call entry id)
+  rootSessionId?: string;      // subagent only: the main thread's sessionId (a main thread has no lineage; a fork has no rootSessionId)
+  parentEntryId?: string;      // subagent: the parent's `phase:<handoffId>` row; fork: the cut entry (message id or `phase:<ref>`)
   toolUseId?: string;          // native tool_use id of the spawn
   agentType?: string;  agentName?: string;  description?: string;
   depth?: number;              // 1 = child of the root
@@ -87,7 +87,7 @@ lineage: {
     trigger: 'user-message' | 'agent-action' | 'subagent-spawn' | …,  // TriggerPoint (packages/foundry/src/agents/warden-triggers.ts)
     wraps: 'turn:<id> for a message or a turn\'s actions, a tool call id (guard: per-call), handoff:<child> for a brief',
     outcome: 'answered:spoke',               // foundry-core callOutcomeLabel; 'unanswered:<kind>' for a call that brought nothing back
-    result: 'the text it chimed in with' | null,
+    result: ['snippets or notes'] | null,    // snippets (advice) or notes (guard); null when it had nothing to add
     reason?: 'why it was not sent or failed, in words',
     state: { rosterRevision },               // the Chorus roster the answer came from; for an unanswered call, its operation and domains
   }),
@@ -96,7 +96,7 @@ lineage: {
 
 The entry is about 0.5–1 KB. The message the Warden received is **not** in it: that is the node's own entry named by `wraps`. What the Warden knew is the hosted Chorus's record, found by the roster revision.
 
-**A tool-gate decision** (structural allow/deny) gets the same reduced shape, with `role: 'gate'`. Its `result` is the outcome, and its `state` is the rule id and the rule's settings revision.
+**A tool-gate decision** (structural allow/deny) is not reduced: only `advice`, `guard-request`, and `guard-outcome` are in `RAW_MIDDLEWARE_PHASES`, so gate rows stay raw (see §A.8).
 
 ## A.4 Who writes what, and when
 
@@ -107,7 +107,7 @@ The entry is about 0.5–1 KB. The message the Warden received is **not** in it:
 | The turn ends (`completed`, `failed`) | Foundry, in the same journal transaction that seals the turn | **Compaction.** It appends one `middleware-reduced` phase row per middleware call of the turn, holding the A.3 shape. Existing rows are immutable and their checksums still verify (`packages/foundry/src/persistence/local-session-store.ts:1054`). |
 | Foundry starts | Foundry | Writes reduced rows for any turn that has none, `interrupted` turns included. The raw rows stay, because an interrupted outcome still has to be checked. This is the "or at the start of each request" half. |
 | Raw rows older than `journal.rawMiddlewareDays` (default 30) | Foundry retention | Deletes raw `advice` / `guard-*` rows that already have a reduced row, and releases the content they alone referenced. Deleting is retention; it is not a rewrite. |
-| After compaction | `ArchiveCapture` (`packages/foundry/src/archives/capture.ts`) | One snapshot per node: its messages, tools and native evidence as today, plus reduced entries in place of raw middleware rows, plus `lineage`. The root's snapshot carries `rootSessionId = sessionId`. A child changing never re-captures its parent. |
+| After compaction | `ArchiveCapture` (`packages/foundry/src/archives/capture.ts`) | One snapshot per node: its messages, tools and native evidence as today, plus reduced entries in place of raw middleware rows, plus `lineage`. A main thread's snapshot carries no `lineage`; child snapshots carry `rootSessionId` pointing to the root, and forks carry `kind: 'fork'` without `rootSessionId`. A child changing never re-captures its parent. |
 | Claim | Foundry → Archive | Foundry claims each session in its tree as a **lease**, not a permanent lock: `{sessionIds (native ids), claimant: foundry sourceId, expiresAt}`. Foundry renews the lease while the thread is live (lease 10 min, renewed every 2 min). When Foundry has written the stitched snapshot covering a native session, it marks that session's claim `fulfilled` (it names the Foundry archive key). |
 | Collector | Archive | Skips a claimed native transcript only while its lease is live, or once the claim is `fulfilled`. If a lease lapses without being fulfilled (Foundry crashed mid-thread), the collector captures the raw session as a fallback: "Archive keeps every session" is a standing rule. If Foundry later fulfils that claim, the fallback archive is tagged `superseded-by:<foundry key>` and kept; retention may prune it. |
 | Read | Archive | `tree(rootSessionId)` returns the root and every descendant, ordered by `parentEntryId`. Retention treats the tree as one unit, as RETENTION.md §4 already proposes. |
@@ -116,7 +116,7 @@ The entry is about 0.5–1 KB. The message the Warden received is **not** in it:
 
 Real `LocalSessionStore`, a real local Archive (Compose test DB), cassettes for the native stream. No mocks of Foundry internals.
 
-1. **Depth.** Main thread → subagent A → sub-subagent B. Three snapshots. B's `parentSessionId` is A's, not the root's. All three carry the root's `rootSessionId`. `tree(root)` returns root, A, B in spawn order.
+1. **Depth.** Main thread → subagent A → sub-subagent B. Three snapshots. B's `parentSessionId` is A's, not the root's. A and B carry the root's `rootSessionId` (the root itself has no `lineage`). `tree(root)` returns root, A, B in spawn order.
 2. **Reduced entry.** A turn with 6 Wardens (4 `NO_COMMENT`, 2 contribute). After the turn ends, the node's snapshot has 6 `mw:` entries. None contains a `messages` key. Each is under 2 KB. The 2 contributions carry their result text.
 3. **NO_COMMENT is recorded.** A `no-comment` entry is present with `result: null`. The silence rate needs the denominator.
 4. **Compaction timing.**
@@ -168,7 +168,7 @@ Also: *"I think the Foundry needs to tie those things together somehow. If it's 
 - Gate rows stay raw: they are small and carry no composed input.
 
 **Capture:**
-- Archive gets reduced entries (`mw:<call id>`, `middleware:<call id>`, with model and effort) and never the raw middleware rows.
+- Archive gets reduced entries (`mw:<call id>`, `middleware:<call id>`, with model when Chorus named one) and never the raw middleware rows.
 - A child thread's snapshot carries `lineage {kind: subagent, parentSessionId, rootSessionId, parentEntryId: phase:<handoff id>, toolUseId, agentType, description, depth}`.
 
 **Claims** (Archive 0.20.0, Archive #16):

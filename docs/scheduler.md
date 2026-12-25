@@ -97,12 +97,12 @@ All behind the viewer's operator authentication; every call is the owner's.
 
 | Route | Does |
 |---|---|
-| `GET /api/schedules` | every schedule with `where`, `nextDueAt`, `lastRun`, `health` (newest runs first), `latest` (the newest run's thread: `threadId`, `open`, `asking`, `text`, `streak`) and `unhealthy` |
+| `GET /api/schedules` | every schedule with `where`, `nextDueAt`, `lastRun`, `health` (newest runs first), `latest` (the newest run's thread: `threadId`, `open`, `asking`, `text`, `streak`), `unhealthy` and `version` |
 | `GET /api/schedules/:id/runs?limit=` | its runs, newest first (default 50, at most 500) |
 | `PUT /api/schedules/:id` | `{schedule, where}`: make or replace; never a draft |
 | `DELETE /api/schedules/:id` | remove; runs stay |
 | `POST /api/schedules/:id/pause` | `{paused}` |
-| `POST /api/schedules/:id/accept` | accept a draft |
+| `POST /api/schedules/:id/accept` | `{version}`: accept a draft |
 | `POST /api/schedules/:id/run` | run now |
 
 ## Budgets

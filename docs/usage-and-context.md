@@ -262,8 +262,9 @@ restart.
   CLAUDE.md, rule, AGENTS.md and auto memory file, at launch and on demand.
   With `harnessSettings` on (below), `load` gives a main thread the
   CLAUDE.md files as Claude Code finds them; off, it keeps only auto memory.
-- Codex app-server: thread config `project_doc_max_bytes: 0` drops project
-  AGENTS.md files. `$CODEX_HOME/AGENTS.md` is not a thread setting. Subscription
+- Codex app-server: thread config `project_doc_max_bytes: 0` and
+  `'memories.use_memories': false` drop project AGENTS.md files and Codex
+  memories. `$CODEX_HOME/AGENTS.md` is not a thread setting. Subscription
   and native-profile workers run on a Foundry-private CODEX_HOME without one, so
   Foundry composes the user's file; a worker on the user's own CODEX_HOME reads
   it natively, so Foundry leaves that level out.
@@ -314,10 +315,12 @@ with no subscription policy is the user's own Claude, which loads everything.
   base URLs, login settings, project trust, memories or `features` (flags there
   turn on memories, faster paid tiers, other identities and auth storage): an
   allowlist over the parsed table can't be bypassed by quoting or dotted keys, as
-  a denylist could. MCP servers lose any `CODEX_*`, `OPENAI_*` or `ANTHROPIC_*`
+  a denylist could. MCP servers lose any `CODEX_*`, `OPENAI_*`, `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`
+  or `CLAUDE_CODE_OAUTH_TOKEN`
   env from the user's config, which would point their tools at the user's own
-  login during a pool run. Their `skills`, `rules` and `prompts` folders are
-  linked; the plugin cache is the home's own. A thread whose home changes (the
+  login during a pool run. Their `rules` and `prompts` folders are
+  linked, and `skills` is a directory of links to each of the user's skills
+  beside Foundry's (`foundry-<name>`); the plugin cache is the home's own. A thread whose home changes (the
   switch flipped, the project registered) can't resume there: Codex reports no
   rollout, and the thread starts a fresh session seeded from its journal.
   A project's own `.codex/config.toml` is not loaded (its trust table isn't
@@ -327,8 +330,12 @@ with no subscription policy is the user's own Claude, which loads everything.
 - **Muse Code** main threads load the user's own Muse setup (settings, skills,
   plugins, workspace trust), always: its login and its config share one home
   (`$XDG_CONFIG_HOME/muse`), and Muse has no switch to load a login without its
-  config. A Foundry-owned home would mean moving `XDG_CONFIG_HOME`, which every
-  command Muse runs inherits (git reads its config there), so `harnessSettings:
+  config. On a Kingdom-pool login, Muse runs on a Foundry-owned `XDG_CONFIG_HOME` where
+  everything else from the user's config home (git, gh, and the rest) is linked
+  in entry by entry, `muse/` files (`settings.json`, `trust.json`) are private
+  copies and `muse/` folders are links (never `auth.json` or dotfiles); on the
+  user's own login, moving `XDG_CONFIG_HOME` would affect every command Muse
+  runs (git reads its config there), so `harnessSettings:
   off` cannot apply to it. What could take the subscription away is closed
   outside the config: the provider is always `meta` (agent-session refuses any
   other on a resumed session), the model is Foundry's, and Meta's keys,
@@ -415,7 +422,7 @@ have their own instruction set… maybe you can configure your own roles and
 default roles"). A thread role is a composition role a main thread runs as, so
 it needs no machinery beyond the ladder:
 
-- **Built in.** `thread:coder`, the default for `claude-code` and `codex`, takes every
+- **Built in.** `thread:coder`, the default for `claude-code`, `codex`, `agy` and `gemini-cli`, takes every
   general file (CLAUDE.md, AGENTS.md, rules, auto memory), as Claude Code itself
   reads them. `thread:assistant`, the default for `muse`, takes general files only from
   the computer-level nodes (`managed`, `global`), so a repository's coding rules

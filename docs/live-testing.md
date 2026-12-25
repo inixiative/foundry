@@ -8,7 +8,7 @@ Foundry's hardest failures happen only against the real CLIs and the real launch
 |---|---|---|
 | `bun run test` | Replays only: no network and no CLI calls. Includes the freshness check. | Every change; CI |
 | `bun run test:live` | The same cassette-backed tests run live against this machine's subscriptions: Claude on `~/.claude`, Codex's ChatGPT login on `~/.codex`, and local Kingdom. Every cassette is re-recorded, then everything replays. | Nightly, and after any CLI or agent-session upgrade |
-| `bun run test:live:daemon` | A small live smoke inside a throwaway LaunchAgent that uses the installed daemon's PATH and ProcessType and has no terminal environment. It runs the status probes and one Claude text call. | Nightly, and after any daemon/plist change |
+| `bun run test:live:daemon` | A small live smoke inside a throwaway LaunchAgent that uses the installed daemon's PATH and ProcessType and has no terminal environment. It runs the status probes. | Nightly, and after any daemon/plist change |
 | `bun run vcr:refresh` | `test:live`, then `test:live:daemon`. Exits non-zero on any failure or drift. | The scheduled job |
 | `bun run test:live:api` | The API-key provider smoke. It uses paid keys from `.env`, so it is off the subscription cadence. | On demand |
 
@@ -33,7 +33,7 @@ Foundry's transports are its seams:
 - **HTTP** (`httpCassettes`): a `fetch` for the Kingdom endpoints, in the template's captureResponse shape plus the request. Replay refuses a different method or path.
 - **WebSocket** (`webSocketCassettes`): received frames are tagged with how many frames the client had sent. Replay refuses a sent frame that differs from the recording.
 
-Test helpers are in `packages/foundry/tests/helpers/vcr.ts`. `recordedClaudeTransport` exposes the same `launches`, `writes` and `statusChecks` as the fake transports.
+Test helpers are in `packages/foundry/tests/helpers/vcr.ts`: `recordedClaudeStatus`, `recordedCodexStatus` and `recordedMuseStatus` expose `statusChecks` and `statusSpawn`, and `recordedMuseConnect` exposes `connect` and `launches`.
 
 ## Cassettes
 

@@ -210,7 +210,7 @@ const { system, turns } = splitSystemMessage(messages);
 
 ### Native sessions
 
-Agent runtimes (Claude Code, Codex) run as persistent native sessions from `@inixiative/agent-session`, created per thread by a `SessionAdapter` (`packages/foundry/src/providers/session-adapter.ts`) and driven by `SessionBackedProvider`. Context reaches them as the executor's prompt, never through files or vendor hooks; tool calls are decided by the thread's tool gate (`packages/foundry/src/turns/tool-gate.ts`).
+Agent runtimes (Claude Code, Codex, Muse Code, Antigravity CLI, Gemini CLI) run as persistent native sessions from `@inixiative/agent-session`, created per thread by a `SessionAdapter` (`packages/foundry/src/providers/session-adapter.ts`) and driven by `SessionBackedProvider`. Context reaches them as the executor's prompt, never through files or vendor hooks; tool calls are decided by the thread's tool gate (`packages/foundry/src/turns/tool-gate.ts`).
 
 ---
 

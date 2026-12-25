@@ -374,7 +374,7 @@ The outbound rule of §4.5 stands, and is reaffirmed.
 | A Warden pass on a note: `_between` with `consumed` when the note is admitted | Flow orchestrator | `packages/foundry/src/agents/flow-orchestrator.ts` |
 | `thread.floor` handler: request the conch, pass it, release it, all in the admission transaction | Relay handler | `packages/foundry/src/providers/kingdom-installation-connection.ts` |
 | `thread.subscribe` answered as one operation (the view snapshot plus its `journalSeq`, with the subscription starting there); `thread.unsubscribe`; a subscription lease (dropped unless re-asserted every 45 s, and all dropped on reconnect); push `thread.append` filtered by each subscriber's view | Relay handler; journal reads | `packages/foundry/src/providers/kingdom-installation-connection.ts`, `packages/foundry/src/persistence/local-session-store.ts` |
-| `prompt.resolve` handler: the owner's remote client answers a held `ActionQueue` prompt (a tool-gate ask or a pending send) | `ActionQueue.submit` | `packages/core/src/action-prompt.ts` |
+| `prompt.resolve` handler: the owner's remote client answers a held `ActionQueue` prompt (a tool-gate ask or a pending send) | `ActionQueue.resolve` | `packages/core/src/action-prompt.ts` |
 | Raise pending sends again after a restart | Feedback-service pattern (`retune`) | `packages/foundry/src/feedback/service.ts` |
 | `TurnRequest.origin` | `TurnService.accept` | `packages/foundry/src/turns/turn-service.ts` |
 | `conversation` record; depth derived from the journal; durable notes | Local session store | `packages/foundry/src/persistence/local-session-store.ts` |
