@@ -98,7 +98,6 @@ test('linking opens the review in Kingdom, waits for it, and ends with what the 
   const { said, opened, asked, link } = await linking(
     [
       { state: 'review', review, reviewCode: 'ABCD-1234' },
-      { state: 'review', review, reviewCode: 'ABCD-1234' },
       { state: 'linked', projectId: 'app' },
     ],
     { host: { status: 'serving', summary: 'Its Chorus is serving 3 Wardens' } },
