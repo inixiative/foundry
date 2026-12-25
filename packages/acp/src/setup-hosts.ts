@@ -85,7 +85,7 @@ export async function addToHost(
   const copy = `${host.file}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
   if (settings !== undefined) copyFileSync(host.file, copy);
   mkdirSync(dirname(host.file), { recursive: true });
-  writeFileSync(host.file, `${JSON.stringify(next, null, 2)}\n`);
+  writeFileSync(host.file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
   ok(
     `added Foundry to ${host.name}${settings === undefined ? '' : ` (previous settings: ${copy})`}`,
   );

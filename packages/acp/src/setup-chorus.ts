@@ -57,7 +57,7 @@ export async function linkChorus(endpoint: string, link: ChorusLinkAsk): Promise
   }
   while (current.state === 'review') {
     await Bun.sleep(2_000);
-    current = await foundry.chorusLink();
+    current = await foundry.chorusLink(link);
   }
   if (current.state === 'failed') throw Error(current.error);
   ok(`linked ${link.path} to its Chorus`);

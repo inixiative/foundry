@@ -6,7 +6,6 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import {
-  authorizingServerOrigin,
   cancelInstallationInquiry,
   installationInquiries,
   requestEntitlementChange,
@@ -15,7 +14,7 @@ import type { RegisteredResource, RequestedOwner } from '@inixiative/signet/cont
 import { z } from 'zod';
 import { listWorktrees, normalizePath } from '../git/worktree';
 import { type ConfigStore, createProject, type ProjectSettingsConfig } from '../viewer/config';
-import { installationNameOf } from './kingdom-cli';
+import { defaultKingdomUrl, installationNameOf } from './kingdom-cli';
 import { ownerKeySchema } from './kingdom-client';
 import {
   type KingdomInstallationConnection,
@@ -23,7 +22,7 @@ import {
   kingdomInstallationPaths,
   kingdomIntegrationId,
 } from './kingdom-installation-connection';
-import { disconnectKingdom } from './kingdom-pairing';
+import { kingdomPairInputSchema } from './kingdom-pairing';
 import type { KingdomPairings } from './kingdom-pairings';
 import { shownError } from './shown-error';
 
@@ -35,14 +34,12 @@ export const chorusLinkInputSchema = z
     chorusId: z.uuid(),
     /** Who this Foundry belongs to in Kingdom: an owner key, its user left empty for whoever approves. */
     owner: ownerKeySchema,
-    url: z.string().transform(authorizingServerOrigin),
+    /** Kingdom's API; this Foundry's default one when absent. */
+    url: kingdomPairInputSchema.shape.url.prefault(defaultKingdomUrl),
   })
   .strict();
 type ChorusLinkInput = z.output<typeof chorusLinkInputSchema>;
-/** What a caller sends: this Foundry's default Kingdom when it names no `url`. */
-export type ChorusLinkAsk = Omit<z.input<typeof chorusLinkInputSchema>, 'url'> & {
-  readonly url?: string;
-};
+export type ChorusLinkAsk = z.input<typeof chorusLinkInputSchema>;
 
 export type ChorusLinkState =
   | { readonly state: 'linked'; readonly projectId: string }
@@ -88,6 +85,8 @@ export function makeChorusLinks({
   let asked:
     | {
         readonly key: string;
+        readonly path: string;
+        readonly chorusId: string;
         state: ChorusLinkState;
         readonly expiresAt?: string;
         readonly cancel: () => Promise<void>;
@@ -115,10 +114,14 @@ export function makeChorusLinks({
     const grant = connection?.chorusGrant(input.chorusId);
     if (!connection || !grant) return undefined;
     const paired = connection.all();
-    const holder = paired.find(({ signetId }) => signetId === grant.signetId) ?? paired[0]!;
+    const holder =
+      paired.find(({ signetId }) => signetId === grant.signetId) ??
+      paired.find(({ owner }) => isOwner(owner, input.owner)) ??
+      paired[0]!;
     const main = (await listWorktrees(input.path)).find((worktree) => worktree.isMain);
     const root = normalizePath(main?.path ?? input.path);
     let projectId = '';
+    await store.load();
     const next = await store.update((draft) => {
       const project =
         Object.values(draft.projects).find(({ path }) => normalizePath(path) === root) ??
@@ -190,7 +193,7 @@ export function makeChorusLinks({
     });
     let isWithdrawn = false;
     const status = () => connection.inquiryStatus(inquiryId);
-    const isDeclined = () => isWithdrawn || status() === 'denied' || status() === 'canceled';
+    const isDeclined = () => isWithdrawn || status() === 'denied';
     return {
       review: { review: reviewUrl },
       ...(expiresAt ? { expiresAt } : {}),
@@ -211,23 +214,15 @@ export function makeChorusLinks({
   const reach = async (url: string) => {
     const connection = connections.at(url);
     await connection?.start().catch(() => {});
-    if (!connection?.isRevoked) {
-      if (connection && !connection.reached)
-        throw Error(`Kingdom can't be reached at ${url}. Check your internet connection.`);
-      return connection;
-    }
-    for (const integration of connection.all()) {
-      const id = kingdomIntegrationId(integration);
-      await disconnectKingdom(store, configDir, id);
-      connections.remove(id);
-    }
-    return undefined;
+    if (connection && !connection.isRevoked && !connection.reached)
+      throw Error(`Kingdom can't be reached at ${url}. Check your internet connection.`);
+    return connection;
   };
 
   return {
-    /** How the last ask stands; none since this Foundry started. */
-    get state(): ChorusLinkState | undefined {
-      return asked?.state;
+    /** How this folder's ask for this Chorus stands; none once another replaced it or Foundry restarted. */
+    stateOf({ path, chorusId }: Pick<ChorusLinkAsk, 'path' | 'chorusId'>) {
+      return asked?.path === path && asked.chorusId === chorusId ? asked.state : undefined;
     },
     /** Links the folder now when Kingdom already grants the Chorus, else asks and waits for a person. */
     async link(input: ChorusLinkInput): Promise<ChorusLinkState> {
@@ -250,12 +245,18 @@ export function makeChorusLinks({
         },
       ];
       const paired = connection?.all().find(({ owner }) => isOwner(owner, input.owner));
-      // why: a Signet removed in Kingdom can't be changed, so that owner is paired again in its place.
+      // why: a Signet or a Foundry removed in Kingdom can't be changed, so that owner is paired again in its place.
       const { review, decided, ...rest } =
         connection && paired && connection.holds(paired.signetId)
           ? await askForMore(input, resources, connection, paired.signetId)
           : await pair(input, resources, paired && kingdomIntegrationId(paired));
-      const mine = { ...rest, key, state: { state: 'review', ...review } as ChorusLinkState };
+      const mine = {
+        ...rest,
+        key,
+        path: input.path,
+        chorusId: input.chorusId,
+        state: { state: 'review', ...review } as ChorusLinkState,
+      };
       asked = mine;
       void decided.catch(failed).then((state) => {
         mine.state = state;

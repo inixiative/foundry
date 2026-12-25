@@ -30,10 +30,10 @@ export interface ChorusHostState {
 /** Whether a project has Wardens (its chorus enabled here, a hosted Chorus serving it), and if not, why in plain words. */
 export type ChorusRemoteOrReason =
   | { readonly remote: ChorusRemote }
-  | (NoChorus & { readonly remote?: undefined });
+  | (NoWardens & { readonly remote?: undefined });
 
 /** Why there are no Wardens, as a clause, and the sentence that says what to do about it. */
-export interface NoChorus {
+export interface NoWardens {
   readonly reason: string;
   readonly fix?: string;
 }
@@ -100,7 +100,7 @@ export interface HostedProjectTarget {
  * `status` on every poll (`poll`) and on demand (`check`), which reads without keeping it warm.
  */
 export function chorusRemotes(options: {
-  readonly hostedProject: (projectId: string) => HostedProjectTarget | NoChorus;
+  readonly hostedProject: (projectId: string) => HostedProjectTarget | NoWardens;
   readonly log?: (message: string) => void;
   readonly onHost?: (projectId: string, state: ChorusHostState) => void;
 }) {

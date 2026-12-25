@@ -4,7 +4,7 @@
  * @partOf feature:acp
  */
 import type { SessionUpdate, StopReason, ToolCallStatus } from '@agentclientprotocol/sdk';
-import type { LiveActivity, NoChorus, StreamBufferSnapshot } from '@inixiative/foundry/client';
+import type { LiveActivity, NoWardens, StreamBufferSnapshot } from '@inixiative/foundry/client';
 import { type ContextSummary, contextSummary, noWardensLine, unheardLine } from './context';
 import { guardComments } from './guard';
 import { planEntries, toolKind, toolLocations, toolTitle } from './tools';
@@ -35,7 +35,7 @@ export class TurnProjection {
   readonly done: Promise<StopReason>;
   cancelRequested = false;
   /** Why the thread has no Wardens, as the daemon said when it took the turn. */
-  noWardens: NoChorus | undefined;
+  noWardens: NoWardens | undefined;
   /** The daemon accepted the turn; from here a snapshot without it means it was lost. */
   accepted = false;
   private settled = false;

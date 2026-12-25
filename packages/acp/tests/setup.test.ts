@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addToHost, setupHosts, withFoundry } from '../src/setup-hosts';
@@ -50,6 +50,8 @@ describe('adding Foundry to an editor', () => {
     expect(await Bun.file(paseo.file).json()).toEqual({
       agents: { providers: { foundry: { extends: 'acp', label: 'Foundry', command } } },
     });
+    // It can come to hold secrets, so only its owner reads it.
+    expect((await stat(paseo.file)).mode & 0o777).toBe(0o600);
   });
 
   test('nothing is written without a yes, or over settings it cannot read', async () => {

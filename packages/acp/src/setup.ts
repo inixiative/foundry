@@ -11,7 +11,6 @@ import { acpLaunchPath, readAcpLaunch, startDaemon } from '@inixiative/foundry/c
 import {
   DAEMON_LOG_DIR,
   daemonLoaded,
-  ensureAgentClisOnPath,
   ensureStarterSettings,
   installDaemon,
   installedConfigDirectory,
@@ -21,6 +20,7 @@ import {
 import { $ } from 'bun';
 import packageJson from '../package.json' with { type: 'json' };
 import { linkChorus, projectFolder } from './setup-chorus';
+import { claudeProblem } from './setup-claude';
 import { ask, info, ok, warn } from './setup-console';
 import { addToHosts } from './setup-hosts';
 
@@ -110,17 +110,6 @@ async function daemonAnswers(timeoutMs: number): Promise<boolean> {
     await Bun.sleep(1_000);
   }
   return false;
-}
-
-/** Whether this machine's Claude Code is there and signed in: Foundry runs on it. */
-async function claudeProblem(): Promise<string | undefined> {
-  const claude = (await ensureAgentClisOnPath(['claude'])).get('claude');
-  if (!claude)
-    return "Claude Code isn't installed. Install it from https://claude.com/claude-code, sign in, and run this command again.";
-  const status = await $`${claude.binary} auth status --json`.quiet().nothrow();
-  return status.exitCode === 0
-    ? undefined
-    : "Claude Code isn't signed in. Run `claude`, sign in, and run this command again.";
 }
 
 /** Installs and starts the daemon unless one runs already; `restart` moves a running one to this version. */

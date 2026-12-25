@@ -273,6 +273,11 @@ export class KingdomInstallationConnection {
     const parsed = kingdomIntegrationSchema.parse(integration);
     if (parsed.url !== this.url) throw Error('Integration belongs to another Kingdom');
     this.integrations.set(kingdomIntegrationId(parsed), parsed);
+    if (this.revoked) {
+      // Paired again after Kingdom disconnected it: the next `start` opens a new socket.
+      this.revoked = false;
+      this.firstContact = Promise.withResolvers<void>();
+    }
     this.rehold();
   }
   removeIntegration(id: string) {
@@ -305,6 +310,7 @@ export class KingdomInstallationConnection {
           this.firstContact.resolve();
           // Its members went with it.
           this.latest = null;
+          this.snapshot = null;
           this.unreadHosted = false;
           this.droppedHosted = new Set();
           this.options.onHostedChanged?.();

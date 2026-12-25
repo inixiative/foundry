@@ -17,11 +17,13 @@ const temporary = async () => {
 };
 
 /** Calls one of setup's steps as setup does, in a folder with nobody at the terminal; `open` only notes its address. */
-async function step(call: string, cwd: string) {
+async function step(call: string, cwd: string, { file = 'setup-chorus', claude = 'exit 1' } = {}) {
   const bin = await temporary();
+  await Bun.write(join(bin, 'claude'), `#!/bin/sh\n${claude}\n`);
+  await chmod(join(bin, 'claude'), 0o755);
   await Bun.write(join(bin, 'open'), `#!/bin/sh\necho "$1" > ${join(bin, 'opened')}\n`);
   await chmod(join(bin, 'open'), 0o755);
-  const source = resolve(import.meta.dir, '../src/setup-chorus.ts');
+  const source = resolve(import.meta.dir, `../src/${file}.ts`);
   const child = Bun.spawn(
     [
       process.execPath,
@@ -130,4 +132,16 @@ test('a declined ask, and a Foundry too old to link, stop with the reason', asyn
   expect((await linking([])).said).toEqual([
     'stopped: The Foundry running here is too old for this. Add --reinstall to the command.',
   ]);
+});
+
+test('Claude Code on an API key is refused before anything is installed, as Foundry itself would', async () => {
+  const signedIn = (authMethod: string) =>
+    step('claudeProblem()', process.cwd(), {
+      file: 'setup-claude',
+      claude: `case "$1" in --version) echo 9.9.9;; *) echo '{"loggedIn":true,"authMethod":"${authMethod}"}';; esac`,
+    });
+  expect((await signedIn('claude.ai')).said).toEqual(['']);
+  expect((await signedIn('api_key')).said[0]).toStartWith(
+    "Claude Code isn't signed in with a Claude subscription",
+  );
 });

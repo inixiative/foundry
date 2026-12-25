@@ -9,7 +9,7 @@
  * before the executor runs, so the host sees it before the agent's first output.
  */
 
-import type { NoChorus } from '@inixiative/foundry/client';
+import type { NoWardens } from '@inixiative/foundry/client';
 import { ADVICE_RESULTS, recordedOutcomeLabel } from '@inixiative/foundry-core';
 
 type Record_ = Record<string, unknown>;
@@ -44,7 +44,7 @@ export function unansweredOf(record: unknown): ContextSummary['unanswered'] {
 }
 
 /** "No Wardens in this thread: …": why, and what to do about it. */
-export const noWardensLine = ({ reason, fix }: NoChorus) =>
+export const noWardensLine = ({ reason, fix }: NoWardens) =>
   `No Wardens in this thread: ${reason}.${fix ? ` ${fix}` : ''}`;
 
 /** "The Wardens were not heard: …" for each call that brought nothing back. */

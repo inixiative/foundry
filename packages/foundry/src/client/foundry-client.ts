@@ -7,7 +7,7 @@ import type { ActionPrompt } from '@inixiative/foundry-core';
 import type { FeedbackView } from '../feedback/view';
 import type { MessageSummary } from '../persistence/local-session-store';
 import type { ChorusLinkAsk, ChorusLinkState } from '../providers/chorus-links';
-import type { NoChorus } from '../providers/chorus-remotes';
+import type { NoWardens } from '../providers/chorus-remotes';
 import type { ThreadLaunchPatch } from '../providers/thread-launch';
 import type { ChorusHostsHealth, ProjectChorusHealth } from '../viewer/chorus-hosts-health';
 import type { threadToJSON } from '../viewer/http-helpers';
@@ -129,9 +129,9 @@ export class FoundryClient {
     return this.request('POST', '/api/kingdom/chorus', ask);
   }
 
-  /** How the last `linkChorus` stands. */
-  chorusLink(): Promise<ChorusLinkState> {
-    return this.request('GET', '/api/kingdom/chorus');
+  /** How this `linkChorus` stands; refused once another replaced it. */
+  chorusLink({ path, chorusId }: ChorusLinkAsk): Promise<ChorusLinkState> {
+    return this.request('GET', `/api/kingdom/chorus?${new URLSearchParams({ path, chorusId })}`);
   }
 
   /** A project's Chorus, asked now. */
@@ -229,7 +229,7 @@ export class FoundryClient {
       | { steered: true; into: string; native: 'steered' | 'unknown' }
       | { steered: false; reason: string };
     /** Why the thread has no Wardens and what to do, when it should have them. */
-    noWardens?: NoChorus;
+    noWardens?: NoWardens;
   }> {
     return this.request('POST', '/api/messages/send', turn);
   }

@@ -19,6 +19,7 @@ import {
   type RegisteredResource,
   type RegistrationRequest,
   requestRegistrationSchema,
+  retiredKeyMessage,
   type SignetGrant,
 } from '@inixiative/signet/contracts';
 import type { ServerWebSocket } from 'bun';
@@ -365,7 +366,8 @@ export function mockKingdom(
       }
       const installation = installations.get(thumbprint);
       if (action === 'registerInstallation') {
-        if (installation?.revoked) return refuse(403);
+        if (installation?.revoked)
+          return Response.json({ message: retiredKeyMessage }, { status: 403 });
         if (!installation)
           installations.set(thumbprint, {
             installationId: Bun.randomUUIDv7(),

@@ -67,7 +67,7 @@ import {
   type ThreadScope,
   threadRoles,
 } from '../../prompts/instruction-settings';
-import type { NoChorus } from '../../providers/chorus-remotes';
+import type { NoWardens } from '../../providers/chorus-remotes';
 import { workerModelRequirement } from '../../providers/subscription-policy';
 import {
   describeMcpServers,
@@ -102,7 +102,7 @@ import { turnTimeline } from '../turn-timeline';
 
 export interface RuntimeRoutesDeps {
   /** Why a thread has no Wardens and what to do, when it should have them. */
-  noWardens?: (threadId: string) => NoChorus | undefined;
+  noWardens?: (threadId: string) => NoWardens | undefined;
   harness: Harness;
   eventStream: EventStream;
   interventions: InterventionLog;

@@ -6,7 +6,7 @@
 import { separatedKey } from '@inixiative/field-map';
 import type { SignetClient } from '@inixiative/signet';
 import type { FoundryConfig } from '../viewer/config';
-import type { HostedProjectTarget, NoChorus } from './chorus-remotes';
+import type { HostedProjectTarget, NoWardens } from './chorus-remotes';
 import {
   type KingdomInstallationConnections,
   type KingdomIntegration,
@@ -17,7 +17,7 @@ import {
 const runSetup =
   'Open the project in Kingdom, run its editor setup command in this folder, then start a new thread.';
 
-export const noChorusForFolder: NoChorus = {
+export const noWardensForFolder: NoWardens = {
   reason: "this folder isn't connected to a Chorus",
   fix: runSetup,
 };
@@ -34,7 +34,7 @@ export function hostedChorusProject(
     readonly fetchSignets: (integration: KingdomIntegration) => Promise<readonly SignetClient[]>;
   },
   projectId: string,
-): HostedProjectTarget | NoChorus {
+): HostedProjectTarget | NoWardens {
   const project = config.projects[projectId];
   const link = project?.kingdomProject;
   if (project?.chorus?.enabled !== true)

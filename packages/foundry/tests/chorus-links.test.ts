@@ -70,9 +70,11 @@ async function setUp() {
     });
   const link = async (path: string, chorusId = chorus.shared) =>
     (await (await send({ path, chorusId })).json()) as ChorusLinkState;
-  const settled = async () => {
+  const stateOf = (path: string, chorusId = chorus.shared) =>
+    fetch(`${url}?${new URLSearchParams({ path, chorusId })}`);
+  const settled = async (path: string, chorusId = chorus.shared) => {
     for (let tries = 0; tries < 300; tries++) {
-      const state = (await (await fetch(url)).json()) as ChorusLinkState;
+      const state = (await (await stateOf(path, chorusId)).json()) as ChorusLinkState;
       if (state.state !== 'review') return state;
       await Bun.sleep(10);
     }
@@ -93,14 +95,14 @@ async function setUp() {
       },
       projectId,
     );
-  return { kingdom, send, link, settled, settings, served };
+  return { kingdom, send, link, stateOf, settled, settings, served };
 }
 
 /** Links a folder all the way, and says which project it became. */
 async function linked(f: Awaited<ReturnType<typeof setUp>>, kingdom: MockKingdom, path: string) {
   await f.link(path);
   const { signetId } = kingdom.approve(approver);
-  const state = await f.settled();
+  const state = await f.settled(path);
   if (state.state !== 'linked') throw Error(JSON.stringify(state));
   return { projectId: state.projectId, signetId };
 }
@@ -126,7 +128,7 @@ test('an unpaired Foundry asks for that one Chorus, and approval links the folde
   expect(await f.link(path)).toEqual(review);
 
   f.kingdom.approve(approver);
-  const state = await f.settled();
+  const state = await f.settled(path);
   if (state.state !== 'linked') throw Error(JSON.stringify(state));
   const project = (await f.settings()).projects![state.projectId]!;
   expect(project).toMatchObject({
@@ -156,13 +158,13 @@ test("a second project's Chorus is one more grant on the same Signet; a denied o
     path = await checkout();
   expect(await f.link(path, chorus.personal)).toMatchObject({ state: 'review' });
   f.kingdom.answerChange('denied');
-  expect(await f.settled()).toEqual({
+  expect(await f.settled(path, chorus.personal)).toEqual({
     state: 'failed',
     error: 'The request was declined in Kingdom.',
   });
   expect(await f.link(path, chorus.personal)).toMatchObject({ state: 'review' });
   f.kingdom.answerChange('approved');
-  const state = await f.settled();
+  const state = await f.settled(path, chorus.personal);
   if (state.state !== 'linked') throw Error(JSON.stringify(state));
   const { projects, kingdomIntegrations } = await f.settings();
   expect(projects![state.projectId]).toMatchObject({
@@ -181,10 +183,17 @@ test('asking for another folder withdraws the open ask', async () => {
     { projectId } = await linked(f, f.kingdom, await checkout()),
     path = await checkout();
   await f.link(path, chorus.personal);
-  await f.link(await checkout(), chorus.personal);
+  const other = await checkout();
+  await f.link(other, chorus.personal);
   expect(f.kingdom.canceled).toHaveLength(1);
+  // The first terminal is still asking after its own folder.
+  const replaced = await f.stateOf(path, chorus.personal);
+  expect(replaced.status).toBe(404);
+  expect(await replaced.json()).toEqual({
+    error: 'Another setup, or a restart of Foundry, ended this one. Run the command again.',
+  });
   f.kingdom.answerChange('approved');
-  await f.settled();
+  await f.settled(other, chorus.personal);
   const linkedPaths = Object.values((await f.settings()).projects!).map((project) => project.path);
   expect(linkedPaths).toHaveLength(2);
   expect(linkedPaths).not.toContain(path);
@@ -199,15 +208,32 @@ test('a Foundry whose Signet was removed in Kingdom is paired again, and its pro
   expect(await f.served(projectId)).toMatchObject({ fix: expect.any(String) });
   expect(await f.link(path)).toMatchObject({ state: 'review', reviewCode: expect.any(String) });
   f.kingdom.approve(approver);
-  expect(await f.settled()).toEqual({ state: 'linked', projectId });
+  expect(await f.settled(path)).toEqual({ state: 'linked', projectId });
   expect(await f.served(projectId)).toMatchObject({ kingdomProjectId: kingdomProject.shared });
 });
 
+test('a Foundry that Kingdom disconnected is paired again, and its project comes back', async () => {
+  const f = await setUp(),
+    path = await checkout(),
+    { projectId } = await linked(f, f.kingdom, path);
+  f.kingdom.revokeInstallations();
+  while (!('fix' in (await f.served(projectId)))) await Bun.sleep(10);
+  expect(await f.served(projectId)).toMatchObject({
+    reason: expect.stringContaining('disconnected this Foundry'),
+  });
+  expect(await f.link(path)).toMatchObject({ state: 'review', reviewCode: expect.any(String) });
+  f.kingdom.approve(approver);
+  expect(await f.settled(path)).toEqual({ state: 'linked', projectId });
+  expect(await f.served(projectId)).toMatchObject({ kingdomProjectId: kingdomProject.shared });
+  expect((await f.settings()).kingdomIntegrations).toHaveLength(1);
+});
+
 test('a declined pairing says so and links nothing', async () => {
-  const f = await setUp();
-  await f.link(await checkout());
+  const f = await setUp(),
+    path = await checkout();
+  await f.link(path);
   f.kingdom.decline();
-  expect(await f.settled()).toMatchObject({
+  expect(await f.settled(path)).toMatchObject({
     state: 'failed',
     error: expect.stringContaining('declined'),
   });
@@ -222,4 +248,19 @@ test('a folder that is not there, or a Chorus that is not an id, is refused in w
   const unnamed = await f.send({ path: await checkout(), chorusId: 'mine' });
   expect(unnamed.status).toBe(400);
   expect(((await unnamed.json()) as { error: string }).error).toStartWith('chorusId: ');
+  const insecure = await f.send({ path: await checkout(), url: 'http://kingdom.example' });
+  expect(insecure.status).toBe(400);
+  expect(await insecure.json()).toEqual({
+    error: 'url: Use an HTTPS origin or loopback HTTP origin.',
+  });
+});
+
+test("a Kingdom that doesn't answer is not called a refusal", async () => {
+  const f = await setUp();
+  const unreachable = await f.send({ path: await checkout(), url: 'http://127.0.0.1:9' });
+  expect(unreachable.status).toBe(400);
+  expect(await unreachable.json()).toEqual({
+    error:
+      'Kingdom did not answer, or refused the request. Check your internet connection and run the command again.',
+  });
 });

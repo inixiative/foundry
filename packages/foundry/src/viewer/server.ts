@@ -41,11 +41,11 @@ import { forgetSharedRoleViews } from '../prompts/instruction-stack';
 import { makeChorusLinks } from '../providers/chorus-links';
 import {
   type ChorusHostState,
-  type NoChorus,
+  type NoWardens,
   type ProjectChorusStatus,
   projectChorusStatus,
 } from '../providers/chorus-remotes';
-import { noChorusForFolder } from '../providers/hosted-chorus-project';
+import { noWardensForFolder } from '../providers/hosted-chorus-project';
 import { installationNameOf } from '../providers/kingdom-cli';
 import { KingdomHolders } from '../providers/kingdom-holder';
 import {
@@ -838,12 +838,12 @@ export function createViewer(config: ViewerConfig) {
         reason: 'this viewer is not connected to a running Foundry',
       }));
   /** Why a thread has no Wardens and what to do; none when it has, or when nobody here asked for them. */
-  const noWardens = (threadId: string): NoChorus | undefined => {
+  const noWardens = (threadId: string): NoWardens | undefined => {
     const projectId = directory.get(threadId)?.meta.projectId;
     const project = projectId ? configStore.config.projects[projectId] : undefined;
     if (project?.chorus?.enabled === false) return undefined;
     if (!kingdom.size && !project?.kingdomProject) return undefined;
-    if (!projectId) return noChorusForFolder;
+    if (!projectId) return noWardensForFolder;
     const { on, reason, fix } = chorusStatus(projectId);
     return on || !reason ? undefined : { reason, ...(fix ? { fix } : {}) };
   };

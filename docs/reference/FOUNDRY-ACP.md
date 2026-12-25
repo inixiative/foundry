@@ -363,7 +363,7 @@ ACP over stdio has no remote mode of its own.
 **One command:** `bunx @inixiative/foundry-acp setup` (macOS). Linux and Windows are not supported yet: the daemon is a launchd agent. It:
 
 1. installs `@inixiative/foundry-acp` globally with bun, so hosts and launchd get a stable path (plus the `foundry` and `foundry-acp` commands);
-2. installs the daemon as a launchd agent running the published Foundry from `~/.foundry/home`. A daemon already installed from a checkout is left alone unless `--reinstall`. The only agent CLI it needs is Claude Code, signed in: that is the default worker;
+2. installs the daemon as a launchd agent running the published Foundry from `~/.foundry/home`. A daemon already installed from a checkout is left alone unless `--reinstall`. The only agent CLI it needs is Claude Code, signed in with a subscription: that is the default worker. Setup asks with the daemon's own login check (`packages/foundry/src/daemon/claude-subscription.ts`), so the two never disagree about an API-key login;
 3. adds Foundry to T3 Code and Paseo when their folders are on this Mac, keeping a timestamped copy of the old settings, and prints the command for any other host.
 
 **With a project's Chorus.** Kingdom shows the whole command on each project's page. Run in the project's folder, it does everything above and links the folder:
@@ -374,7 +374,8 @@ bunx @inixiative/foundry-acp setup --chorus <id> --owner <owner> --repository <o
 
 - The folder is checked first, before anything is installed: the current folder must be a checkout with one of the project's repositories among its remotes. When it isn't, setup says which one it found and asks, even with `--yes`. Why: the wrong folder would get another project's Wardens, and a remote alone can't decide it (forks, renames and folders with no remote are all normal), so the person does.
 - The daemon then asks Kingdom for that one Chorus (`POST /api/kingdom/chorus`, `packages/foundry/src/providers/chorus-links.ts`): a pairing when this Foundry is not paired with that owner yet, otherwise one more grant on the Signet it has. Setup opens the review in the browser, shows its code and waits. Once approved, the daemon registers the project, sets `projects[id].kingdomProject` and turns `chorus.enabled` on.
-- Everything after the approval happens in the daemon, so closing the terminal loses nothing (restarting the daemon does: run the command again). Running the command again resumes an open review, and says "linked" at once when Kingdom already grants the Chorus.
+- Everything after the approval happens in the daemon, so closing the terminal loses nothing (restarting the daemon does: run the command again). Running the command again resumes an open review, and says "linked" at once when Kingdom already grants the Chorus. One ask at a time: a setup for another folder ends this one, and its terminal says so.
+- When Kingdom disconnected this Foundry, or removed its Signet, the same command pairs it again as the same owner and the linked projects come back.
 - It ends by asking the Chorus once and printing the answer, so a person knows it works before opening the editor.
 
 From a checkout instead: the daemon must be installed once (`bun run daemon:install` in the Foundry checkout); foundry-acp starts it when it is down, but only when it uses the default launch file: with `FOUNDRY_ACP_LAUNCH` set, it never starts a daemon (`packages/acp/src/agent.ts:135-137`). Use the checkout the daemon runs from.
