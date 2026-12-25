@@ -76,7 +76,7 @@ function daemon(
   turns.onSettled(() => roll.check());
   registerDaemonUpdateRoutes(app, roll, () => 'Main thread', dir);
   const offer = () => roll.offerUpdate({ candidate: 'cand', restart: () => restarts.push('cand') });
-  return { app, store, turns, roll, ran, restarts, offer };
+  return { app, main, store, turns, roll, ran, restarts, offer };
 }
 
 const until = async (done: () => boolean) => {
@@ -195,6 +195,9 @@ test('an agent whose turn ended with a background command running is resumed aft
   if (!a.ok) throw Error('unreachable');
   await a.settled;
   await until(() => first.turns.liveCount() === 0);
+  // Newer, but steered into A: it never ran as its own turn.
+  first.store.beginTurn(first.main, 'steered', 'also do X');
+  first.store.steerTurn(first.main, 'steered', a.turnId, 'steered');
   first.offer();
   expect(first.restarts).toEqual(['cand']);
   // It continues the turn that started the command, so it keeps that turn's authority.

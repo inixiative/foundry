@@ -405,10 +405,16 @@ export class TurnService {
     for (const { id } of this.deps.directory.all()) {
       const background = this.deps.backgroundTasks?.(id) ?? [];
       if (!background.length || resuming.has(id)) continue;
-      // It continues the thread's last turn that ran, so it keeps that turn's authority.
-      const last = localStore
-        .recentTurnIds(id, 50)
-        .find((turnId) => localStore.turn(turnId)?.status !== 'queued');
+      // It continues the thread's last turn that ran, so it keeps that turn's authority. A message
+      // that never ran as its own turn (waiting, steered in, cancelled) lends none.
+      const last = localStore.recentTurnIds(id, 50).find((turnId) => {
+        const turn = localStore.turn(turnId);
+        return (
+          turn?.status !== 'queued' &&
+          turn?.status !== 'steered' &&
+          turn?.error !== CANCELLED_BEFORE_START
+        );
+      });
       if (!last) continue;
       const line = this.acceptRestartLine(id, last, restartStoppedNote(background));
       if (line.ok) resumed++;

@@ -19,10 +19,6 @@ import { createViewer } from '../src/viewer/server';
 
 const HOUR = 3_600_000;
 
-afterEach(() => {
-  setSystemTime();
-});
-
 async function setUp(dir: string) {
   const config = starterConfig('controlled', 'controlled');
   config.agents = {
@@ -41,7 +37,7 @@ async function setUp(dir: string) {
   await new ConfigStore(dir).save(config);
 }
 
-async function boot(dir: string) {
+async function boot(dir: string, unloadable?: string) {
   const configStore = new ConfigStore(dir);
   const config = await configStore.load();
   const stack = new ContextStack([]);
@@ -59,6 +55,11 @@ async function boot(dir: string) {
     runtime: new ThreadRuntimeManager({ config, log() {}, warn() {}, eventStream }),
     agents: buildAgents(config, stack, { provider }),
   });
+  const create = factory.create.bind(factory);
+  factory.create = (id, ...rest) => {
+    if (id === unloadable) throw Error('its worker is turned off');
+    return create(id, ...rest);
+  };
   const harness = new Harness(factory.create('main', { cwd: dir }));
   harness.setDefaultExecutor('worker');
   let observeTask: TaskSink = () => {};
@@ -87,45 +88,67 @@ const until = async (done: () => boolean) => {
   expect(done()).toBe(true);
 };
 
-test('a scheduled run waiting on a background command is resumed after a restart, and no second run starts beside it', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'restart-run-'));
-  try {
-    await setUp(dir);
-    const before = await boot(dir);
-    const train = before.viewer.records.schedules?.scheduler;
-    if (!train) throw Error('no scheduler');
-    await train.save(
-      { id: 'train', name: 'Train', prompt: 'Run the train', when: { every: '1h' } },
-      { kind: 'global' },
-    );
-    const { threadId } = await train.runNow('train');
-    if (!threadId) throw Error('the run did not start');
-    await until(() => before.heard.length === 1 && before.viewer.liveTurns() === 0);
-    before.observeTask(
-      threadId,
-      {
-        phase: 'started',
-        taskId: 'sh-1',
-        taskType: 'local_bash',
-        toolUseId: 'toolu_1',
-        description: 'Run the release train',
-      },
-      1,
-    );
-    before.viewer.restartRoll.offerUpdate({ candidate: 'cand', restart: () => {} });
-    before.viewer.localStore?.close();
+/** A scheduled run leaves a command in the background, Foundry restarts, and the next run is due. */
+async function restartMidRun(dir: string): Promise<string> {
+  await setUp(dir);
+  const { viewer, heard, observeTask } = await boot(dir);
+  const scheduler = viewer.records.schedules?.scheduler;
+  await scheduler?.save(
+    { id: 'train', name: 'Train', prompt: 'Run the train', when: { every: '1h' } },
+    { kind: 'global' },
+  );
+  const threadId = (await scheduler?.runNow('train'))?.threadId;
+  if (!threadId) throw Error('the run did not start');
+  await until(() => heard.length === 1 && viewer.liveTurns() === 0);
+  observeTask(
+    threadId,
+    {
+      phase: 'started',
+      taskId: 'sh-1',
+      taskType: 'local_bash',
+      toolUseId: 'toolu_1',
+      description: 'Run the release train',
+    },
+    1,
+  );
+  viewer.restartRoll.offerUpdate({ candidate: 'cand', restart: () => {} });
+  viewer.localStore?.close();
+  setSystemTime(new Date(Date.now() + HOUR + 60_000));
+  return threadId;
+}
 
-    // The next run is due by the time Foundry is back, and the scheduler ticks before turns resume.
-    setSystemTime(new Date(Date.now() + HOUR + 60_000));
-    const after = await boot(dir);
-    const scheduler = after.viewer.records.schedules?.scheduler;
-    await scheduler?.tick();
-    expect(scheduler?.runs('train').map((run) => run.outcome)).toEqual(['skipped', 'started']);
-    await after.viewer.resumeHeldTurns();
-    await until(() => after.heard.length === 1 && after.viewer.liveTurns() === 0);
-    expect(after.heard[0]).toContain('- Run the release train');
-    after.viewer.localStore?.close();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+const cleanup: string[] = [];
+const tempDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'restart-run-'));
+  cleanup.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  setSystemTime();
+  for (const dir of cleanup.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+test('a scheduled run waiting on a background command is resumed after a restart, and no second run starts beside it', async () => {
+  const dir = tempDir();
+  await restartMidRun(dir);
+  const { viewer, heard } = await boot(dir);
+  const scheduler = viewer.records.schedules?.scheduler;
+  // The scheduler's first tick comes before held turns resume.
+  await scheduler?.tick();
+  expect(scheduler?.runs('train').map((run) => run.outcome)).toEqual(['skipped', 'started']);
+  await viewer.resumeHeldTurns();
+  await until(() => heard.length === 1 && viewer.liveTurns() === 0);
+  expect(heard[0]).toContain('- Run the release train');
+  viewer.localStore?.close();
+});
+
+test("a held run whose thread can't load doesn't stop the schedule's next run", async () => {
+  const dir = tempDir();
+  const { viewer } = await boot(dir, await restartMidRun(dir));
+  const scheduler = viewer.records.schedules?.scheduler;
+  await scheduler?.tick();
+  expect(scheduler?.runs('train').map((run) => run.outcome)).toEqual(['started', 'started']);
+  await until(() => viewer.liveTurns() === 0);
+  viewer.localStore?.close();
 });
