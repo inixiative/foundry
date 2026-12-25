@@ -138,7 +138,7 @@ export interface TurnOrigin {
   schedule?: true;
   /**
    * Not a post: Foundry's continuation of a turn it paused for a restart (`member.id` is
-   * `restart:<turn id>`). Foundry's line, never the owner's message; the next boot runs it first.
+   * `restart:<turn id>`), or of a thread whose background commands it stopped (`restart:<thread id>`). Foundry's line, never the owner's message; the next boot runs it first.
    */
   restart?: true;
 }
@@ -153,6 +153,10 @@ export function restartResumeNote(background: readonly string[]): string {
   const listed = background.map((label) => `- ${label}`).join('\n');
   return `${RESTART_RESUME_NOTE}\n\nThese background commands were running when Foundry paused the turn; the restart stopped them:\n${listed}`;
 }
+
+/** What an agent whose turn had ended reads when the restart stopped commands it left running. */
+export const restartStoppedNote = (background: readonly string[]): string =>
+  `Foundry restarted onto an update, which stopped these background commands you left running:\n${background.map((label) => `- ${label}`).join('\n')}\n\nCheck how far each one got, and start it again if it is still needed.`;
 
 /** A settled turn's result as the routes and the requesting client receive it. */
 export type CompletedTurn = ReturnType<TurnService['completeResult']>;
@@ -372,10 +376,14 @@ export class TurnService {
   /**
    * A planned restart is about to happen: every queued turn is kept in the journal as it is, so the
    * next boot runs it (`resumeHeld`) in the order it arrived, instead of failing it as never sent.
+   * An agent whose turn ended with a background command running is waiting on a wake the restart
+   * takes away, so its thread is resumed too (Aron, 2026-12-24: a restart killed a release train
+   * that way, and its run was recorded as done).
    */
   holdQueuedForRestart(): number {
     const { localStore } = this.deps;
     if (!localStore) return 0;
+    this.resumeThreadsWithBackgroundWork();
     let held = 0;
     for (const [turnId, state] of this.live) {
       if (state.phase !== 'queued') continue;
@@ -385,6 +393,37 @@ export class TurnService {
       held++;
     }
     return held;
+  }
+
+  private resumeThreadsWithBackgroundWork(): void {
+    const resuming = new Set(
+      [...this.live.values()]
+        .filter((state) => state.phase === 'running' || state.resume.origin?.restart)
+        .map((state) => state.threadId),
+    );
+    for (const { id } of this.deps.directory.all()) {
+      const background = this.deps.backgroundTasks?.(id) ?? [];
+      if (!background.length || resuming.has(id)) continue;
+      const resumed = this.acceptRestartLine(id, id, restartStoppedNote(background));
+      if (!resumed.ok)
+        console.warn(
+          `[Turns] ${id} is not told its background commands stopped: ${String(resumed.body.error)}`,
+        );
+    }
+  }
+
+  /** Queue Foundry's own line on a thread, for the next boot to run first. */
+  private acceptRestartLine(threadId: string, resumes: string, payload: string): TurnAcceptance {
+    return this.accept({
+      threadId,
+      payload,
+      origin: {
+        member: { kind: 'local', id: `restart:${resumes}` },
+        displayName: 'Foundry',
+        postId: `restart:${resumes}`,
+        restart: true,
+      },
+    });
   }
 
   /** After boot: run the turns a planned restart held, in the order they arrived. */
@@ -847,16 +886,11 @@ export class TurnService {
     // The runtime reports both handles together once the session is up: steer without interrupt is
     // a runtime that can't stop a turn; neither yet is one still starting.
     if (!state.interrupt) return state.admitted && state.steer ? 'cannot' : 'not-yet';
-    const resumed = this.accept({
+    const resumed = this.acceptRestartLine(
       threadId,
-      payload: restartResumeNote(this.deps.backgroundTasks?.(threadId) ?? []),
-      origin: {
-        member: { kind: 'local', id: `restart:${turnId}` },
-        displayName: 'Foundry',
-        postId: `restart:${turnId}`,
-        restart: true,
-      },
-    });
+      turnId,
+      restartResumeNote(this.deps.backgroundTasks?.(threadId) ?? []),
+    );
     if (!resumed.ok) {
       console.warn(
         `[Turns] could not queue ${turnId}'s continuation, so it runs on: ${String(resumed.body.error)}`,

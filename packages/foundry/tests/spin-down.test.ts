@@ -14,6 +14,7 @@ import {
 import { Hono } from 'hono';
 import { RestartRoll } from '../src/daemon/restart-roll';
 import { LocalSessionStore } from '../src/persistence/local-session-store';
+import { RunningTasks } from '../src/turns/running-tasks';
 import { ConfigStore } from '../src/viewer/config';
 import { registerDaemonUpdateRoutes } from '../src/viewer/routes/daemon-update';
 import { registerRuntimeRoutes } from '../src/viewer/routes/runtime';
@@ -27,7 +28,12 @@ afterEach(() => {
   for (const fn of cleanup.splice(0).reverse()) fn();
 });
 
-function daemon(path: string, dir: string, gates: Map<string, Promise<void>>) {
+function daemon(
+  path: string,
+  dir: string,
+  gates: Map<string, Promise<void>>,
+  runningTasks = new RunningTasks(),
+) {
   const main = new Thread('main', new ContextStack(), {});
   const ran: string[] = [];
   main.register(
@@ -63,6 +69,7 @@ function daemon(path: string, dir: string, gates: Map<string, Promise<void>>) {
       configStore: new ConfigStore(dir),
       localStore: store,
       restartGate: roll,
+      runningTasks,
     }),
   );
   turnsRef = turns;
@@ -161,6 +168,65 @@ test("after the restart a paused turn's continuation runs first, ahead of messag
   await until(() => second.store.turn(b.turnId)?.status === 'completed');
   expect(second.ran).toEqual(['resume', 'B']);
   second.store.close();
+});
+
+const trainRunning = () => {
+  const tasks = new RunningTasks();
+  tasks.observe(
+    'main',
+    {
+      phase: 'started',
+      taskId: 'sh-1',
+      taskType: 'local_bash',
+      toolUseId: 'toolu_1',
+      description: 'Run the release train',
+    },
+    1,
+  );
+  return tasks;
+};
+
+test('an agent whose turn ended with a background command running is resumed after the restart and told it stopped', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spin-down-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'sessions.sqlite');
+  const first = daemon(path, dir, new Map(), trainRunning());
+  first.offer();
+  expect(first.restarts).toEqual(['cand']);
+  first.store.close();
+
+  const second = daemon(path, dir, new Map());
+  second.store.recoverInterrupted();
+  expect(await second.turns.resumeHeld()).toEqual({ resumed: 1, failed: [] });
+  await until(() => second.ran.length === 1);
+  expect(second.ran[0]).toContain('- Run the release train');
+  second.store.close();
+});
+
+test('a paused turn with a background command running is resumed once, not twice', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'spin-down-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  let finishA!: () => void;
+  const gates = new Map([['A', new Promise<void>((resolve) => (finishA = resolve))]]);
+  const d = daemon(join(dir, 'sessions.sqlite'), dir, gates, trainRunning());
+  cleanup.push(() => d.store.close());
+  d.turns.accept({ threadId: 'main', payload: 'A' });
+  await until(() => d.ran.includes('A'));
+  d.offer();
+  const resume = d.turns.accept({
+    threadId: 'main',
+    payload: 'resume',
+    origin: {
+      member: { kind: 'local', id: 'restart:A' },
+      displayName: 'Foundry',
+      postId: 'restart:A',
+      restart: true,
+    },
+  });
+  if (!resume.ok) throw Error('unreachable');
+  finishA();
+  await until(() => d.restarts.length === 1);
+  expect(d.store.heldForRestart().map((held) => held.turnId)).toEqual([resume.turnId]);
 });
 
 test('Not now: the waiting turn starts here and nothing restarts', async () => {

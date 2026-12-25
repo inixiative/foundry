@@ -88,9 +88,9 @@ export interface RestartRollDeps {
   pause?(turn: RunningTurnRef): Promise<PauseAnswer>;
   /** Accepted turns not yet running. */
   waiting(): number;
-  /** Background processes agents started, which a restart stops (shown, not waited for). */
+  /** Background processes agents started, which a restart stops: shown, not waited for; `prepare` has their agents resumed. */
   background?(): Array<{ threadId: string; label: string }>;
-  /** Hold every waiting turn in the journal so the next boot runs it. */
+  /** Hold every waiting turn in the journal so the next boot runs it, and resume agents waiting on a background command. */
   prepare(): void;
   log?: (message: string) => void;
   now?: () => number;
