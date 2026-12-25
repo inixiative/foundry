@@ -197,8 +197,8 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
       throw Error('Kingdom released a different login');
     return { token: released.accessToken, released };
   }
-  /** Drops a run Kingdom refuses, so the next launch resolves again. After any other failure it is kept. */
-  private isRefused(key: string, run: Run, error: unknown): boolean {
+  /** Drops a run Kingdom refuses, so the next launch resolves again, and says whether it did. After any other failure the run is kept. */
+  private dropIfRefused(key: string, run: Run, error: unknown): boolean {
     if (!(error instanceof SignetHttpError && [401, 403].includes(error.status))) return false;
     if (this.runs.get(key) === run) this.runs.delete(key);
     return true;
@@ -219,7 +219,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
     const run = await this.run(threadId, runtime);
     const { integrationId, capacityId } = run.envelope;
     const login = await this.login(run).catch((error: unknown) => {
-      this.isRefused(key, run, error);
+      this.dropIfRefused(key, run, error);
       throw error;
     });
     const bindingId = this.bindingFor(threadId, run);
@@ -330,7 +330,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         if (!released)
           return await run.client.resolve(run.envelope.runId, run.selection).then(
             () => false,
-            (error: unknown) => this.isRefused(key, run, error),
+            (error: unknown) => this.dropIfRefused(key, run, error),
           );
         if (runtime !== 'muse') return false;
         if (reported) return true;
