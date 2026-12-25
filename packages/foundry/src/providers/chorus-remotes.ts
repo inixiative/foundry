@@ -91,6 +91,8 @@ export interface HostedProjectTarget {
   readonly key: string;
   readonly endpoint: string;
   readonly kingdomProjectId: string;
+  /** The Chorus the project was linked to; without one, the first granted for it. */
+  readonly chorusId?: string;
   readonly fetchSignets: Parameters<typeof makeKingdomChorusTransport>[0]['fetchSignets'];
 }
 
@@ -121,6 +123,7 @@ export function chorusRemotes(options: {
     if (known) return { remote: known.remote };
     const transportHandle = makeKingdomChorusTransport({
       endpoint: hosted.endpoint,
+      resourceId: hosted.chorusId,
       fetchSignets: hosted.fetchSignets,
     });
     const made = createChorusRemote({

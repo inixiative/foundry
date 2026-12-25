@@ -66,6 +66,7 @@ export function hostedChorusProject(
     key: separatedKey(id, integration.url, integration.signetId, link.chorusId ?? ''),
     endpoint: `kingdom:${host}`,
     kingdomProjectId: link.projectId,
+    chorusId: link.chorusId,
     fetchSignets: () => fetchSignets(integration),
   };
 }

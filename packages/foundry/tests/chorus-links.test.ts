@@ -184,6 +184,22 @@ test("a second project's Chorus is one more grant on the same Signet; a denied o
   });
 });
 
+test('setup run again with another Chorus moves the folder to it, and to nothing else', async () => {
+  const f = await setUp(),
+    path = await checkout();
+  const { projectId } = await linked(f, f.kingdom, path);
+  expect(await f.link(path, chorus.personal)).toMatchObject({ state: 'review' });
+  // Until a person approves, the folder keeps the Chorus it has.
+  expect(await f.served(projectId)).toMatchObject({ chorusId: chorus.shared });
+  f.kingdom.answerChange('approved');
+  expect(await f.settled(path, chorus.personal)).toEqual({ state: 'linked', projectId });
+  expect(Object.keys((await f.settings()).projects!)).toEqual([projectId]);
+  expect(await f.served(projectId)).toMatchObject({
+    chorusId: chorus.personal,
+    kingdomProjectId: kingdomProject.personal,
+  });
+});
+
 test('an ask that Kingdom itself canceled ends, and can be made again', async () => {
   const f = await setUp();
   await linked(f, f.kingdom, await checkout());
