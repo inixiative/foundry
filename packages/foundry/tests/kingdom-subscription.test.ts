@@ -72,10 +72,11 @@ async function kingdomWithLogin(
     capacityId = Bun.randomUUIDv7();
   const calls: { action: string; body: Record<string, unknown> }[] = [];
   const executionIds: string[] = [];
-  let refusesReleases = false;
+  let refusal: { action: string; status: number } | undefined;
   const kingdom = mockKingdom({
     onSignet: (action, body, presented) => {
       calls.push({ action, body });
+      if (refusal?.action === action) return Response.json({}, { status: refusal.status });
       if (action === 'resolveRun')
         return {
           id: bindingId,
@@ -95,7 +96,6 @@ async function kingdomWithLogin(
         };
       if (action === 'renewRun') return { secret: runToken };
       if (action === 'releaseSubscription') {
-        if (refusesReleases) return Response.json({}, { status: 403 });
         const executionId = Bun.randomUUIDv7();
         executionIds.push(executionId);
         return {
@@ -137,8 +137,8 @@ async function kingdomWithLogin(
     ...muse,
   });
   return {
-    refuseReleases: () => {
-      refusesReleases = true;
+    refuse: (action?: string, status = 403) => {
+      refusal = action ? { action, status } : undefined;
     },
     executionIds,
     directory,
@@ -227,7 +227,7 @@ test('a login Kingdom keeps never reaches the machine: Claude calls Kingdom with
   launch.release();
 });
 
-test('two Codex threads on one proxied login each keep their own run’s address', async () => {
+test('a Codex run’s address is an argument, never in the home every thread on the login shares', async () => {
   const { directory, auth, bindingId, loginId, kingdom } = await kingdomWithLogin(
     'codex',
     undefined,
@@ -254,13 +254,45 @@ test('a Muse run at Kingdom’s own address is refused, so its token never goes 
   expect(calls.map((call) => call.action)).toEqual(['resolveRun']);
 });
 
-test('a run Kingdom moved to its own address since is resolved again by the next launch', async () => {
-  const { auth, calls, refuseReleases } = await kingdomWithLogin('claude');
-  (await auth.prepare('thread-1', 'claude')).release();
-  refuseReleases();
-  await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
-  await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
-  expect(calls.filter((call) => call.action === 'resolveRun')).toHaveLength(2);
+test('a run Kingdom refuses is resolved again by the next launch; one it could not answer is kept', async () => {
+  for (const isProxied of [false, true]) {
+    const { auth, calls, refuse } = await kingdomWithLogin('claude', undefined, undefined, {
+      isProxied,
+    });
+    const signIn = isProxied ? 'renewRun' : 'releaseSubscription';
+    const resolved = () => calls.filter((call) => call.action === 'resolveRun').length;
+    (await auth.prepare('thread-1', 'claude')).release();
+    refuse(signIn, 503);
+    await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
+    refuse();
+    (await auth.prepare('thread-1', 'claude')).release();
+    expect(resolved()).toBe(1);
+    refuse(signIn);
+    await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
+    await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
+    expect(resolved()).toBe(2);
+  }
+});
+
+test('a failed turn ends a session only when Kingdom refuses its run', async () => {
+  const { auth, calls, refuse } = await kingdomWithLogin('codex', undefined, undefined, {
+    isProxied: true,
+  });
+  const launch = await auth.prepare('thread-1', 'codex');
+  expect(await launch.loginFailed?.()).toBe(false);
+  refuse('resolveRun', 503);
+  expect(await launch.loginFailed?.()).toBe(false);
+  refuse('resolveRun');
+  expect(await launch.loginFailed?.()).toBe(true);
+  const asked = calls.filter((call) => call.action === 'resolveRun');
+  expect(new Set(asked.map((call) => call.body.runId)).size).toBe(1);
+  // Asking never replaces the token the running session holds.
+  expect(calls.filter((call) => call.action === 'renewRun')).toHaveLength(1);
+  refuse();
+  launch.release();
+  await auth.prepare('thread-1', 'codex');
+  expect(calls.at(-2)).toMatchObject({ action: 'resolveRun' });
+  expect(calls.at(-2)!.body.runId).not.toBe(asked[0]!.body.runId);
 });
 
 test('a pool main thread loads the user’s own setup into the login’s home, under the guard', async () => {

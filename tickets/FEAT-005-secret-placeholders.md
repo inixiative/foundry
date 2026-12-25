@@ -48,7 +48,7 @@ Off, a `$$` word is ordinary text.
 | Pad lifetime | the archive/release step (FEAT-003 worktree lifecycle) |
 | Scrubbing what the agent prints back | `scrubSecrets` (`packages/core/src/feedback/correction.ts`), extended with the thread's held values (exact match) wherever Foundry already scrubs |
 | Private file | `private-file.ts` moves to agent-session (AS-009); Foundry imports it |
-| Into Kingdom later | `CredentialReference { type: 'managed' }` (`packages/core/src/credentials.ts`) and the Kingdom secrets provider (`packages/foundry/src/providers/kingdom-secrets.ts`) |
+| Into Kingdom later | `CredentialReference { type: 'managed' }` (`packages/core/src/credentials.ts`) and a Kingdom secrets provider, not written yet |
 
 No new store, no new turn path.
 

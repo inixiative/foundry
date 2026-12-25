@@ -78,7 +78,8 @@ test("Kingdom resolves once through the Signet, persists source identity, and gi
   b.release();
   const restored = await new KingdomAuthentication(options).prepare('thread', 'claude');
   expect(restored.bindingId).toBe(a.bindingId);
-  expect(calls).toHaveLength(2);
+  // The run is kept; its token is asked for again, since the stored one may have ended.
+  expect(calls).toEqual(['resolveRun', 'renewRun', 'renewRun']);
   restored.release();
   const changed = new KingdomAuthentication({
     ...options,

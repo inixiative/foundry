@@ -150,6 +150,8 @@ export class KingdomAuthentication {
     await withHoldLock(directory, async () => {
       const bindingFile = join(directory, 'binding.json'),
         tokenFile = join(directory, 'run-token');
+      const client = await KingdomClient.fromFile(source.credentialFile);
+      if (client.origin !== source.url) throw Error('Kingdom Signet belongs to another Kingdom');
       let envelope: z.infer<typeof kingdomEnvelopeSchema>;
       if (existsSync(bindingFile)) {
         const stored = storedSchema.parse(await readPrivateJson(bindingFile));
@@ -161,8 +163,6 @@ export class KingdomAuthentication {
           throw Error('Persisted Kingdom selection changed; use a new thread');
         envelope = stored.envelope;
       } else {
-        const client = await KingdomClient.fromFile(source.credentialFile);
-        if (client.origin !== source.url) throw Error('Kingdom Signet belongs to another Kingdom');
         const intentFile = join(directory, 'intent.json');
         let runId: string;
         if (existsSync(intentFile)) {
@@ -181,11 +181,11 @@ export class KingdomAuthentication {
           throw Error('Kingdom Signet belongs to another owner');
         if (envelope.runtime !== runtime)
           throw Error('Kingdom selected a different native runtime');
-        writePrivateFile(tokenFile, await client.renew(envelope.id));
         await writePrivateJson(bindingFile, { fingerprint, threadId, runtime, envelope });
       }
       if (Date.parse(envelope.expiresAt) <= Date.now())
         throw Error('Persisted Kingdom run expired; start a new run');
+      writePrivateFile(tokenFile, await client.renew(envelope.id));
       const manager = new NativeAuthentication({
         directory: join(directory, 'profiles'),
         defaultSourceId: envelope.id,

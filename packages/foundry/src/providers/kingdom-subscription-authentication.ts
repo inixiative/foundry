@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { authorizingServerOrigin, heldSignetFile } from '@inixiative/signet';
+import { authorizingServerOrigin, heldSignetFile, SignetHttpError } from '@inixiative/signet';
 import { writePrivateFile } from '../client/private-file';
 import { capacityKingdomProject, type FoundryConfig } from '../viewer/config';
 import { resolveThreadView } from '../viewer/config-resolve';
@@ -26,6 +26,7 @@ import {
   KingdomClient,
   type KingdomLimitReading,
   type KingdomRunEnvelope,
+  type KingdomSelection,
   type KingdomSubscriptionRelease,
   subscriptionRuntimeSchema,
 } from './kingdom-client';
@@ -56,7 +57,12 @@ export interface KingdomCapacity {
 }
 
 type Runtime = NativeRuntime;
-type Run = { envelope: KingdomRunEnvelope; client: KingdomClient; fingerprint: string };
+type Run = {
+  envelope: KingdomRunEnvelope;
+  selection: KingdomSelection;
+  client: KingdomClient;
+  fingerprint: string;
+};
 
 /** What a launch signs in with: the run's token at Kingdom's address, or the login where Kingdom hands it out. */
 type Login =
@@ -149,14 +155,15 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         const client = await KingdomClient.fromFile(capacity.credentialFile);
         if (client.origin !== authorizingServerOrigin(capacity.url))
           throw Error('Kingdom Signet belongs to another Kingdom');
+        const selection: KingdomSelection = {
+          model: capacity.model,
+          effort: capacity.effort,
+          authentication: 'subscription',
+          runtime: kingdomRuntime,
+          ...(capacity.projectId ? { projectId: capacity.projectId } : {}),
+        };
         const envelope = await client
-          .resolve(Bun.randomUUIDv7(), {
-            model: capacity.model,
-            effort: capacity.effort,
-            authentication: 'subscription',
-            runtime: kingdomRuntime,
-            ...(capacity.projectId ? { projectId: capacity.projectId } : {}),
-          })
+          .resolve(Bun.randomUUIDv7(), selection)
           .catch((error: unknown) => {
             if (runtime !== 'muse' || !this.rejectedMuse.size) throw error;
             throw Error(
@@ -167,7 +174,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
           throw Error('Kingdom selected a login for a different runtime');
         // A login Kingdom releases again was signed in anew.
         this.rejectedMuse.delete(envelope.integrationId);
-        const run = { envelope, client, fingerprint };
+        const run = { envelope, selection, client, fingerprint };
         this.runs.set(key, run);
         return run;
       })().finally(() => this.pending.delete(key));
@@ -190,6 +197,12 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
       throw Error('Kingdom released a different login');
     return { token: released.accessToken, released };
   }
+  /** Drops a run Kingdom refuses, so the next launch resolves again. After any other failure it is kept. */
+  private isRefused(key: string, run: Run, error: unknown): boolean {
+    if (!(error instanceof SignetHttpError && [401, 403].includes(error.status))) return false;
+    if (this.runs.get(key) === run) this.runs.delete(key);
+    return true;
+  }
   private bindingFor(threadId: string, run: Run) {
     return `${threadId}:kingdom:${run.envelope.integrationId}`;
   }
@@ -202,11 +215,11 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
     return this.bindingFor(threadId, await this.run(threadId, runtime));
   }
   async prepare(threadId: string, runtime: Runtime): Promise<NativeAuthenticationLaunch> {
+    const key = `${runtime}:${threadId}`;
     const run = await this.run(threadId, runtime);
     const { integrationId, capacityId } = run.envelope;
     const login = await this.login(run).catch((error: unknown) => {
-      // why: a run Kingdom ended or moved to its gateway is resolved again by the next launch
-      this.runs.delete(`${runtime}:${threadId}`);
+      this.isRefused(key, run, error);
       throw error;
     });
     const bindingId = this.bindingFor(threadId, run);
@@ -309,11 +322,17 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         active = false;
         this.unhold(home, runtime);
       },
-      // Only Muse has a read-only check that names a rejected login; a Claude or Codex login that
-      // stops working shows as Kingdom's refusal at its next release.
+      // Kingdom says whether it still answers a run it signs for: asking for the run again changes
+      // nothing. Of the released logins only Muse has a read-only check that names a rejected one; a
+      // Claude or Codex login that stops working shows as Kingdom's refusal at its next release.
       loginFailed: async () => {
         const { released } = login;
-        if (runtime !== 'muse' || !released) return false;
+        if (!released)
+          return await run.client.resolve(run.envelope.runId, run.selection).then(
+            () => false,
+            (error: unknown) => this.isRefused(key, run, error),
+          );
+        if (runtime !== 'muse') return false;
         if (reported) return true;
         if (!confirming && Date.now() - confirmedAt < MUSE_CONFIRM_COOLDOWN_MS) return false;
         confirming ??= (async () => {
@@ -326,7 +345,6 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
             reported = true;
             this.rejectedMuse.add(released.integrationId);
             // The next launch resolves again: Kingdom picks another login in the pool, or says none is left.
-            const key = `${runtime}:${threadId}`;
             if (this.runs.get(key) === run) this.runs.delete(key);
             (this.options.warn ?? console.warn)(
               `[Kingdom] Meta rejected the Muse Code login ${released.integrationId}; ${recorded ? 'Kingdom now shows it as needing a new sign-in' : 'Kingdom had already marked it, or it was replaced since'}. ${SIGN_IN_AGAIN}.`,
