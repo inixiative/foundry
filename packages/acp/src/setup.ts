@@ -46,7 +46,7 @@ Kingdom shows the whole command on each project's page.
 const PORT = 4500;
 
 /** The Foundry checkout this package runs from, when it is one (development), else undefined. */
-function checkoutRoot(packageDir: string): string | undefined {
+export function checkoutRoot(packageDir: string): string | undefined {
   const root = resolve(packageDir, '..', '..');
   return existsSync(join(root, 'scripts', 'daemon', 'supervisor.ts')) &&
     existsSync(join(root, '.git'))
@@ -97,6 +97,9 @@ export function stableBun(): string {
   return existsSync(own) ? own : (whichOn('bun') ?? process.execPath);
 }
 
+/** What an editor starts foundry-acp with, for the package in `directory`. */
+export const editorCommand = (directory: string) => [stableBun(), join(directory, 'src', 'cli.ts')];
+
 /** Where `@inixiative/foundry` resolves from the given foundry-acp install. */
 function foundryDir(acpDir: string): string {
   return dirname(dirname(Bun.resolveSync('@inixiative/foundry', acpDir)));
@@ -118,13 +121,13 @@ export async function daemonAnswers(timeoutMs: number): Promise<boolean> {
 }
 
 /** Why the installed daemon is held instead of started, when it is. */
-export function heldReason(): string | undefined {
+export function holdProblem(): string | undefined {
   const configDirectory = installedConfigDirectory();
   const held = configDirectory ? readHold(configDirectory) : undefined;
   if (!held) return undefined;
   return held.reason === 'stopped'
-    ? 'Foundry is installed but stopped. Add --reinstall to the command to start it.'
-    : `Foundry is installed but can't start (${held.error}). Add --reinstall to the command to try again.`;
+    ? 'Foundry is installed but stopped. Add --reinstall to the setup command to start it.'
+    : `Foundry is installed but can't start (${held.error}). Add --reinstall to the setup command to try again.`;
 }
 
 /** Installs and starts the daemon unless one runs already; `restart` moves a running one to this version. */
@@ -156,8 +159,8 @@ async function setUpDaemon(options: {
     (await daemonLoaded());
   // Reinstalling restarts the daemon and ends its live sessions: only on request, or for a new version.
   if (isCurrent && !options.reinstall && !options.restart) {
-    const held = heldReason();
-    if (held) throw Error(held);
+    const problem = holdProblem();
+    if (problem) throw Error(problem);
     ok('Foundry is installed and running');
     return;
   }
@@ -223,7 +226,7 @@ export async function runSetup(args: string[]): Promise<number> {
   });
   if (!(await daemonAnswers(60_000)))
     throw Error(`Foundry did not start within a minute; see ${DAEMON_LOG_DIR}/foundry.err.log`);
-  const editors = await addToHosts([bun, join(directory, 'src', 'cli.ts')], yes);
+  const editors = await addToHosts(editorCommand(directory), yes);
 
   if (link) await linkChorus(readAcpLaunch(acpLaunchPath()).endpoint, link);
   const editor = editors.length ? editors.join(' or ') : 'your editor';

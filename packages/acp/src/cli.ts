@@ -21,13 +21,13 @@ import { ndJsonStream } from '@agentclientprotocol/sdk';
 import packageJson from '../package.json' with { type: 'json' };
 import { createFoundryAgent } from './agent';
 
-const COMMANDS: Record<string, (args: string[]) => Promise<number>> = {
-  setup: async (args) => (await import('./setup')).runSetup(args),
-  doctor: async () => (await import('./doctor')).runDoctor(),
-};
+const COMMANDS = new Map<string, (args: string[]) => Promise<number>>([
+  ['setup', async (args) => (await import('./setup')).runSetup(args)],
+  ['doctor', async () => (await import('./doctor')).runDoctor()],
+]);
 
 const [command, ...rest] = process.argv.slice(2);
-const run = command ? COMMANDS[command] : undefined;
+const run = command ? COMMANDS.get(command) : undefined;
 if (run) {
   try {
     process.exit(await run(rest));

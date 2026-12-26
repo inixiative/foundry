@@ -379,7 +379,7 @@ bunx @inixiative/foundry-acp setup --chorus <id> --owner <owner> --repository <o
 - When Kingdom disconnected this Foundry, or removed its Signet, the same command pairs it again as the same owner and the linked projects come back.
 - It ends by asking the Chorus once and printing the answer, so a person knows it works before opening the editor.
 
-**When something doesn't work:** `bunx @inixiative/foundry-acp@latest doctor` says, line by line, what of the above works on this Mac and what doesn't: the versions, Claude Code's login, Foundry in each editor, the daemon, and what each linked folder's Chorus answers. It changes nothing. The output is safe to send to whoever helps: no keys, no owners, no messages, and of the daemon's log only the last error, when the daemon isn't answering (`packages/acp/src/doctor.ts`).
+**When something doesn't work:** `bunx @inixiative/foundry-acp@latest doctor` says, line by line, what of the above works on this Mac and what doesn't: the versions, Claude Code's login, Foundry in each editor, the daemon, and what each linked folder's Chorus answers. It changes nothing. The output is meant to be sent to whoever helps, so it has no keys and no messages, and of the daemon's log only the error that ended it, when one did (`packages/acp/src/doctor.ts`).
 
 From a checkout instead: the daemon must be installed once (`bun run daemon:install` in the Foundry checkout); foundry-acp starts it when it is down, but only when it uses the default launch file: with `FOUNDRY_ACP_LAUNCH` set, it never starts a daemon (`packages/acp/src/agent.ts:135-137`). Use the checkout the daemon runs from.
 

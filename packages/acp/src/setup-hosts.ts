@@ -72,13 +72,11 @@ const read = (file: string): unknown => {
   }
 };
 
-/** Whether an editor's settings list Foundry. */
-export const hasFoundry = (host: SetupHost): boolean => {
-  const agents = host.agents.reduce<unknown>(
-    (settings, key) => (isRecord(settings) ? settings[key] : undefined),
-    read(host.file),
-  );
-  return isRecord(agents) && 'foundry' in agents;
+/** An editor's settings now, and with Foundry started by this command. */
+export const hostSettings = (host: SetupHost, command: readonly string[]) => {
+  const settings = read(host.file);
+  const next = withFoundry(settings, host.agents, host.entry(command));
+  return { settings, next, isCurrent: Bun.deepEquals(settings, next) };
 };
 
 /** Adds Foundry to one editor's settings, keeping a copy of the old file; says whether it has Foundry now. */
@@ -87,9 +85,8 @@ export async function addToHost(
   command: readonly string[],
   yes: boolean,
 ): Promise<boolean> {
-  const settings = read(host.file);
-  const next = withFoundry(settings, host.agents, host.entry(command));
-  if (Bun.deepEquals(settings, next)) {
+  const { settings, next, isCurrent } = hostSettings(host, command);
+  if (isCurrent) {
     ok(`${host.name} already has Foundry`);
     return true;
   }

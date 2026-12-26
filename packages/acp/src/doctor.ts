@@ -4,92 +4,99 @@
  * @partOf feature:acp
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import {
-  acpLaunchPath,
-  FoundryClient,
-  type ProjectChorusHealth,
-  readAcpLaunch,
-} from '@inixiative/foundry/client';
+import { join, resolve } from 'node:path';
+import { acpLaunchPath, FoundryClient, readAcpLaunch } from '@inixiative/foundry/client';
 import {
   checkReadiness,
   DAEMON_LOG_DIR,
+  daemonLoaded,
   installedConfigDirectory,
   installedDaemon,
 } from '@inixiative/foundry/daemon';
 import { $ } from 'bun';
 import packageJson from '../package.json' with { type: 'json' };
-import { daemonAnswers, globalPackage, heldReason } from './setup';
+import { checkoutRoot, daemonAnswers, editorCommand, globalPackage, holdProblem } from './setup';
+import { chorusProblem } from './setup-chorus';
 import { claudeProblem } from './setup-claude';
-import { info, ok, warn } from './setup-console';
-import { hasFoundry, hostsHere, type SetupHost } from './setup-hosts';
+import { info, say, warn } from './setup-console';
+import { hostSettings, hostsHere, type SetupHost } from './setup-hosts';
 import { withoutBunxFolders } from './setup-path';
 
-/** The last line of the daemon's error log that names an error; the rest of the log is never shown. */
-function lastError(): string | undefined {
+/** The error that ended the daemon, when its log ends with one; the rest of the log is never shown. */
+function endingError(): string | undefined {
   const file = join(DAEMON_LOG_DIR, 'foundry.err.log');
   if (!existsSync(file)) return undefined;
-  return readFileSync(file, 'utf8')
-    .split('\n')
-    .findLast((line) => /^\w*error: /i.test(line));
+  const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+  // why: Bun prints its version last when an uncaught error ends a process
+  if (!lines.at(-1)?.startsWith('Bun v')) return undefined;
+  return lines.findLast((line) => /^\w*error: /i.test(line));
 }
 
 /** Why Foundry isn't running here, when it isn't. */
 async function daemonProblem(): Promise<string | undefined> {
-  if (!installedDaemon()) return "Foundry isn't installed. Run the command Kingdom shows.";
-  if (await daemonAnswers(3_000)) return undefined;
-  const held = heldReason();
-  if (held) return held;
+  if (!installedDaemon()) return "Foundry isn't installed. Run the setup command Kingdom shows.";
+  if (await daemonAnswers(1_000)) return undefined;
+  const hold = holdProblem();
+  if (hold) return hold;
+  if (!(await daemonLoaded()))
+    return 'Foundry is installed but not started. A new Foundry thread in your editor starts it, and so does the setup command.';
   const configDirectory = installedConfigDirectory();
   const { errors } = configDirectory ? await checkReadiness(configDirectory) : { errors: [] };
-  return ["Foundry is installed but isn't answering.", lastError(), ...errors]
+  return ["Foundry is installed but isn't answering.", endingError(), ...errors]
     .filter(Boolean)
     .join('\n  ');
 }
 
-function editorProblem(host: SetupHost): string | undefined {
+function hostProblem(host: SetupHost, command: readonly string[]): string | undefined {
   try {
-    return hasFoundry(host) ? undefined : `${host.name} doesn't have Foundry.`;
+    return hostSettings(host, command).isCurrent
+      ? undefined
+      : `${host.name} doesn't have Foundry the way setup adds it. Run the setup command again.`;
   } catch (error) {
     return `${host.name}: ${(error as Error).message}`;
   }
 }
 
-/** Why a linked folder's Wardens don't answer, when they don't. */
-function chorusProblem({ label, on, ok, reason, fix, host }: ProjectChorusHealth) {
-  if (!on) return `${label}: ${reason}.${fix ? ` ${fix}` : ''}`;
-  return ok ? undefined : `${label}: ${host?.reason ?? host?.summary}`;
+/** Every linked folder's Chorus, asked now; whether all of them work. */
+async function sayChoruses(): Promise<boolean> {
+  info('Asking the Chorus of each linked folder. This can take a few minutes.');
+  const foundry = new FoundryClient({ endpoint: readAcpLaunch(acpLaunchPath()).endpoint });
+  const health = await foundry.chorusHostsHealth().catch(() => undefined);
+  if (!health?.projects) {
+    warn("Foundry didn't say how its folders' Choruses are.");
+    return false;
+  }
+  if (!health.projects.length) {
+    warn('No folder is linked to a Chorus. Run the setup command Kingdom shows.');
+    return false;
+  }
+  return health.projects
+    .map((project) => {
+      const problem = chorusProblem(project);
+      return say(problem && `${project.label}: ${problem}`, project.host?.summary ?? project.label);
+    })
+    .every(Boolean);
 }
-
-/** Says what works, or its problem; whether it works. */
-const say = (problem: string | undefined, working: string): boolean => {
-  if (problem) warn(problem);
-  else ok(working);
-  return !problem;
-};
 
 /**
  * Says what of setup works on this Mac and what doesn't, for a person to read or to send to whoever
- * helps them: no keys, owners or messages, and of the log only the last error.
+ * helps them: no keys and no messages, and of the daemon's log only the error that ended it.
  */
 export async function runDoctor(): Promise<number> {
   process.env.PATH = withoutBunxFolders(process.env.PATH);
   const macOS = (await $`sw_vers -productVersion`.quiet().nothrow().text()).trim();
+  const installed = globalPackage();
   info(
-    `foundry-acp ${packageJson.version}, installed ${globalPackage().version ?? 'nowhere'}, bun ${Bun.version}, macOS ${macOS}`,
+    `foundry-acp ${packageJson.version}, installed ${installed.version ?? 'nowhere'}, bun ${Bun.version}, macOS ${macOS}`,
   );
-  const found = [
+  const packageDir = resolve(import.meta.dir, '..');
+  const command = editorCommand(checkoutRoot(packageDir) ? packageDir : installed.directory);
+  const hosts = hostsHere();
+  const works = [
     say(await claudeProblem(), 'Claude Code is signed in'),
-    ...hostsHere().map((host) => say(editorProblem(host), `${host.name} has Foundry`)),
+    ...hosts.map((host) => say(hostProblem(host, command), `${host.name} has Foundry`)),
   ];
-  if (!say(await daemonProblem(), 'Foundry is running')) return 1;
-  const { endpoint } = readAcpLaunch(acpLaunchPath());
-  const { projects } = await new FoundryClient({ endpoint }).chorusHostsHealth();
-  if (!projects.length) {
-    warn('No folder is linked to a Chorus. Run the command Kingdom shows.');
-    return 1;
-  }
-  for (const project of projects)
-    found.push(say(chorusProblem(project), project.host?.summary ?? project.label));
-  return found.every(Boolean) ? 0 : 1;
+  if (!hosts.length) info(`Your editor starts Foundry with this command: ${command.join(' ')}`);
+  works.push(say(await daemonProblem(), 'Foundry is running') && (await sayChoruses()));
+  return works.every(Boolean) ? 0 : 1;
 }
