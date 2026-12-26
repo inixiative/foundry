@@ -36,7 +36,7 @@
         "uuidv7": "^1.0.2",
       },
       "devDependencies": {
-        "@inixiative/archive": "^0.38.2",
+        "@inixiative/archive": "^0.38.3",
       },
       "peerDependencies": {
         "@inixiative/archive": "^0.38.1",
@@ -57,7 +57,7 @@
         "@inixiative/field-map": "^0.4.1",
         "@inixiative/foundry-core": "workspace:*",
         "@inixiative/gloss": "0.1.1",
-        "@inixiative/integrations": "^0.15.1",
+        "@inixiative/integrations": "^0.15.2",
         "@inixiative/json-rules": "^4.16.4",
         "@inixiative/secret-scratch": "^0.1.0",
         "@inixiative/signet": "^0.38.3",
@@ -163,7 +163,7 @@
 
     "@inixiative/api-client": ["@inixiative/api-client@0.3.0", "", {}, "sha512-rRJHZR062sPJBY7r+H4Vk1nDNn2uvGP2XeorQWtaqtk2OlhH5+h/2Jmh2FG4LhwPU4+Lbycs1a2XK4T2lEyPiQ=="],
 
-    "@inixiative/archive": ["@inixiative/archive@0.38.2", "", { "dependencies": { "@bufbuild/protobuf": "2.17.0", "@inixiative/agent-session": "^0.31.1", "@inixiative/signet": "^0.38.1", "@prisma/client": "^6.6.0", "js-tiktoken": "1.0.21", "prisma": "^6.6.0", "zod": "^4.6.7" }, "bin": { "archive": "src/cli.ts" } }, "sha512-zCXfX7EWPTd6JzD19GrPu/kJbb12N2iyn4dcw3lkDlH2tw8VxcP0zFcXXZqstURMmUe+YbMRhFydboDmwIYUPg=="],
+    "@inixiative/archive": ["@inixiative/archive@0.38.3", "", { "dependencies": { "@bufbuild/protobuf": "2.17.0", "@inixiative/agent-session": "^0.35.1", "@inixiative/signet": "^0.38.3", "@prisma/client": "^6.6.0", "js-tiktoken": "1.0.21", "prisma": "^6.6.0", "zod": "^4.6.7" }, "bin": { "archive": "src/cli.ts" } }, "sha512-VofjR1t+7R+Pp3ccethBrIj5lVOCk2XpA8kxuCBLR7mqY4OuOlLFDZ56t4dtNfeE5HZthndt0ajAQiUQwA1eJQ=="],
 
     "@inixiative/atlas": ["@inixiative/atlas@0.6.0", "", { "dependencies": { "@inixiative/json-rules": "^4.9.3" }, "bin": { "atlas": "bin/atlas.ts" } }, "sha512-P3qETqJZaW0ciX6Y4Xb9zuGQ/zsbQdJkzVCcSUABwtEGDotVzhZyYoX2HRWunj28jXKPTTQGiBmBjJuslx8OLA=="],
 
@@ -181,7 +181,7 @@
 
     "@inixiative/gloss": ["@inixiative/gloss@0.1.1", "", { "peerDependencies": { "typescript": ">=6.0.0" }, "bin": { "gloss": "dist/cli.js" } }, "sha512-5AeeOOvGWWhszB7sWmBBuwnw8X/VPYPF/AhZTHRWt+q3wU0GIn+XgPi6z9kJh0tlsV8ll/HV8IkWNU00g4mEVA=="],
 
-    "@inixiative/integrations": ["@inixiative/integrations@0.15.1", "", { "dependencies": { "@inixiative/api-client": "^0.3.0", "@inixiative/signet": "^0.38.3", "jose": "^6.3.1" }, "peerDependencies": { "@inixiative/json-rules": "^4.2.0", "zod": "^4.3.6" } }, "sha512-jGlTE36NCLt3gqPYztiybtU2qhM5zKvcucDBrOF4CiK5qlCFk4ygMhNGo7Hj9A1dnaNNZlymEFX1Kgmrr+5H1w=="],
+    "@inixiative/integrations": ["@inixiative/integrations@0.15.2", "", { "dependencies": { "@inixiative/api-client": "^0.3.0", "@inixiative/signet": "^0.38.3", "jose": "^6.3.1" }, "peerDependencies": { "@inixiative/json-rules": "^4.2.0", "zod": "^4.3.6" } }, "sha512-uj6egGJaQgAofx56Rj49i75Rr4MzmsGxuHUC1C6jJgIpx1VedXxbiG1g9aiG0WXPs5LXaDM4LupzL/9e8nCNQw=="],
 
     "@inixiative/json-rules": ["@inixiative/json-rules@4.16.4", "", { "dependencies": { "@date-fns/tz": "^1.4.1", "@inixiative/field-map": "^0.4.1", "date-fns": "^4.4.0", "fastest-levenshtein": "^1.0.16", "re2js": "^2.11.0" }, "peerDependencies": { "@inixiative/globals": "^0.1.0", "@prisma/client": ">=6.0.0", "typescript": ">=6.0.0" }, "optionalPeers": ["@prisma/client", "typescript"] }, "sha512-tgxtFYaopYlwRe01YkMdHs9wsWZW9fJlVr6Z2FLWjLZgY51/9crY5/gleNVXJbrxwB/YfewNFwqmScODpGT3Pg=="],
 
@@ -568,8 +568,6 @@
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
     "zod-to-json-schema": ["zod-to-json-schema@3.25.2", "", { "peerDependencies": { "zod": "^3.25.28 || ^4" } }, "sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA=="],
-
-    "@inixiative/archive/@inixiative/agent-session": ["@inixiative/agent-session@0.31.4", "", { "dependencies": { "@inixiative/json-rules": "^4.15.6", "@inixiative/secret-scratch": "^0.1.0", "@muse-code/sdk": "1.5.5", "zod": "4.6.7" } }, "sha512-dDPbNuFodBwAp27xmSFAWvdwe3RSe/HJdIVET2aqWlo/MyYAM0ruOb438nSbQMaMoBFRk09+kwYLVe9fJ6XAdw=="],
 
     "@modelcontextprotocol/sdk/hono": ["hono@4.13.18", "", {}, "sha512-H9q/E1XizaWstJxUW881dmLxEj+t/TrGGnyxINkm4+sK0qUwsMtFdo2BWI9Vs3cIS19MU6b6iCijoUoEf4f3DA=="],
 
