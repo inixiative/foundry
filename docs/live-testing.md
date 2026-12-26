@@ -12,7 +12,7 @@ Foundry's hardest failures happen only against the real CLIs and the real launch
 | `bun run vcr:refresh` | `test:live`, then `test:live:daemon`. Exits non-zero on any failure or drift. | The scheduled job |
 | `bun run test:live:api` | The API-key provider smoke. It uses paid keys from `.env`, so it is off the subscription cadence. | On demand |
 
-A release train runs `train:adopt`, which is `test:live` without the Muse session. On a Mac, Muse saves its login in the person's own keychain, and a train runs with nobody watching. Muse's recordings go stale with every new `@inixiative/agent-session`, so the train leaves that branch marked incomplete, and a person runs `test:live` on it.
+A release train runs `train:adopt`, which is `test:live` without the Muse session. On a Mac, Muse saves its login in the person's own keychain, and a train runs with nobody watching. Muse's recordings go stale with every minor release of `@inixiative/agent-session`, so the train leaves that branch marked incomplete, and a person runs `test:live` on it. A patch release leaves every recording fresh.
 
 Run live tiers from a worktree, never from the checkout the daemon runs. They rewrite cassettes, and `vcr:refresh` refuses to run in the daemon's checkout.
 
@@ -76,7 +76,7 @@ The freshness check also fails any cassette that contains a home path, an email,
 1. A cassette is older than `maxAgeDays` (14) in `packages/foundry/tests/fixtures/vcr/policy.json`.
 2. A cassette was recorded on a CLI older than the **blessed** version in `policy.json`. A successful full `test:live` raises the blessed versions to what it recorded on.
 3. A cassette was recorded on a CLI older than the **installed** one on this machine (the one first on PATH). CI has none installed, so there only the blessed versions apply. This means that after `claude` or `codex` auto-updates, local `bun run test` fails until `bun run test:live` re-records.
-4. A cassette was recorded through an `@inixiative/agent-session` older than the installed or blessed one.
+4. A cassette was recorded through an `@inixiative/agent-session` older than the blessed one, or than the installed minor release. A patch doesn't count: a replay already runs its code, and fails on any input line that differs from the recording.
 5. A `.pending.json` cassette exists: that is unreviewed drift.
 6. A cassette contains a leak.
 

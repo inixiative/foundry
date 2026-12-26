@@ -915,7 +915,7 @@ describe('scrubbing and freshness', () => {
       'recorded on claude 2.1.281; installed is 2.1.282',
     );
     expect(problems('fresh.json')).toContain(
-      'recorded through agent-session 0.2.0; installed is 0.3.0',
+      'recorded through agent-session 0.2.0; installed is 0.3',
     );
     expect(problems('leak.json')).toContain('contains home path');
     expect(problems('x.pending.json')[0]).toContain('unreviewed live drift');
@@ -985,8 +985,10 @@ describe('scrubbing and freshness', () => {
       .map((f) => f.problem);
     expect(metaProblems).toEqual([
       'recorded through agent-session 0.4.0; blessed is 0.5.0',
-      'recorded through agent-session 0.4.0; installed is 0.6.0',
+      'recorded through agent-session 0.4.0; installed is 0.6',
     ]);
+    const onPatch = checkFreshness(dir, { now, agentSession: '0.4.3' });
+    expect(onPatch.filter((f) => f.problem.includes('installed'))).toEqual([]);
     const invalidProblems = findings
       .filter((f) => f.cassette === 'invalid-missing-status.json')
       .map((f) => f.problem);

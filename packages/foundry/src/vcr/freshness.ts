@@ -56,18 +56,20 @@ export const installedVersions = (clis: readonly string[]): Promise<Record<strin
 
 const AGENT_SESSION_PKG = '@inixiative/agent-session';
 
+/** A patch keeps the recordings: a replay runs its code and fails on any input line that differs. */
+const minorRelease = (version: string) => version.split('.').slice(0, 2).join('.');
+
 export function checkFreshness(
   fixturesDir: string,
   options: { now?: number; installed?: Record<string, string>; agentSession?: string } = {},
 ): Finding[] {
   const policy = readPolicy(fixturesDir);
+  const agentSession = options.agentSession && minorRelease(options.agentSession);
   const rawFindings = checkCassetteFreshness(fixturesDir, {
     now: options.now,
     policy,
     installed: options.installed,
-    packageVersions: options.agentSession
-      ? { [AGENT_SESSION_PKG]: options.agentSession }
-      : undefined,
+    packageVersions: agentSession ? { [AGENT_SESSION_PKG]: agentSession } : undefined,
     scrubber: foundryScrubber,
   });
 
@@ -122,10 +124,10 @@ export function checkFreshness(
         problem: `recorded through agent-session ${recorded.agentSession}; blessed is ${blessedSession}`,
       });
     }
-    if (options.agentSession && compareVersions(recorded.agentSession, options.agentSession) < 0) {
+    if (agentSession && compareVersions(recorded.agentSession, agentSession) < 0) {
       findings.push({
         cassette,
-        problem: `recorded through agent-session ${recorded.agentSession}; installed is ${options.agentSession}`,
+        problem: `recorded through agent-session ${recorded.agentSession}; installed is ${agentSession}`,
       });
     }
   }
