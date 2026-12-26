@@ -82,34 +82,44 @@ const asking = '  Asking the Chorus of each linked folder. This can take a few m
 const running = [...works, '✓ Foundry is running', asking];
 const app = {
   label: 'app',
+  enabled: true,
   on: true,
   ok: true,
   host: { summary: "app's 3 Wardens are ready." },
 };
+/** The daemon's own working folder, which its first start adds as a project without Wardens. */
+const ownFolder = { label: 'Foundry', enabled: false, on: false, ok: true, reason: 'it is off' };
 
 describe.skipIf(process.platform !== 'darwin')('foundry-acp doctor', () => {
   test('says what works, and why a linked folder has no Wardens', async () => {
     const { home } = await mac();
-    daemonOf(home, [app]);
+    daemonOf(home, [ownFolder, app]);
     expect(await doctor(home)).toEqual({
       said: [...running, "✓ app's 3 Wardens are ready."],
       code: 0,
     });
     daemonOf(home, [
       app,
-      { label: 'site', on: false, ok: true, reason: 'it is off', fix: 'Turn it on.' },
-      { label: 'api', on: true, ok: false, host: { summary: 'no', reason: 'no model' } },
+      {
+        ...app,
+        label: 'site',
+        on: false,
+        reason: 'Kingdom said no',
+        fix: 'Run setup.',
+        host: null,
+      },
+      { ...app, label: 'api', ok: false, host: { summary: 'no', reason: 'no model' } },
     ]);
     expect(await doctor(home)).toEqual({
       said: [
         ...running,
         "✓ app's 3 Wardens are ready.",
-        '! site: it is off. Turn it on.',
+        '! site: Kingdom said no. Run setup.',
         '! api: no model',
       ],
       code: 1,
     });
-    daemonOf(home, []);
+    daemonOf(home, [ownFolder]);
     expect((await doctor(home)).said.at(-1)).toBe(
       '! No folder is linked to a Chorus. Run the setup command Kingdom shows.',
     );
@@ -127,6 +137,14 @@ describe.skipIf(process.platform !== 'darwin')('foundry-acp doctor', () => {
         code: 1,
       });
     }
+  });
+
+  test('a Foundry that lost its Kingdom gives the reason it was refused with', async () => {
+    const { home } = await mac();
+    daemon(home, () =>
+      Response.json({ error: "Kingdom (k.example) can't be reached" }, { status: 503 }),
+    );
+    expect((await doctor(home)).said.at(-1)).toBe("! Kingdom (k.example) can't be reached.");
   });
 
   test('an editor whose entry no longer starts this Foundry is a problem', async () => {
@@ -148,13 +166,13 @@ describe.skipIf(process.platform !== 'darwin')('foundry-acp doctor', () => {
     const { home, log } = await mac();
     await Bun.write(
       log,
-      'error: an older one\nerror: Is port 4500 in use?\n  what a person asked\n\nBun v1.4.4 (macOS arm64)\n',
+      "error: an older one\nENOENT: no such file or directory, open '/x'\n    path: 'what a person asked'\n\nBun v1.4.4 (macOS arm64)\n",
     );
     expect(await doctor(home)).toEqual({
       said: [
         ...works,
         "! Foundry is installed but isn't answering.",
-        '  error: Is port 4500 in use?',
+        "  ENOENT: no such file or directory, open '/x'",
         `  No Foundry configuration at ${home}/.foundry/home/.foundry. Run setup first.`,
       ],
       code: 1,

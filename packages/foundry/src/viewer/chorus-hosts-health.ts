@@ -18,6 +18,8 @@ export interface ChorusHostHealth
 export interface ProjectChorusHealth {
   readonly projectId: string;
   readonly label: string;
+  /** `chorus.enabled` in this machine's project settings. */
+  readonly enabled: boolean;
   readonly on: boolean;
   /** Why the project has no Wardens, when it has none. */
   readonly reason?: string;
@@ -50,6 +52,7 @@ export function chorusHostsHealth(
     const base = {
       projectId,
       label,
+      enabled: status.enabled,
       on: status.on,
       ...(status.reason ? { reason: status.reason } : {}),
       ...(status.fix ? { fix: status.fix } : {}),

@@ -86,6 +86,7 @@ describe('chorusHostsHealth', () => {
     expect(health.projects[0]).toEqual({
       projectId: 'p',
       label: 'P',
+      enabled: false,
       on: false,
       reason: 'the chorus is not enabled for this project',
       state: 'idle',

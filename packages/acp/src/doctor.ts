@@ -5,7 +5,13 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { acpLaunchPath, FoundryClient, readAcpLaunch } from '@inixiative/foundry/client';
+import {
+  acpLaunchPath,
+  FoundryClient,
+  FoundryHttpError,
+  type ProjectChorusHealth,
+  readAcpLaunch,
+} from '@inixiative/foundry/client';
 import {
   checkReadiness,
   DAEMON_LOG_DIR,
@@ -29,7 +35,7 @@ function endingError(): string | undefined {
   const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
   // why: Bun prints its version last when an uncaught error ends a process
   if (!lines.at(-1)?.startsWith('Bun v')) return undefined;
-  return lines.findLast((line) => /^\w*error: /i.test(line));
+  return lines.findLast((line) => /^\w+: /.test(line));
 }
 
 /** Why Foundry isn't running here, when it isn't. */
@@ -61,16 +67,20 @@ function hostProblem(host: SetupHost, command: readonly string[]): string | unde
 async function sayChoruses(): Promise<boolean> {
   info('Asking the Chorus of each linked folder. This can take a few minutes.');
   const foundry = new FoundryClient({ endpoint: readAcpLaunch(acpLaunchPath()).endpoint });
-  const health = await foundry.chorusHostsHealth().catch(() => undefined);
-  if (!health?.projects) {
-    warn("Foundry didn't say how its folders' Choruses are.");
+  let linked: ProjectChorusHealth[];
+  try {
+    linked = (await foundry.chorusHostsHealth()).projects.filter(({ enabled }) => enabled);
+  } catch (error) {
+    // why: the daemon refuses with 503 and the reason, in words for a person, when Kingdom is lost
+    const isKingdomLost = error instanceof FoundryHttpError && error.status === 503;
+    warn(isKingdomLost ? `${error.message}.` : "Foundry didn't say how its folders' Choruses are.");
     return false;
   }
-  if (!health.projects.length) {
+  if (!linked.length) {
     warn('No folder is linked to a Chorus. Run the setup command Kingdom shows.');
     return false;
   }
-  return health.projects
+  return linked
     .map((project) => {
       const problem = chorusProblem(project);
       return say(problem && `${project.label}: ${problem}`, project.host?.summary ?? project.label);
@@ -96,7 +106,8 @@ export async function runDoctor(): Promise<number> {
     say(await claudeProblem(), 'Claude Code is signed in'),
     ...hosts.map((host) => say(hostProblem(host, command), `${host.name} has Foundry`)),
   ];
-  if (!hosts.length) info(`Your editor starts Foundry with this command: ${command.join(' ')}`);
+  if (!hosts.length && existsSync(command.at(-1)!))
+    info(`Your editor starts Foundry with this command: ${command.join(' ')}`);
   works.push(say(await daemonProblem(), 'Foundry is running') && (await sayChoruses()));
   return works.every(Boolean) ? 0 : 1;
 }
