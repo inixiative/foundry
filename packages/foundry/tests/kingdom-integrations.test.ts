@@ -272,6 +272,44 @@ test('a dropped line keeps an old snapshot current for the grace, and failed rec
   }
 });
 
+test('a line that comes back and drops again before it says anything never extends the grace', async () => {
+  const line = await onLine(300);
+  const port = line.kingdom.server.port;
+  let cameBack = 0;
+  let flapping: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    await line.kingdom.stop();
+    flapping = Bun.serve({
+      port,
+      hostname: '127.0.0.1',
+      fetch: (request, server) => {
+        if (server.upgrade(request, { data: undefined })) return undefined;
+        if (!new URL(request.url).pathname.endsWith('/nonce'))
+          return new Response(null, { status: 503 });
+        const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+        const expiresAt = new Date(Date.now() + 60_000).toISOString();
+        return Response.json({ data: { nonce, expiresAt } });
+      },
+      websocket: {
+        open: (ws) => void ws.send(JSON.stringify({ type: 'connected' })),
+        message: (ws) => {
+          cameBack++;
+          ws.send(JSON.stringify({ type: 'installation', installationId: 'any' }));
+          ws.close();
+        },
+      },
+    });
+    await Bun.sleep(150);
+    expect(cameBack).toBeGreaterThan(2);
+    expect(line.connected()).toBe(true);
+    await Bun.sleep(300);
+    expect(line.connected()).toBe(false);
+  } finally {
+    flapping?.stop(true);
+    await line.stop();
+  }
+});
+
 test('a revocation heard when the line comes back ends the grace at once', async () => {
   const line = await onLine(60_000);
   try {

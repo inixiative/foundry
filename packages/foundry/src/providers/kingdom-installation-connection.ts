@@ -166,6 +166,7 @@ export class KingdomInstallationConnection {
   private threadHost: ThreadHostExtension | null = null;
   /** `at`: when what it says was last known to hold, its arrival or the line dropping after it. */
   private snapshot: { at: number; signetIds: Set<string> } | null = null;
+  /** The line that brought `snapshot` is still up; false for one a poll brought. */
   private lineUp = false;
   private latest: InstallationSnapshot | null = null;
   private held: HeldSignet[] = [];
@@ -301,18 +302,11 @@ export class KingdomInstallationConnection {
         keyFile,
         sessionCount: this.options.sessionCount,
         ...this.options.socket,
-        extensions: [
-          {
-            onAuthenticated: () => {
-              this.lineUp = true;
-            },
-            onDisconnected: () => this.lineDropped(),
-          },
-          ...(this.threadHost ? [this.threadHost] : []),
-        ],
+        ...(this.threadHost ? { extensions: [this.threadHost] } : {}),
         viewer: this.options.viewer,
         viewerServing: !this.options.viewerRefused?.().includes(this.url),
         onSnapshot: (snapshot) => this.receive(snapshot),
+        onDisconnected: () => this.lineDropped(),
         onRevoked: () => {
           this.revoked = true;
           this.socket = null;
@@ -374,6 +368,7 @@ export class KingdomInstallationConnection {
       at: Date.now(),
       signetIds: new Set(snapshot.signets.map((signet) => signet.signetId)),
     };
+    this.lineUp = !!this.socket?.connected;
     // Read per entry (signet 0.5): what this package can't read is reported once, never the snapshot.
     for (const dropped of snapshot.dropped) {
       const key = `${dropped.list}|${dropped.id ?? dropped.index}|${dropped.reason}`;
