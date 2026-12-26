@@ -183,19 +183,23 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
     return await pending;
   }
   private async login({ client, envelope }: Run): Promise<Login> {
-    if (!isReleasedRun(envelope)) {
+    if (envelope.runtime === 'muse') {
       // why: Muse Code would send the run's token to Meta
-      if (envelope.runtime === 'muse')
+      if (!isReleasedRun(envelope))
         throw Error('Kingdom now runs Muse Code through its own address; update Foundry');
-      return {
-        token: await client.renew(envelope.id),
-        baseUrl: `${client.origin}${envelope.gatewayPath}`,
-      };
+      const released = await client.release(envelope.id);
+      if (
+        released.runtime !== envelope.runtime ||
+        released.integrationId !== envelope.integrationId
+      )
+        throw Error('Kingdom released a different login');
+      return { token: released.accessToken, released };
     }
-    const released = await client.release(envelope.id);
-    if (released.runtime !== envelope.runtime || released.integrationId !== envelope.integrationId)
-      throw Error('Kingdom released a different login');
-    return { token: released.accessToken, released };
+    if (isReleasedRun(envelope)) throw Error('Kingdom no longer hands out Claude or Codex logins');
+    return {
+      token: await client.renew(envelope.id),
+      baseUrl: `${client.origin}${envelope.gatewayPath}`,
+    };
   }
   /** Drops a run Kingdom refuses, so the next launch resolves again, and says whether it did. After any other failure the run is kept. */
   private dropIfRefused(key: string, run: Run, error: unknown): boolean {
@@ -263,6 +267,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
           this.writeMuseLogin(home, login.token);
           env.XDG_CONFIG_HOME = home;
         } else if (runtime === 'claude') {
+          if (!login.baseUrl) throw Error('Expected a Kingdom gateway address');
           const { argv: stripped, fastMode } = extractClaudeFastMode(
             argv,
             'Subscription launch override refused',
@@ -272,11 +277,9 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
           launchArgs = stripped;
           env.CLAUDE_CONFIG_DIR = home;
           env.CLAUDE_CODE_OAUTH_TOKEN = login.token;
-          if (login.baseUrl) {
-            env.ANTHROPIC_BASE_URL = login.baseUrl;
-            // why: with it Claude ignores an address its settings name, the guard's blank included
-            env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = '1';
-          }
+          env.ANTHROPIC_BASE_URL = login.baseUrl;
+          // why: with it Claude ignores an address its settings name, the guard's blank included
+          env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = '1';
           if (harness) {
             // The login's home is Foundry's; the user's own setup is shared into it.
             shareUserSetup(
@@ -297,17 +300,15 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
             ];
           }
         } else {
+          if (!login.baseUrl) throw Error('Expected a Kingdom gateway address');
           assertCodexLaunchArguments(argv);
           const userCodex = this.options.userCodexDirectory ?? defaultProfileDirectory('codex');
           writePrivateFile(
             join(home, 'config.toml'),
             CODEX_HOME_CONFIG + (harness ? codexUserConfig(userCodex, this.options.warn) : ''),
           );
-          if (login.released) this.writeCodexLogin(home, login.released);
-          else {
-            env[CODEX_TOKEN_KEY] = login.token;
-            launchArgs.splice(1, 0, ...codexGatewayArguments(login.baseUrl));
-          }
+          env[CODEX_TOKEN_KEY] = login.token;
+          launchArgs.splice(1, 0, ...codexGatewayArguments(login.baseUrl));
           if (harness) shareCodexUserSetup(home, userCodex);
           env.CODEX_HOME = home;
         }
@@ -323,8 +324,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         this.unhold(home, runtime);
       },
       // Kingdom says whether it still answers a run it signs for: asking for the run again changes
-      // nothing. Of the released logins only Muse has a read-only check that names a rejected one; a
-      // Claude or Codex login that stops working shows as Kingdom's refusal at its next release.
+      // nothing. Only Muse still runs on a released login, which has a read-only check for rejection.
       loginFailed: async () => {
         const { released } = login;
         if (!released)
@@ -389,12 +389,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
       return;
     }
     this.holders.delete(home);
-    const login =
-      runtime === 'codex'
-        ? join(home, 'auth.json')
-        : runtime === 'muse'
-          ? join(home, 'muse', 'auth.json')
-          : undefined;
+    const login = runtime === 'muse' ? join(home, 'muse', 'auth.json') : undefined;
     if (login)
       try {
         unlinkSync(login);
@@ -474,26 +469,6 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
       }
       rmSync(home, { recursive: true, force: true });
     }
-  }
-  /** Codex reads its ChatGPT login from CODEX_HOME. It gets the access and id tokens only: with no
-   * refresh token it cannot become a second refresher of the login Kingdom refreshes. */
-  private writeCodexLogin(home: string, released: KingdomSubscriptionRelease) {
-    if (!released.idToken || !released.accountId)
-      throw Error('Kingdom released a ChatGPT login without its account; log in again');
-    writePrivateFile(
-      join(home, 'auth.json'),
-      JSON.stringify({
-        OPENAI_API_KEY: null,
-        auth_mode: 'chatgpt',
-        tokens: {
-          id_token: released.idToken,
-          access_token: released.accessToken,
-          refresh_token: '',
-          account_id: released.accountId,
-        },
-        last_refresh: new Date().toISOString(),
-      }),
-    );
   }
 }
 
