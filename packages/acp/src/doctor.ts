@@ -57,7 +57,7 @@ function hostProblem(host: SetupHost, command: readonly string[]): string | unde
   try {
     return hostSettings(host, command).isCurrent
       ? undefined
-      : `${host.name} doesn't have Foundry the way setup adds it. Run the setup command again.`;
+      : `${host.name} doesn't have Foundry the way setup adds it. Run the setup command Kingdom shows.`;
   } catch (error) {
     return `${host.name}: ${(error as Error).message}`;
   }

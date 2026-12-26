@@ -156,7 +156,7 @@ describe.skipIf(process.platform !== 'darwin')('foundry-acp doctor', () => {
     );
     const { said, code } = await doctor(home);
     expect(said[1]).toBe(
-      "! T3 Code doesn't have Foundry the way setup adds it. Run the setup command again.",
+      "! T3 Code doesn't have Foundry the way setup adds it. Run the setup command Kingdom shows.",
     );
     expect(said.at(-1)).toBe("✓ app's 3 Wardens are ready.");
     expect(code).toBe(1);
