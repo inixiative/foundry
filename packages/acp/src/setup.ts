@@ -46,7 +46,7 @@ Kingdom shows the whole command on each project's page.
 const PORT = 4500;
 
 /** The Foundry checkout this package runs from, when it is one (development), else undefined. */
-function checkoutRoot(packageDir: string): string | undefined {
+export function checkoutRoot(packageDir: string): string | undefined {
   const root = resolve(packageDir, '..', '..');
   return existsSync(join(root, 'scripts', 'daemon', 'supervisor.ts')) &&
     existsSync(join(root, '.git'))
@@ -54,12 +54,9 @@ function checkoutRoot(packageDir: string): string | undefined {
     : undefined;
 }
 
-/** The global bun install of this version, and whether it was installed just now (this run came from a bunx cache). */
-async function stablePackage(
-  packageDir: string,
-  yes: boolean,
-): Promise<{ directory: string; isNew: boolean }> {
-  const globalDir = join(
+/** The global bun install of foundry-acp: where it goes, and its version when it is there. */
+export function globalPackage(): { directory: string; version?: string } {
+  const directory = join(
     process.env.BUN_INSTALL ?? join(homedir(), '.bun'),
     'install',
     'global',
@@ -67,20 +64,25 @@ async function stablePackage(
     '@inixiative',
     'foundry-acp',
   );
-  const installed = existsSync(join(globalDir, 'package.json'))
-    ? (JSON.parse(readFileSync(join(globalDir, 'package.json'), 'utf8')) as { version?: string })
-        .version
-    : undefined;
+  const file = join(directory, 'package.json');
+  if (!existsSync(file)) return { directory };
+  return {
+    directory,
+    version: (JSON.parse(readFileSync(file, 'utf8')) as { version?: string }).version,
+  };
+}
+
+/** The global bun install of this version, and whether it was installed just now (this run came from a bunx cache). */
+async function stablePackage(
+  packageDir: string,
+  yes: boolean,
+): Promise<{ directory: string; isNew: boolean }> {
+  const { directory: globalDir, version: installed } = globalPackage();
   if (realpathSync(packageDir) === (existsSync(globalDir) ? realpathSync(globalDir) : ''))
     return { directory: globalDir, isNew: false };
   if (installed === packageJson.version) return { directory: globalDir, isNew: false };
   const spec = `@inixiative/foundry-acp@${packageJson.version}`;
-  if (
-    !(await ask(
-      `Install ${spec} globally with bun (gives you \`foundry\` and \`foundry-acp\`)?`,
-      yes,
-    ))
-  )
+  if (!(await ask(`Install ${spec} globally with bun (gives you \`foundry-acp\`)?`, yes)))
     throw Error(`Setup needs a stable install for hosts and launchd: run \`bun add -g ${spec}\``);
   const added = await $`bun add -g ${spec}`.quiet().nothrow();
   if (added.exitCode !== 0)
@@ -95,12 +97,15 @@ export function stableBun(): string {
   return existsSync(own) ? own : (whichOn('bun') ?? process.execPath);
 }
 
+/** What an editor starts foundry-acp with, for the package in `directory`. */
+export const editorCommand = (directory: string) => [stableBun(), join(directory, 'src', 'cli.ts')];
+
 /** Where `@inixiative/foundry` resolves from the given foundry-acp install. */
 function foundryDir(acpDir: string): string {
   return dirname(dirname(Bun.resolveSync('@inixiative/foundry', acpDir)));
 }
 
-async function daemonAnswers(timeoutMs: number): Promise<boolean> {
+export async function daemonAnswers(timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -113,6 +118,16 @@ async function daemonAnswers(timeoutMs: number): Promise<boolean> {
     await Bun.sleep(1_000);
   }
   return false;
+}
+
+/** Why the installed daemon is held instead of started, when it is. */
+export function holdProblem(): string | undefined {
+  const configDirectory = installedConfigDirectory();
+  const held = configDirectory ? readHold(configDirectory) : undefined;
+  if (!held) return undefined;
+  return held.reason === 'stopped'
+    ? 'Foundry is installed but stopped. Add --reinstall to the setup command to start it.'
+    : `Foundry is installed but can't start (${held.error}). Add --reinstall to the setup command to try again.`;
 }
 
 /** Installs and starts the daemon unless one runs already; `restart` moves a running one to this version. */
@@ -144,14 +159,8 @@ async function setUpDaemon(options: {
     (await daemonLoaded());
   // Reinstalling restarts the daemon and ends its live sessions: only on request, or for a new version.
   if (isCurrent && !options.reinstall && !options.restart) {
-    const configDirectory = installedConfigDirectory();
-    const held = configDirectory ? readHold(configDirectory) : undefined;
-    if (held)
-      throw Error(
-        held.reason === 'stopped'
-          ? 'Foundry is installed but stopped. Add --reinstall to the command to start it.'
-          : `Foundry is installed but can't start (${held.error}). Add --reinstall to the command to try again.`,
-      );
+    const problem = holdProblem();
+    if (problem) throw Error(problem);
     ok('Foundry is installed and running');
     return;
   }
@@ -217,7 +226,7 @@ export async function runSetup(args: string[]): Promise<number> {
   });
   if (!(await daemonAnswers(60_000)))
     throw Error(`Foundry did not start within a minute; see ${DAEMON_LOG_DIR}/foundry.err.log`);
-  const editors = await addToHosts([bun, join(directory, 'src', 'cli.ts')], yes);
+  const editors = await addToHosts(editorCommand(directory), yes);
 
   if (link) await linkChorus(readAcpLaunch(acpLaunchPath()).endpoint, link);
   const editor = editors.length ? editors.join(' or ') : 'your editor';

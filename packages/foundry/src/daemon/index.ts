@@ -9,6 +9,7 @@ export { readHold } from './boot-record';
 export { hasClaudeSubscription } from './claude-subscription';
 export { daemonLoaded, installDaemon } from './install';
 export { DAEMON_LOG_DIR } from './plist';
+export { checkReadiness } from './ready';
 
 /** An installed Foundry's home gets the starter settings a first start would write. */
 export async function ensureStarterSettings(home: string): Promise<boolean> {

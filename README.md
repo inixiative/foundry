@@ -28,7 +28,7 @@ Set up Foundry for your editor:
 bunx @inixiative/foundry-acp setup
 ```
 
-`foundry-acp setup` installs `@inixiative/foundry-acp` globally with Bun, installs and starts the macOS daemon from `~/.foundry/home`, and adds Foundry to T3 Code and Paseo when they are on this Mac (`--yes` accepts its questions, `--reinstall` replaces an existing daemon). To hear a project's Wardens, run the longer command Kingdom shows on that project's page, in the project's folder: it also links the folder to its Chorus. Open `http://localhost:4500` for Foundry's own app; editors don't need it. Host details: [pointing a host at Foundry](docs/reference/FOUNDRY-ACP.md#10-pointing-a-host-at-foundry).
+`foundry-acp setup` installs `@inixiative/foundry-acp` globally with Bun, installs and starts the macOS daemon from `~/.foundry/home`, and adds Foundry to T3 Code and Paseo when they are on this Mac (`--yes` accepts its questions, `--reinstall` replaces an existing daemon). `foundry-acp doctor` says what of that works. To hear a project's Wardens, run the longer command Kingdom shows on that project's page, in the project's folder: it also links the folder to its Chorus. Open `http://localhost:4500` for Foundry's own app; editors don't need it. Host details: [pointing a host at Foundry](docs/reference/FOUNDRY-ACP.md#10-pointing-a-host-at-foundry).
 
 Or run from source:
 

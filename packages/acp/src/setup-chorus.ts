@@ -5,10 +5,15 @@
  */
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { type ChorusLinkAsk, FoundryClient, FoundryHttpError } from '@inixiative/foundry/client';
+import {
+  type ChorusLinkAsk,
+  FoundryClient,
+  FoundryHttpError,
+  type ProjectChorusHealth,
+} from '@inixiative/foundry/client';
 import { checkoutRepositories } from '@inixiative/foundry/daemon';
 import { $ } from 'bun';
-import { ask, askText, info, ok, warn } from './setup-console';
+import { ask, askText, info, ok, say, warn } from './setup-console';
 
 /** A folder as typed, pasted or dropped into a terminal: quotes, escaped spaces and `~`. */
 const typedFolder = (typed: string) =>
@@ -40,6 +45,13 @@ export async function projectFolder(repositories: readonly string[]): Promise<st
   }
 }
 
+/** Why a project's Wardens don't answer, when they don't. */
+export function chorusProblem(project: ProjectChorusHealth): string | undefined {
+  const { reason, fix, host } = project;
+  if (!project.on) return `${reason}.${fix ? ` ${fix}` : ''}`;
+  return project.ok ? undefined : (host?.reason ?? host?.summary);
+}
+
 /** Links the folder to its Chorus, waiting while a person approves it in Kingdom, then asks the Chorus once. */
 export async function linkChorus(endpoint: string, link: ChorusLinkAsk): Promise<void> {
   const foundry = new FoundryClient({ endpoint });
@@ -62,11 +74,5 @@ export async function linkChorus(endpoint: string, link: ChorusLinkAsk): Promise
   if (current.state === 'failed') throw Error(current.error);
   ok(`linked ${link.path} to its Chorus`);
   const health = await foundry.chorusHealth(current.projectId);
-  if (health?.host?.status === 'serving') return ok(health.host.summary);
-  warn(
-    health?.host?.reason ??
-      health?.reason ??
-      health?.host?.summary ??
-      'Its Chorus is not answering yet',
-  );
+  if (health) say(chorusProblem(health), health.host?.summary ?? health.label);
 }
