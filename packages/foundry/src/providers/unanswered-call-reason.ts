@@ -19,6 +19,8 @@ const plainWords: Partial<Record<ChorusRefusal | ChorusFailure['failure'], strin
   timeout:
     "the project's Chorus didn't answer in time, so check it on the project in Kingdom if this goes on",
   unreachable: "Kingdom couldn't be reached, so check your internet connection if this goes on",
+  failed:
+    "the project's Chorus ran into an error, so try again, and check it on the project in Kingdom if this goes on",
 };
 
 /** Bun ends a lost connection's error with advice for whoever wrote the fetch. */
