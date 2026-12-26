@@ -64,7 +64,7 @@ export interface ReadinessKingdom {
 }
 /**
  * A project's chorus as the doctor shows it: whether this machine's settings enable it. Whether a
- * hosted Chorus serves it is a live fact of the running daemon (`foundry doctor --chorus`).
+ * hosted Chorus serves it is a live fact of the running daemon (`bun run doctor --chorus`).
  */
 export interface ReadinessChorus {
   scope: string;

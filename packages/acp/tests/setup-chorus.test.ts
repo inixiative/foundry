@@ -100,7 +100,7 @@ test('linking opens the review in Kingdom, waits for it, and ends with what the 
       { state: 'review', review, reviewCode: 'ABCD-1234' },
       { state: 'linked', projectId: 'app' },
     ],
-    { host: { status: 'serving', summary: 'Its Chorus is serving 3 Wardens' } },
+    { on: true, ok: true, host: { summary: 'Its Chorus is serving 3 Wardens' } },
   );
   expect(asked).toEqual([link]);
   expect(opened).toBe(review);
@@ -114,7 +114,9 @@ test('linking opens the review in Kingdom, waits for it, and ends with what the 
 
 test('a Chorus already granted needs no review, and one with no Wardens yet says so', async () => {
   const { said, opened, link } = await linking([{ state: 'linked', projectId: 'app' }], {
-    host: { status: 'unavailable', summary: 'no', reason: 'this project has no Wardens yet' },
+    on: true,
+    ok: false,
+    host: { summary: 'no', reason: 'this project has no Wardens yet' },
   });
   expect(opened).toBeUndefined();
   expect(said).toEqual([

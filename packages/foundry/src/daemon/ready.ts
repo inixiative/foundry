@@ -27,7 +27,7 @@ export const checkReadiness = async (configDirectory: string): Promise<Readiness
   if (!(await Bun.file(join(configDirectory, 'settings.json')).exists()))
     return {
       ready: false,
-      errors: [`No Foundry configuration at ${configDirectory}. Run \`bun run setup\` first.`],
+      errors: [`No Foundry configuration at ${configDirectory}. Run setup first.`],
       warnings: [],
     };
 

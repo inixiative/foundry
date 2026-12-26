@@ -136,12 +136,13 @@ export class FoundryClient {
 
   /** A project's Chorus, asked now. */
   async chorusHealth(projectId: string): Promise<ProjectChorusHealth | undefined> {
-    const query = new URLSearchParams({ project: projectId, fresh: '1' });
-    const { projects } = await this.request<ChorusHostsHealth>(
-      'GET',
-      `/api/chorus-hosts/health?${query}`,
-    );
-    return projects[0];
+    return (await this.chorusHostsHealth(projectId)).projects[0];
+  }
+
+  /** How the Chorus of every project, or of one, answers now. */
+  chorusHostsHealth(projectId?: string): Promise<ChorusHostsHealth> {
+    const query = new URLSearchParams({ fresh: '1', ...(projectId ? { project: projectId } : {}) });
+    return this.request('GET', `/api/chorus-hosts/health?${query}`);
   }
 
   /** Archive a thread (its history stays on disk; it takes no more turns). */

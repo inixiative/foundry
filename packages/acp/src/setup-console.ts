@@ -9,6 +9,13 @@ export const ok = (message: string) => console.log(`✓ ${message}`);
 export const info = (message: string) => console.log(`  ${message}`);
 export const warn = (message: string) => console.log(`! ${message}`);
 
+/** Says a problem, or what works when there is none; whether it works. */
+export function say(problem: string | undefined, working: string): boolean {
+  if (problem) warn(problem);
+  else ok(working);
+  return !problem;
+}
+
 /** What the person types; empty when nobody is at the terminal. */
 export async function askText(question: string): Promise<string> {
   if (!process.stdin.isTTY) return '';
