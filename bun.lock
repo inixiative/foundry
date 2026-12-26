@@ -50,7 +50,7 @@
       "version": "0.5.33",
       "dependencies": {
         "@hono/bun": "^1.0.2",
-        "@inixiative/agent-session": "^0.35.0",
+        "@inixiative/agent-session": "^0.35.1",
         "@inixiative/archive": "^0.38.2",
         "@inixiative/atlas": "^0.6.0",
         "@inixiative/config": "^0.5.300",
@@ -159,7 +159,7 @@
 
     "@hono/node-server": ["@hono/node-server@2.1.8", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-jdf7FHh6A1lzjpHHQUgxsg2GeER2vMetnAOfeActzcoli6jamlK+NAwL6Dsr5Fl3BS3tYUQzCdtZjU8Qxv7bEA=="],
 
-    "@inixiative/agent-session": ["@inixiative/agent-session@0.35.0", "", { "dependencies": { "@inixiative/json-rules": "^4.16.4", "@inixiative/secret-scratch": "^0.1.0", "@muse-code/sdk": "1.5.5", "zod": "4.6.7" } }, "sha512-p5aiWQvWHDk+dd23QhNw38c2bhhiQPXxybOGMRc3znWIlQlvJIaATNbVQMtw4G+XIWMKc4ER7H1BuEPhhAKncQ=="],
+    "@inixiative/agent-session": ["@inixiative/agent-session@0.35.1", "", { "dependencies": { "@inixiative/json-rules": "^4.16.4", "@inixiative/secret-scratch": "^0.1.0", "@muse-code/sdk": "1.5.5", "zod": "4.6.7" } }, "sha512-8Q+p9RN6WHzg/buIzuVduUO3vz0mEvVRdyrZGPmHhxIp+Nn2zD20M9snukmiPTZVuz9gALWzQJKVzoBxSumOkQ=="],
 
     "@inixiative/api-client": ["@inixiative/api-client@0.3.0", "", {}, "sha512-rRJHZR062sPJBY7r+H4Vk1nDNn2uvGP2XeorQWtaqtk2OlhH5+h/2Jmh2FG4LhwPU4+Lbycs1a2XK4T2lEyPiQ=="],
 
