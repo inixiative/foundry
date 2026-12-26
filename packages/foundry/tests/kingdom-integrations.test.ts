@@ -210,3 +210,114 @@ test('Kingdom polled while its socket is refused still authorizes until the snap
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+/** A Foundry paired with a mock Kingdom, on a live line, with what it waits on set short. */
+const onLine = async (staleAfterMs: number) => {
+  const kingdom = mockKingdom();
+  const dir = await mkdtemp(join(tmpdir(), 'kingdom-line-'));
+  const store = new ConfigStore(dir);
+  const paired = await pairKingdomIntegration(store, dir, {
+    url: kingdom.url,
+    name: 'Line',
+    socketOptions: { pollMs: 20, retryBaseMs: 10_000 },
+    onReview: () => kingdom.approve(userOwner()),
+  });
+  const connections = new KingdomInstallationConnections(
+    (await store.load()).kingdomIntegrations!,
+    {
+      configDir: dir,
+      sessionCount: () => 0,
+      socket: { pollMs: 60_000, retryBaseMs: 10, retryMaxMs: 20 },
+      staleAfterMs,
+      warn: () => {},
+    },
+  );
+  await connections.start();
+  return {
+    kingdom,
+    connected: () => connections.connected(paired.id),
+    stop: async () => {
+      connections.stop();
+      kingdom.stop();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+};
+
+test('a dropped line keeps an old snapshot current for the grace, and failed reconnects never extend it', async () => {
+  const line = await onLine(500);
+  const port = line.kingdom.server.port;
+  let reconnects = 0;
+  let refusing: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    await Bun.sleep(600);
+    expect(line.connected()).toBe(true);
+    await line.kingdom.stop();
+    refusing = Bun.serve({
+      port,
+      hostname: '127.0.0.1',
+      fetch: (request) => {
+        if (request.headers.get('upgrade') === 'websocket') reconnects++;
+        return new Response(null, { status: 503 });
+      },
+    });
+    await Bun.sleep(150);
+    expect(reconnects).toBeGreaterThan(2);
+    expect(line.connected()).toBe(true);
+    await Bun.sleep(450);
+    expect(line.connected()).toBe(false);
+  } finally {
+    refusing?.stop(true);
+    await line.stop();
+  }
+});
+
+test('a line that comes back and drops again before it says anything never extends the grace', async () => {
+  const line = await onLine(300);
+  const port = line.kingdom.server.port;
+  let cameBack = 0;
+  let flapping: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    await line.kingdom.stop();
+    flapping = Bun.serve({
+      port,
+      hostname: '127.0.0.1',
+      fetch: (request, server) => {
+        if (server.upgrade(request, { data: undefined })) return undefined;
+        if (!new URL(request.url).pathname.endsWith('/nonce'))
+          return new Response(null, { status: 503 });
+        const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+        const expiresAt = new Date(Date.now() + 60_000).toISOString();
+        return Response.json({ data: { nonce, expiresAt } });
+      },
+      websocket: {
+        open: (ws) => void ws.send(JSON.stringify({ type: 'connected' })),
+        message: (ws) => {
+          cameBack++;
+          ws.send(JSON.stringify({ type: 'installation', installationId: 'any' }));
+          ws.close();
+        },
+      },
+    });
+    await Bun.sleep(150);
+    expect(cameBack).toBeGreaterThan(2);
+    expect(line.connected()).toBe(true);
+    await Bun.sleep(300);
+    expect(line.connected()).toBe(false);
+  } finally {
+    flapping?.stop(true);
+    await line.stop();
+  }
+});
+
+test('a revocation heard when the line comes back ends the grace at once', async () => {
+  const line = await onLine(60_000);
+  try {
+    line.kingdom.dropSockets();
+    line.kingdom.revokeInstallations();
+    for (let tries = 0; line.connected() && tries < 200; tries++) await Bun.sleep(10);
+    expect(line.connected()).toBe(false);
+  } finally {
+    await line.stop();
+  }
+});

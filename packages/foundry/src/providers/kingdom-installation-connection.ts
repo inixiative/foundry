@@ -125,7 +125,7 @@ export interface KingdomInstallationOptions {
   /** Fired whenever what this connection authorizes may have changed. */
   onChange?: () => void;
   socket?: SocketOptions;
-  /** How long a polled snapshot (the socket down) still counts as current. */
+  /** How long a snapshot still counts as current with the line down: from the drop, or from a newer polled one. */
   staleAfterMs?: number;
   /** How long `start` waits for the first snapshot. */
   firstContactMs?: number;
@@ -164,7 +164,10 @@ export class KingdomInstallationConnection {
   private integrations = new Map<string, z.output<typeof kingdomIntegrationSchema>>();
   private socket: InstallationSocket | null = null;
   private threadHost: ThreadHostExtension | null = null;
+  /** `at`: when what it says was last known to hold, its arrival or the line dropping after it. */
   private snapshot: { at: number; signetIds: Set<string> } | null = null;
+  /** The line that brought `snapshot` is still up; false for one a poll brought. */
+  private lineUp = false;
   private latest: InstallationSnapshot | null = null;
   private held: HeldSignet[] = [];
   private holding: Promise<void> = Promise.resolve();
@@ -303,6 +306,7 @@ export class KingdomInstallationConnection {
         viewer: this.options.viewer,
         viewerServing: !this.options.viewerRefused?.().includes(this.url),
         onSnapshot: (snapshot) => this.receive(snapshot),
+        onDisconnected: () => this.lineDropped(),
         onRevoked: () => {
           this.revoked = true;
           this.socket = null;
@@ -346,10 +350,13 @@ export class KingdomInstallationConnection {
   /** Whether what Kingdom last said still counts, whatever it lists. */
   get isCurrent(): boolean {
     if (!this.snapshot || this.revoked) return false;
-    return (
-      !!this.socket?.connected ||
-      Date.now() - this.snapshot.at <= (this.options.staleAfterMs ?? 150_000)
-    );
+    return this.lineUp || Date.now() - this.snapshot.at <= (this.options.staleAfterMs ?? 150_000);
+  }
+  private lineDropped() {
+    // why: signet reports every failed reconnect as a disconnect too, and those must not renew the snapshot
+    if (!this.lineUp) return;
+    this.lineUp = false;
+    if (this.snapshot) this.snapshot.at = Date.now();
   }
   private async receive(snapshot: InstallationSnapshot) {
     const lastHosted = [
@@ -361,6 +368,7 @@ export class KingdomInstallationConnection {
       at: Date.now(),
       signetIds: new Set(snapshot.signets.map((signet) => signet.signetId)),
     };
+    this.lineUp = !!this.socket?.connected;
     // Read per entry (signet 0.5): what this package can't read is reported once, never the snapshot.
     for (const dropped of snapshot.dropped) {
       const key = `${dropped.list}|${dropped.id ?? dropped.index}|${dropped.reason}`;
