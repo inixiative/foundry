@@ -11,7 +11,7 @@ import {
 } from '@inixiative/signet';
 import { z } from 'zod';
 
-/** The native harnesses whose subscription logins Kingdom holds and releases. */
+/** The native harnesses whose subscription logins Kingdom holds. */
 export const subscriptionRuntimeSchema = z.enum(['claude', 'codex', 'muse']);
 export type SubscriptionRuntime = z.infer<typeof subscriptionRuntimeSchema>;
 export const kingdomSelectionSchema = z
@@ -64,14 +64,14 @@ export const kingdomEnvelopeSchema = z
     gatewayPath: z.string(),
   })
   .strict();
-/** A subscription login Kingdom released for one run: held in memory, never written by Foundry. */
+/** A subscription login Kingdom released for one run (Muse only): held in memory, never written by Foundry. */
 export const kingdomSubscriptionReleaseSchema = z
   .object({
     bindingId: z.string().uuid(),
     integrationId: z.string().uuid(),
     capacityId: z.string().uuid(),
     executionId: z.string().uuid(),
-    runtime: subscriptionRuntimeSchema,
+    runtime: z.literal('muse'),
     accessToken: z.string().min(1),
     idToken: z.string().nullable(),
     accountId: z.string().nullable(),
@@ -132,10 +132,10 @@ export class KingdomClient {
       }),
     );
     const gatewayPath = `/api/v1/access/gateway/${run.id}${run.runtime === 'codex' ? '/v1' : ''}`;
-    // why: which logins go through Kingdom is Kingdom's to say, so moving one there needs no new Foundry
+    // why: Claude and Codex always call Kingdom's gateway; only Muse still runs on a released login.
     const isKingdoms =
       run.gatewayPath === gatewayPath ||
-      (run.authentication === 'subscription' && isReleasedRun(run));
+      (run.runtime === 'muse' && run.authentication === 'subscription' && isReleasedRun(run));
     if (!isKingdoms || run.runId !== runId || run.signetEnrollmentId !== this.enrollmentId)
       throw Error('Kingdom returned a mismatched run binding');
     return run;

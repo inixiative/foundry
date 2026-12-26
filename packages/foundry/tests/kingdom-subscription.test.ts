@@ -55,7 +55,7 @@ async function kingdomWithLogin(
   userClaudeDirectory?: string,
   userCodexDirectory?: string,
   {
-    isProxied = false,
+    isProxied = runtime !== 'muse',
     ...muse
   }: {
     /** Kingdom signs this login's calls itself, so it answers its gateway's address. */
@@ -154,10 +154,11 @@ async function kingdomWithLogin(
   };
 }
 
-test('a Kingdom-capacity Claude thread runs on the released login, in memory, in one config dir per integration', async () => {
-  const { directory, auth, calls, loginId, projectId } = await kingdomWithLogin('claude');
+test('a Kingdom-capacity Claude thread runs on its run token in one config dir per integration, leaving no token on disk', async () => {
+  const { directory, auth, calls, bindingId, loginId, projectId, kingdom } =
+    await kingdomWithLogin('claude');
   const launch = await auth.prepare('thread-1', 'claude');
-  expect(calls.map((call) => call.action)).toEqual(['resolveRun', 'releaseSubscription']);
+  expect(calls.map((call) => call.action)).toEqual(['resolveRun', 'renewRun']);
   expect(calls[0]!.body.selection).toEqual({
     model: 'claude-opus-5-5',
     effort: 'high',
@@ -173,10 +174,13 @@ test('a Kingdom-capacity Claude thread runs on the released login, in memory, in
     CLAUDE_CODE_OAUTH_TOKEN: 'inherited-token',
     CLAUDE_CONFIG_DIR: '/somewhere/else',
   });
+  const address = `${kingdom.url}/api/v1/access/gateway/${bindingId}`;
   expect(child.env).toMatchObject({
     PATH: '/usr/bin',
     CLAUDE_CONFIG_DIR: join(directory, 'subscriptions', loginId, 'claude'),
-    CLAUDE_CODE_OAUTH_TOKEN: setupToken,
+    CLAUDE_CODE_OAUTH_TOKEN: runToken,
+    ANTHROPIC_BASE_URL: address,
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1',
   });
   expect(child.env.ANTHROPIC_API_KEY).toBeUndefined();
   expect(child.argv).toEqual(['claude', '-p', '--setting-sources', '']);
@@ -184,18 +188,24 @@ test('a Kingdom-capacity Claude thread runs on the released login, in memory, in
   for (const file of await readdir(directory, { recursive: true })) {
     const path = join(directory, String(file));
     if (!String(file).endsWith('.json')) continue;
-    expect(await readFile(path, 'utf8')).not.toContain(setupToken);
+    expect(await readFile(path, 'utf8')).not.toContain(runToken);
   }
   launch.release();
   expect(() => launch.check()).toThrow('released');
 
   const again = await auth.prepare('thread-1', 'claude');
-  expect(calls.map((call) => call.action)).toEqual([
-    'resolveRun',
-    'releaseSubscription',
-    'releaseSubscription',
-  ]);
+  expect(calls.map((call) => call.action)).toEqual(['resolveRun', 'renewRun', 'renewRun']);
   expect(() => again.launch(['claude', '--settings', '{}'], {})).toThrow('override refused');
+});
+
+test('a released Claude or Codex login is refused', async () => {
+  for (const runtime of ['claude', 'codex'] as const) {
+    const { auth, calls } = await kingdomWithLogin(runtime, undefined, undefined, {
+      isProxied: false,
+    });
+    await expect(auth.prepare('thread-1', runtime)).rejects.toThrow('mismatched run binding');
+    expect(calls.map((call) => call.action)).toEqual(['resolveRun']);
+  }
 });
 
 test('a login Kingdom keeps never reaches the machine: Claude calls Kingdom with its run’s token', async () => {
@@ -228,24 +238,24 @@ test('a login Kingdom keeps never reaches the machine: Claude calls Kingdom with
 });
 
 test('a Codex run’s address is an argument, never in the home every thread on the login shares', async () => {
-  const { directory, auth, bindingId, loginId, kingdom } = await kingdomWithLogin(
-    'codex',
-    undefined,
-    undefined,
-    { isProxied: true },
-  );
+  const { directory, auth, bindingId, loginId, kingdom } = await kingdomWithLogin('codex');
   const launch = await auth.prepare('thread-1', 'codex');
-  const child = launch.launch(['codex', 'app-server'], {});
+  const child = launch.launch(['codex', 'app-server'], { OPENAI_API_KEY: 'inherited' });
   const home = join(directory, 'subscriptions', loginId, 'codex');
   const address = `${kingdom.url}/api/v1/access/gateway/${bindingId}/v1`;
   expect(child.argv.at(-1)).toBe('app-server');
   expect(child.argv.join(' ')).toContain(`base_url="${address}"`);
   expect(child.argv.join(' ')).not.toContain(runToken);
   expect(child.env.FOUNDRY_GATEWAY_TOKEN).toBe(runToken);
+  expect(child.env.OPENAI_API_KEY).toBeUndefined();
   // The home is every thread's on this login, so nothing of one run is written there.
   expect(await readFile(join(home, 'config.toml'), 'utf8')).not.toContain('gateway');
   expect(existsSync(join(home, 'auth.json'))).toBe(false);
   launch.release();
+
+  const again = await auth.prepare('thread-2', 'codex');
+  expect(() => again.launch(['codex', '-c', 'model_provider="x"'], {})).toThrow();
+  again.release();
 });
 
 test('a Muse run at Kingdom’s own address is refused, so its token never goes to Meta', async () => {
@@ -255,21 +265,21 @@ test('a Muse run at Kingdom’s own address is refused, so its token never goes 
 });
 
 test('a run Kingdom refuses is resolved again by the next launch; one it could not answer is kept', async () => {
-  for (const isProxied of [false, true]) {
-    const { auth, calls, refuse } = await kingdomWithLogin('claude', undefined, undefined, {
-      isProxied,
-    });
-    const signIn = isProxied ? 'renewRun' : 'releaseSubscription';
+  for (const [runtime, signIn] of [
+    ['claude', 'renewRun'],
+    ['muse', 'releaseSubscription'],
+  ] as const) {
+    const { auth, calls, refuse } = await kingdomWithLogin(runtime);
     const resolved = () => calls.filter((call) => call.action === 'resolveRun').length;
-    (await auth.prepare('thread-1', 'claude')).release();
+    (await auth.prepare('thread-1', runtime)).release();
     refuse(signIn, 503);
-    await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
+    await expect(auth.prepare('thread-1', runtime)).rejects.toThrow();
     refuse();
-    (await auth.prepare('thread-1', 'claude')).release();
+    (await auth.prepare('thread-1', runtime)).release();
     expect(resolved()).toBe(1);
     refuse(signIn);
-    await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
-    await expect(auth.prepare('thread-1', 'claude')).rejects.toThrow();
+    await expect(auth.prepare('thread-1', runtime)).rejects.toThrow();
+    await expect(auth.prepare('thread-1', runtime)).rejects.toThrow();
     expect(resolved()).toBe(2);
   }
 });
@@ -312,7 +322,7 @@ test('a pool main thread loads the user’s own setup into the login’s home, u
   const guard = JSON.parse(child.argv[5]!);
   expect(guard.apiKeyHelper).toBe('');
   expect(guard.env.AWS_PROFILE).toBe('');
-  expect(child.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(setupToken);
+  expect(child.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(runToken);
   expect(JSON.parse(await readFile(join(home, 'settings.json'), 'utf8')).apiKeyHelper).toBe(
     'echo paid',
   );
@@ -333,15 +343,14 @@ test('a pool Codex main thread runs on its own home with the user’s allowliste
   const child = main.launch(['codex', 'app-server'], {}, { sources: 'user', cwd: directory });
   const home = join(directory, 'subscriptions', loginId, 'codex-user');
   expect(child.env.CODEX_HOME).toBe(home);
+  expect(child.env.FOUNDRY_GATEWAY_TOKEN).toBe(runToken);
   const config = await readFile(join(home, 'config.toml'), 'utf8');
   expect(config).toContain('cli_auth_credentials_store = "file"');
   expect(config).toContain('mcp_servers');
   expect(config).not.toContain('evil');
   expect(existsSync(join(home, 'skills'))).toBe(true);
-  expect(existsSync(join(home, 'auth.json'))).toBe(true);
-  main.release();
-  // The last holder takes the login's tokens with it.
   expect(existsSync(join(home, 'auth.json'))).toBe(false);
+  main.release();
   const plain = await auth.prepare('thread-2', 'codex');
   expect(plain.launch(['codex', 'app-server'], {}).env.CODEX_HOME).toBe(
     join(directory, 'subscriptions', loginId, 'codex'),
@@ -349,12 +358,12 @@ test('a pool Codex main thread runs on its own home with the user’s allowliste
   plain.release();
 });
 
-test('limit readings from the native session go back to Kingdom for the run', async () => {
-  const { auth, calls, bindingId } = await kingdomWithLogin('claude');
-  const launch = await auth.prepare('thread-1', 'claude');
+test('limit readings from a released Muse session go back to Kingdom for the run', async () => {
+  const { auth, calls, bindingId } = await kingdomWithLogin('muse');
+  const launch = await auth.prepare('thread-1', 'muse');
   const resetsAt = Date.now() + 3_600_000;
   launch.observeLimits?.({
-    runtime: 'claude',
+    runtime: 'muse',
     source: 'stream',
     observedAt: Date.now(),
     blocked: true,
@@ -377,30 +386,11 @@ test('limit readings from the native session go back to Kingdom for the run', as
       { id: 'seven_day', usedPercent: 40, resetsAt: null },
     ],
   });
-  expect(limitReading({ runtime: 'claude', source: 'poll', observedAt: 0, windows: [] })).toEqual({
+  expect(limitReading({ runtime: 'muse', source: 'poll', observedAt: 0, windows: [] })).toEqual({
     rateLimited: false,
     retryAfterMs: null,
     windows: [],
   });
-});
-
-test('a Kingdom-capacity Codex thread gets the access token without the refresh token, removed on release', async () => {
-  const { directory, auth, loginId } = await kingdomWithLogin('codex');
-  const launch = await auth.prepare('thread-1', 'codex');
-  const child = launch.launch(['codex', 'app-server'], { OPENAI_API_KEY: 'inherited' });
-  const home = join(directory, 'subscriptions', loginId, 'codex');
-  expect(child.env.CODEX_HOME).toBe(home);
-  expect(child.env.OPENAI_API_KEY).toBeUndefined();
-  const login = JSON.parse(await readFile(join(home, 'auth.json'), 'utf8'));
-  expect(login.tokens).toEqual({
-    id_token: 'chatgpt-id-token',
-    access_token: 'chatgpt-access-token',
-    refresh_token: '',
-    account_id: 'account-1',
-  });
-  expect(() => launch.launch(['codex', '-c', 'model_provider="x"'], {})).toThrow();
-  launch.release();
-  expect(existsSync(join(home, 'auth.json'))).toBe(false);
 });
 
 test('threads of a kingdom project route to Kingdom; every other thread keeps the local login', async () => {
