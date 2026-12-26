@@ -511,7 +511,7 @@ whole org and project stack.
 **Tiers, per role.** A file reaches a role only if its tier is visible to the
 role's `audience`, in both slots, whether it was found, imported or opted in.
 So a personal node never reaches a `team` or `org` audience. A thread role's
-audience is its own, else `main`'s. Role files under
+audience is its own, else `thread:main`'s. Role files under
 `~/.foundry` belong to the personal computer node wherever a symlink places
 them.
 

@@ -364,7 +364,7 @@ thread.meta  // { description, tags, status, createdAt, lastActiveAt }
 Entry point. Dispatches each message to the executor, auto-traced.
 
 ```ts
-import { Harness } from "@foundry/agent-primitives";
+import { Harness } from "@inixiative/foundry-core";
 
 const harness = new Harness(thread, { maxTraces: 1000 });
 harness.setDefaultExecutor("executor-answer");

@@ -158,7 +158,7 @@ Also: *"I think the Foundry needs to tie those things together somehow. If it's 
 - The parent journals a `handoff` row (the task's hash and excerpt, `composition: null`, `observed: true`) and a `handoff-return` row (outcome, the answer's excerpt, usage).
 - The child holds its own activity as an observed turn: the task as the user message, its native events, and its answer.
 - A Codex child turn ends on its lifecycle update, and a later child turn opens a new turn.
-- Observed children appear in the viewer, under their parent. They are never dispatched to, and carry no runtime and no Wardens.
+- Observed children appear in the viewer, under their parent. They are never dispatched to, and carry no runtime and no Wardens of their own — the root thread's chorus briefs the handoff (`onSpawn`) and guards each child turn when it ends (`observeTool`, `onTurnEnd`), journaling on the child's node.
 
 **Compaction and retention:**
 - `completeTurn` and `failTurn` append one `middleware-reduced` row per middleware call of the turn: each Warden's advice, each Warden's guard check, and each call that brought nothing back (`packages/foundry/src/archives/reduced-middleware.ts`). Each row has the A.3 shape.
