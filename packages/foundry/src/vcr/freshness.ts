@@ -56,7 +56,7 @@ export const installedVersions = (clis: readonly string[]): Promise<Record<strin
 
 const AGENT_SESSION_PKG = '@inixiative/agent-session';
 
-/** A patch keeps the recordings: a replay runs its code and fails on any input line that differs. */
+/** A patch keeps the recordings; `docs/live-testing.md`, freshness rule 4, says what a replay still catches. */
 const minorRelease = (version: string) => version.split('.').slice(0, 2).join('.');
 
 export function checkFreshness(

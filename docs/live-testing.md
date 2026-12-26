@@ -7,7 +7,7 @@ Foundry's hardest failures happen only against the real CLIs and the real launch
 | Command | What runs | When |
 |---|---|---|
 | `bun run test` | Replays only: no network and no CLI calls. Includes the freshness check. | Every change; CI |
-| `bun run test:live` | The same cassette-backed tests run live against this machine's subscriptions: Claude on `~/.claude`, Codex's ChatGPT login on `~/.codex`, and local Kingdom. Every cassette is re-recorded, then everything replays. | Nightly, and after any CLI or agent-session upgrade |
+| `bun run test:live` | The same cassette-backed tests run live against this machine's subscriptions: Claude on `~/.claude`, Codex's ChatGPT login on `~/.codex`, and local Kingdom. Every cassette is re-recorded, then everything replays. | Nightly, and after any CLI upgrade, agent-session minor release or patch that changes how an agent is launched |
 | `bun run test:live:daemon` | A small live smoke inside a throwaway LaunchAgent that uses the installed daemon's PATH and ProcessType and has no terminal environment. It runs the status probes. | Nightly, and after any daemon/plist change |
 | `bun run vcr:refresh` | `test:live`, then `test:live:daemon`. Exits non-zero on any failure or drift. | The scheduled job |
 | `bun run test:live:api` | The API-key provider smoke. It uses paid keys from `.env`, so it is off the subscription cadence. | On demand |
@@ -76,7 +76,7 @@ The freshness check also fails any cassette that contains a home path, an email,
 1. A cassette is older than `maxAgeDays` (14) in `packages/foundry/tests/fixtures/vcr/policy.json`.
 2. A cassette was recorded on a CLI older than the **blessed** version in `policy.json`. A successful full `test:live` raises the blessed versions to what it recorded on.
 3. A cassette was recorded on a CLI older than the **installed** one on this machine (the one first on PATH). CI has none installed, so there only the blessed versions apply. This means that after `claude` or `codex` auto-updates, local `bun run test` fails until `bun run test:live` re-records.
-4. A cassette was recorded through an `@inixiative/agent-session` older than the blessed one, or than the installed minor release. A patch doesn't count: a replay already runs its code, and fails on any input line that differs from the recording.
+4. A cassette was recorded through an `@inixiative/agent-session` older than the blessed one, or than the installed minor release. A patch doesn't count: a replay runs its code and fails on any line sent to the agent that differs from the recording. It does not compare launch arguments or environment, except those a scenario's outcome names, so after a patch that changes how an agent is launched, run `bun run test:live`.
 5. A `.pending.json` cassette exists: that is unreviewed drift.
 6. A cassette contains a leak.
 
