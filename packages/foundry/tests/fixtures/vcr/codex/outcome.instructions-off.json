@@ -10,11 +10,11 @@
   "recorded": {
     "service": "codex",
     "transport": "outcome",
-    "recordedAt": "2026-12-25T21:34:34.398Z",
+    "recordedAt": "2026-12-26T02:40:33.374Z",
     "environment": "terminal",
     "cli": "codex",
     "metadata": {
-      "@inixiative/agent-session": "0.35.0"
+      "@inixiative/agent-session": "0.35.1"
     }
   }
 }
