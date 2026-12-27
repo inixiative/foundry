@@ -36,7 +36,7 @@
         "uuidv7": "^1.0.2",
       },
       "devDependencies": {
-        "@inixiative/archive": "^0.38.7",
+        "@inixiative/archive": "^0.38.8",
       },
       "peerDependencies": {
         "@inixiative/archive": "^0.38.1",
@@ -170,7 +170,7 @@
 
     "@inixiative/api-client": ["@inixiative/api-client@0.3.0", "", {}, "sha512-rRJHZR062sPJBY7r+H4Vk1nDNn2uvGP2XeorQWtaqtk2OlhH5+h/2Jmh2FG4LhwPU4+Lbycs1a2XK4T2lEyPiQ=="],
 
-    "@inixiative/archive": ["@inixiative/archive@0.38.7", "", { "dependencies": { "@bufbuild/protobuf": "2.17.0", "@inixiative/agent-session": "^0.37.0", "@inixiative/signet": "^0.38.3", "@prisma/client": "^6.6.0", "js-tiktoken": "1.0.21", "prisma": "^6.6.0", "zod": "^4.6.7" }, "bin": { "archive": "src/cli.ts" } }, "sha512-+QLCGdDyedIgeFXyrdVnJ2O6/Ltfox4QL3Xa4y3dscq0tvXbHFJtEYxrbNh0djV/jtr4Uo7u9EtT7NN3yWsqrw=="],
+    "@inixiative/archive": ["@inixiative/archive@0.38.8", "", { "dependencies": { "@bufbuild/protobuf": "2.17.0", "@inixiative/agent-session": "^0.37.0", "@inixiative/signet": "^0.38.3", "@prisma/client": "^6.6.0", "js-tiktoken": "1.0.21", "prisma": "^6.6.0", "zod": "^4.6.7" }, "bin": { "archive": "src/cli.ts" } }, "sha512-AEfPBqIjN+ozzUmRVqPxqsU21dQzfX336oNi59kcirs0+PSIiMHvbHYXBrvQK4XndUTdsD202wSU8fv1/yRSJg=="],
 
     "@inixiative/atlas": ["@inixiative/atlas@0.6.0", "", { "dependencies": { "@inixiative/json-rules": "^4.9.3" }, "bin": { "atlas": "bin/atlas.ts" } }, "sha512-P3qETqJZaW0ciX6Y4Xb9zuGQ/zsbQdJkzVCcSUABwtEGDotVzhZyYoX2HRWunj28jXKPTTQGiBmBjJuslx8OLA=="],
 
