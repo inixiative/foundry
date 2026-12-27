@@ -30,7 +30,7 @@
     },
     "packages/core": {
       "name": "@inixiative/foundry-core",
-      "version": "0.5.29",
+      "version": "0.5.30",
       "dependencies": {
         "@inixiative/secret-scratch": "^0.1.2",
         "uuidv7": "^1.0.2",
@@ -59,7 +59,7 @@
         "@inixiative/gloss": "0.1.1",
         "@inixiative/integrations": "^0.18.0",
         "@inixiative/json-rules": "^4.17.0",
-        "@inixiative/secret-scratch": "^0.1.0",
+        "@inixiative/secret-scratch": "^0.1.2",
         "@inixiative/signet": "^0.38.5",
         "@inixiative/vcr": "^0.1.0",
         "@modelcontextprotocol/sdk": "^1.29.0",
