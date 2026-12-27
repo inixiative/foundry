@@ -3,15 +3,25 @@
  * @kind service
  * @partOf primitive:nativeSessions
  */
-/** The environment after a launch bound it: the allowlist plus the subscription token the binding itself set. */
+/** What a launch sets to sign its CLI in and to say whom it calls. Every launch drops an inherited one first. */
+const LAUNCH_SIGN_IN = [
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  // why: without Kingdom's address Claude Code sends the run's token to Anthropic
+  'ANTHROPIC_BASE_URL',
+  'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST',
+  'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+  'FOUNDRY_GATEWAY_TOKEN',
+];
+
+/** The environment after a launch bound it: the allowlist plus what the binding itself set to sign in. */
 export function boundLaunchEnvironment(input: Record<string, string | undefined>) {
-  return {
-    ...nativeTextEnvironment(input),
-    ...(input.CLAUDE_CODE_OAUTH_TOKEN
-      ? { CLAUDE_CODE_OAUTH_TOKEN: input.CLAUDE_CODE_OAUTH_TOKEN }
-      : {}),
-  };
+  return { ...nativeTextEnvironment(input), ...pick(input, LAUNCH_SIGN_IN) };
 }
+
+const pick = (input: Record<string, string | undefined>, keys: string[]) =>
+  Object.fromEntries(
+    keys.filter((key) => input[key] !== undefined).map((key) => [key, input[key]!]),
+  );
 
 export function nativeTextEnvironment(input: Record<string, string | undefined>) {
   const keys = [
@@ -40,7 +50,5 @@ export function nativeTextEnvironment(input: Record<string, string | undefined>)
     // Foundry composes instruction files itself (prompts/instruction-stack.ts); not credentials.
     'CLAUDE_CODE_DISABLE_CLAUDE_MDS',
   ];
-  return Object.fromEntries(
-    keys.filter((key) => input[key] !== undefined).map((key) => [key, input[key]!]),
-  );
+  return pick(input, keys);
 }

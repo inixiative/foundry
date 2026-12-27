@@ -131,10 +131,12 @@ Claude and Codex always call Kingdom's gateway; only Muse Code still uses a rele
 
 **Through Kingdom** (`access/gateway/<run>`). The login stays in Kingdom, which signs each call with it, so a Signet's limits and its revocation hold on every call and not only at launch. The unmodified CLI gets Kingdom's address and its run's token (`renewRun`), which works at no other address and ends with the run. This is for your own use of your own login on your own development work; it is not a way to resell or share a subscription.
 
-- **Claude** gets `ANTHROPIC_BASE_URL`, the run's token as `CLAUDE_CODE_OAUTH_TOKEN`, and `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`, with which it ignores any address a settings file names.
+- **Claude** gets `ANTHROPIC_BASE_URL`, the run's token as `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`, with which it ignores any address a settings file names, and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`: without it Claude Code sends its feature flag and settings calls to Anthropic with the run's token, whatever the address (seen 2026-12-27 on 2.1.332).
 - **Codex** gets the address as `-c` arguments and the token in `FOUNDRY_GATEWAY_TOKEN`. Not in `config.toml`: the address names one run, and every thread on a login shares that file; a repository's own `.codex/config.toml` would also outrank it.
 
 Measured 2026-12-25 with Claude Code 2.1.358 and Codex 0.179.0 against a listener in Kingdom's place: each answered from it, with the run's token on every model call, and Claude did so in a repository whose settings named another address.
+
+In subscription mode one filter (`boundLaunchEnvironment`) runs after the launch and passes only named variables. **A variable a launch sets must be named there too**, or the CLI never gets it: from 2026-12-25 to 2026-12-27 Claude's address and Codex's token were dropped there, and Claude sent its run token to Anthropic.
 
 **Handed out** (`access/releaseSubscription`), for Muse Code until its calls can go through Kingdom. Kingdom releases the login on every launch (each release is Kingdom usage), and Foundry refuses a released login for Claude or Codex.
 
