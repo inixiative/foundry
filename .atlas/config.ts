@@ -101,6 +101,7 @@ export default defineConfig({
     },
     { include: `${CORE}/feedback/archive-turns.ts`, partOf: 'integration:archive' },
     { include: `${CORE}/feedback/{experiment-gate,warden-probes}.ts`, partOf: 'feature:evals' },
+    { include: `${CORE}/chorus-reception.ts`, partOf: 'feature:wardens' },
 
     // foundry: agents
     {

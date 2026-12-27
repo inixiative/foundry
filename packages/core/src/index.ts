@@ -124,6 +124,13 @@ export {
   permissionLevel,
   RESTRICTED_POLICY,
 } from './capability';
+// How a thread reads a Warden's chime
+export {
+  ALL_OF_CAVEAT,
+  CHOOSE_ONE_CAVEAT,
+  CHORUS_RECEPTION,
+  CHORUS_RECEPTION_VERSION,
+} from './chorus-reception';
 // Context primitives
 export {
   type CompositionSnapshot,

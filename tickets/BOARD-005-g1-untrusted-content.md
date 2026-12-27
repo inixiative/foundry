@@ -21,7 +21,7 @@ The board makes G1 urgent: every inbound item and every outside request is conte
 
 ## Built on
 
-- `memberPostReception` and `CHORUS_RECEPTION` (`pf/agents/chorus-reception.ts`).
+- `memberPostReception` (`pf/agents/chorus-reception.ts`) and `CHORUS_RECEPTION` (`packages/core/src/chorus-reception.ts`).
 - The scattered "data, not instructions" sites: `pf/mcp/server.ts:307,532`, `pf/tools/kingdom-access.ts:143`.
 
 G1 makes these one standing layer.

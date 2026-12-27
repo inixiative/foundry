@@ -1,12 +1,8 @@
 import { expect, test } from 'bun:test';
-import { ContextStack, SignalBus } from '@inixiative/foundry-core';
+import { CHOOSE_ONE_CAVEAT, ContextStack, SignalBus } from '@inixiative/foundry-core';
 import { FlowOrchestrator } from '../src/agents/flow-orchestrator';
 import { Librarian } from '../src/agents/librarian';
-import {
-  CHOOSE_ONE_CAVEAT,
-  MAX_POINTER_NAMES,
-  parseWardenPointer,
-} from '../src/agents/warden-pointer';
+import { MAX_POINTER_NAMES, parseWardenPointer } from '../src/agents/warden-pointer';
 import { fakeChorus } from './helpers/fake-chorus';
 
 // The classifier contract (Aron, 2026-10-17): a Warden judges only relevance and likelihood. Its

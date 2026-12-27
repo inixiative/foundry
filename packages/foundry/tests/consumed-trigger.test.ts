@@ -3,16 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CHOOSE_ONE_CAVEAT,
+  CHORUS_RECEPTION,
   ContextLayer,
   ContextStack,
   EventStream,
   Harness,
   type LLMMessage,
 } from '@inixiative/foundry-core';
-import { CHORUS_RECEPTION, CHORUS_RECEPTION_LAYER } from '../src/agents/chorus-reception';
+import { CHORUS_RECEPTION_LAYER } from '../src/agents/chorus-reception';
 import { buildAgents, ThreadFactory } from '../src/agents/thread-factory';
 import { ThreadRuntimeManager } from '../src/agents/thread-runtime';
-import { CHOOSE_ONE_CAVEAT } from '../src/agents/warden-pointer';
 import { consumedMatcher, DEFAULT_CONSUMED_MAX_CHARS, workItemOf } from '../src/agents/work-items';
 import { reduceMiddleware } from '../src/archives/reduced-middleware';
 import { LocalSessionStore } from '../src/persistence/local-session-store';
