@@ -11,6 +11,7 @@ const LAUNCH_SIGN_IN = [
   'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST',
   'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
   'FOUNDRY_GATEWAY_TOKEN',
+  'AGENT_GATEWAY_TOKEN',
 ];
 
 /** The environment after a launch bound it: the allowlist plus what the binding itself set to sign in. */
@@ -37,13 +38,15 @@ export function nativeTextEnvironment(input: Record<string, string | undefined>)
     'CI',
     'CLAUDE_CONFIG_DIR',
     'CODEX_HOME',
+    'GROK_HOME',
     // Where Muse Code reads its login (`$XDG_CONFIG_HOME/muse`) and keeps sessions (`$XDG_DATA_HOME/muse`);
     // not credentials. Kept so a launch finds the same login and sessions the user's own `muse` does.
     'XDG_CONFIG_HOME',
     'XDG_DATA_HOME',
-    // Set by Muse and Antigravity launches: the CLI stays on its installed version during runs.
+    // Set by Muse, Antigravity and Grok launches: the CLI stays on its installed version during runs.
     'MUSE_NO_AUTO_UPDATE',
     'AGY_CLI_DISABLE_AUTO_UPDATE',
+    'GROK_DISABLE_AUTOUPDATER',
     // Native compaction policy set by claude-context-budget; not credentials.
     'CLAUDE_CODE_AUTO_COMPACT_WINDOW',
     'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE',

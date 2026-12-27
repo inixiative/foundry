@@ -34,7 +34,7 @@ test('every registry provider serves exactly one vendor mode, and the five main 
   ]);
   const rest = MODEL_VENDORS.slice(5).map((vendor) => vendor.label);
   expect(rest).toEqual(rest.toSorted((a, b) => a.localeCompare(b)));
-  // A subscription mode exists where a native CLI transport does (Claude Code, Codex, Antigravity, Gemini CLI, Muse Code); xAI is coming.
+  // A subscription mode exists where a native CLI transport does (Claude Code, Codex, Antigravity, Gemini CLI, Muse Code, Grok).
   expect(vendorOfProvider('claude-code')).toMatchObject({
     vendor: { id: 'anthropic' },
     mode: 'subscription',
@@ -50,9 +50,7 @@ test('every registry provider serves exactly one vendor mode, and the five main 
     mode: 'subscription',
   });
   expect(vendorOfProvider('muse')).toMatchObject({ vendor: { id: 'meta' }, mode: 'subscription' });
-  expect(MODEL_VENDORS.find((vendor) => vendor.id === 'xai')!.subscription).toEqual({
-    comingSoon: true,
-  });
+  expect(vendorOfProvider('grok')).toMatchObject({ vendor: { id: 'xai' }, mode: 'subscription' });
 });
 
 test('a provider runs only while its vendor and its mode are both on', () => {
@@ -72,7 +70,7 @@ test('a provider runs only while its vendor and its mode are both on', () => {
   expect(providerEnabled(config, 'not-registered')).toBe(false);
 });
 
-test('vendor settings refuse unknown vendors, missing modes and a coming-soon subscription', () => {
+test('vendor settings refuse unknown vendors and missing modes', () => {
   const ok = vendorSettingsFromRegistry();
   expect(() => validateVendorSettings(ok)).not.toThrow();
   expect(() => validateVendorSettings({ ...ok, acme: { enabled: true } })).toThrow(
@@ -81,19 +79,13 @@ test('vendor settings refuse unknown vendors, missing modes and a coming-soon su
   expect(() =>
     validateVendorSettings({ ...ok, deepseek: { enabled: true, subscription: { enabled: true } } }),
   ).toThrow('DeepSeek has no subscription mode');
-  expect(() =>
-    validateVendorSettings({ ...ok, xai: { enabled: true, subscription: { enabled: true } } }),
-  ).toThrow('xAI (Grok) subscription mode is coming soon');
-  // Recorded off, a coming-soon mode is fine: it is how the row remembers the person's choice.
-  expect(() =>
-    validateVendorSettings({ ...ok, xai: { enabled: true, subscription: { enabled: false } } }),
-  ).not.toThrow();
-  // Google subscription (Antigravity) and Google Gemini CLI are live transports, not coming soon.
+  // A subscription mode that is off by default can be turned on.
   expect(() =>
     validateVendorSettings({
       ...ok,
       google: { enabled: true, subscription: { enabled: true } },
       'google-code-assist': { enabled: true, subscription: { enabled: true } },
+      xai: { enabled: true, subscription: { enabled: true } },
     }),
   ).not.toThrow();
   expect(() =>

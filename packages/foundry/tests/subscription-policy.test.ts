@@ -459,6 +459,7 @@ test('main threads run on the five labs: Anthropic, OpenAI, Google, Meta and xAI
       'codex',
       'gemini',
       'gemini-cli',
+      'grok',
       'meta',
       'muse',
       'openai',
@@ -475,7 +476,7 @@ test('main threads run on the five labs: Anthropic, OpenAI, Google, Meta and xAI
     return () => validateConfig(c);
   };
   // Subscription harnesses need no API tokens.
-  for (const provider of ['claude-code', 'codex', 'muse', 'agy', 'gemini-cli'])
+  for (const provider of ['claude-code', 'codex', 'muse', 'agy', 'gemini-cli', 'grok'])
     expect(main(provider, false)).not.toThrow();
   // API providers name what they need: API tokens and their key, or the lab's harness.
   for (const [provider, needs] of [
@@ -483,7 +484,7 @@ test('main threads run on the five labs: Anthropic, OpenAI, Google, Meta and xAI
     ['openai', 'OPENAI_API_KEY, or use codex'],
     ['gemini', 'GEMINI_API_KEY, or use agy or gemini-cli'],
     ['meta', 'MODEL_API_KEY, or use muse'],
-    ['xai', 'XAI_API_KEY; Foundry has no xai subscription harness yet'],
+    ['xai', 'XAI_API_KEY, or use grok'],
   ] as const) {
     expect(main(provider, false)).toThrow(`set apiTokens: true and ${needs}`);
     expect(main(provider, true)).not.toThrow();

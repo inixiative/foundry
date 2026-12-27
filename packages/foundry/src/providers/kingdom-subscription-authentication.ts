@@ -6,6 +6,8 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
+import { agentLaunch, writeAgentHome } from '@inixiative/agent-session';
+import { sha256Hex } from '@inixiative/foundry-core';
 import { authorizingServerOrigin, heldSignetFile, SignetHttpError } from '@inixiative/signet';
 import { writePrivateFile } from '../client/private-file';
 import { capacityKingdomProject, type FoundryConfig } from '../viewer/config';
@@ -195,7 +197,8 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         throw Error('Kingdom released a different login');
       return { token: released.accessToken, released };
     }
-    if (isReleasedRun(envelope)) throw Error('Kingdom no longer hands out Claude or Codex logins');
+    if (isReleasedRun(envelope))
+      throw Error(`Kingdom no longer hands out ${envelope.runtime} logins`);
     return {
       token: await client.renew(envelope.id),
       baseUrl: `${client.origin}${envelope.gatewayPath}`,
@@ -230,6 +233,8 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
     const baseHome = join(this.options.directory, integrationId, runtime);
     // Muse reads its login only from `$XDG_CONFIG_HOME/muse/auth.json`: the login's own config home.
     let home = runtime === 'muse' ? join(baseHome, 'muse-config') : baseHome;
+    // why: Grok reads its address, which names one run, only from its home, where it also keeps its sessions
+    if (runtime === 'grok') home = join(baseHome, sha256Hex(threadId));
     let active = false,
       ended = false,
       reported = false,
@@ -249,6 +254,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         argv: string[],
         inherited: Record<string, string | undefined>,
         harness?: HarnessSettingsLaunch,
+        effort?: string,
       ) => {
         check();
         if (active) throw Error('Authentication launch already owns a process');
@@ -301,6 +307,22 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
               ...(fastMode !== undefined ? ['--settings', JSON.stringify({ fastMode })] : []),
             ];
           }
+        } else if (runtime === 'grok') {
+          if (!login.baseUrl) throw Error('Expected a Kingdom gateway address');
+          const { files, env: agentEnv } = agentLaunch({
+            access: {
+              runtime,
+              authentication: 'subscription',
+              gateway: { url: login.baseUrl, token: login.token },
+            },
+            home,
+            cwd: home,
+            model: run.envelope.model,
+            ...(effort ? { effort } : {}),
+          });
+          writeAgentHome(home, files);
+          // why: its own HOME stays out; the thread's commands need the user's
+          Object.assign(env, { ...agentEnv, HOME: env.HOME });
         } else {
           if (!login.baseUrl) throw Error('Expected a Kingdom gateway address');
           assertCodexLaunchArguments(argv);

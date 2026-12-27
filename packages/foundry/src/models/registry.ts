@@ -38,6 +38,7 @@ export const SUBSCRIPTION_WORKERS = {
   muse: 'muse',
   agy: 'agy',
   'gemini-cli': 'gemini',
+  grok: 'grok',
 } as const;
 export type SubscriptionWorker = keyof typeof SUBSCRIPTION_WORKERS;
 /** What a person calls each worker ("continued on Codex from here"), as the viewer names them. */
@@ -47,6 +48,7 @@ export const WORKER_NAMES: Readonly<Record<SubscriptionWorker, string>> = {
   muse: 'Muse',
   agy: 'Antigravity',
   'gemini-cli': 'Gemini CLI',
+  grok: 'Grok',
 };
 export const workerName = (worker: string): string =>
   (WORKER_NAMES as Record<string, string>)[worker] ?? MODEL_REGISTRY[worker]?.label ?? worker;
@@ -57,14 +59,15 @@ export const WORKER_SESSION_RUNTIMES: Readonly<Record<SubscriptionWorker, string
   muse: 'muse-serve',
   agy: 'acp:agy',
   'gemini-cli': 'acp:gemini',
+  grok: 'acp:grok',
 };
 export const subscriptionWorker = (provider: string): provider is SubscriptionWorker =>
   Object.hasOwn(SUBSCRIPTION_WORKERS, provider);
 
 /**
  * Whether a main thread on this provider can hold Foundry's MCP bridge (the `foundry` tools: set_plan,
- * fork_thread, the conversation tools). Claude Code, Codex, and ACP workers (Antigravity, Gemini CLI)
- * can; Muse Code cannot (agent-session's MuseSession offers no session MCP yet), so Muse threads run
+ * fork_thread, the conversation tools). Claude Code, Codex, and ACP workers (Antigravity, Gemini CLI,
+ * Grok) can; Muse Code cannot (agent-session's MuseSession offers no session MCP yet), so Muse threads run
  * without the tools and without the standing note that teaches them.
  */
 export const workerHostsFoundryTools = (provider: string | undefined): boolean =>
@@ -98,11 +101,7 @@ export function mainThreadRequirement(provider: string, apiTokens: boolean): str
   const harnesses = Object.keys(SUBSCRIPTION_WORKERS).filter(
     (id) => MODEL_REGISTRY[id]?.lab === lab,
   );
-  return `${info.label} runs a main thread through its API: set apiTokens: true and ${info.envKey}${
-    harnesses.length
-      ? `, or use ${harnesses.join(' or ')} for the subscription harness`
-      : `; Foundry has no ${lab} subscription harness yet`
-  }`;
+  return `${info.label} runs a main thread through its API: set apiTokens: true and ${info.envKey}, or use ${harnesses.join(' or ')} for the subscription harness`;
 }
 
 export function modelOptionsByTier(tiers: ModelTier[]): ModelSweepOption[] {
@@ -150,21 +149,15 @@ export function registryForViewer() {
         notes: model.notes ?? null,
       })),
     })),
-    // One row per vendor; each mode names the provider (above) that serves it, or is coming soon.
+    // One row per vendor; each mode names the provider (above) that serves it.
     vendors: MODEL_VENDORS.map((vendor) => ({
       id: vendor.id,
       label: vendor.label,
       lab: vendor.lab ?? null,
       modes: Object.fromEntries(
         (['subscription', 'api'] as const).flatMap((mode) => {
-          if (!vendor[mode]) return [];
           const provider = vendorModeProvider(vendor, mode);
-          return [
-            [
-              mode,
-              provider ? { provider, comingSoon: false } : { provider: null, comingSoon: true },
-            ],
-          ];
+          return provider ? [[mode, { provider }]] : [];
         }),
       ),
     })),

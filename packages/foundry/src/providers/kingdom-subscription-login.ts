@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { startSignIn } from '@inixiative/agent-session/sign-in';
 import { signetPost, signetProof } from '@inixiative/signet';
 import { z } from 'zod';
 import { readPrivateJson, writePrivateFile } from '../client/private-file';
@@ -241,8 +242,8 @@ export async function maskedOutput(
 
 /**
  * Runs the native login in a throwaway config dir, so the machine's own logins are never touched:
- * `claude setup-token` (Anthropic's sign-in flow), `codex login`, or Muse Code's device sign-in
- * (no CLI and no dir: `museDeviceLogin`). The caller wipes the dir.
+ * `claude setup-token` (Anthropic's sign-in flow), `codex login`, `grok login`, or Muse Code's device
+ * sign-in (no CLI and no dir: `museDeviceLogin`). The caller wipes the dir.
  */
 export async function nativeLogin(
   runtime: SubscriptionRuntime,
@@ -250,6 +251,16 @@ export async function nativeLogin(
   write: (text: string) => void = (text) => process.stderr.write(text),
 ): Promise<NativeLogin> {
   if (runtime === 'muse') return museDeviceLogin({ write });
+  if (runtime === 'grok') {
+    const signIn = startSignIn(runtime, {
+      profileDirectory: directory,
+      deviceAuth: true,
+      onOutput: write,
+    });
+    void signIn.url.then(openInBrowser, () => {});
+    const { accessToken, refreshToken } = await signIn.result;
+    return { accessToken, refreshToken };
+  }
   const env = withoutCompetingCredentials(process.env);
   if (runtime === 'claude') {
     const child = Bun.spawn(

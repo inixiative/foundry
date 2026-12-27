@@ -42,6 +42,7 @@ import {
   type CodexSessionConfig,
   codexPermissions,
   geminiCliAcpLaunch,
+  grokAcpLaunch,
   type HarnessSession,
   type MuseConnect,
   type MuseReasoningEffort,
@@ -56,6 +57,7 @@ import { type NativeBridgeLease, newId, type SignalBus } from '@inixiative/found
 import { readFileSync } from 'fs';
 import { mkdir, readFile, rename, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
+import { OWN_LOGIN_LABELS } from './default-profiles';
 import type { HarnessSettingSources } from './harness-settings';
 import {
   acpMcpServers,
@@ -1415,15 +1417,15 @@ export class MuseSessionAdapter implements SessionAdapter {
 }
 
 // ---------------------------------------------------------------------------
-// AcpSessionAdapter (Antigravity CLI + Gemini CLI over ACP v1 stdio)
+// AcpSessionAdapter (Antigravity CLI, Gemini CLI + Grok CLI over ACP v1 stdio)
 // ---------------------------------------------------------------------------
 
-export type AcpWorkerKind = 'agy' | 'gemini';
+export type AcpWorkerKind = 'agy' | 'gemini' | 'grok';
 
 export interface AcpSessionAdapterConfig {
-  /** Which ACP CLI this adapter drives: Antigravity (`agy acp --stdio`) or Gemini CLI (`gemini --acp`). */
+  /** Which ACP CLI this adapter drives: Antigravity (`agy acp --stdio`), Gemini CLI (`gemini --acp`) or Grok (`grok agent stdio`). */
   kind: AcpWorkerKind;
-  /** The thread's login: the user's own Antigravity or Gemini CLI login. */
+  /** The thread's login: the user's own, or for Grok a Kingdom pool's. */
   authentication?: NativeAuthenticationProvider;
   /** Where to persist the (thread, ACP session id) mapping. */
   store: ExternalSessionStore;
@@ -1450,11 +1452,11 @@ export interface AcpSessionAdapterConfig {
 }
 
 /**
- * Shared adapter for ACP v1 stdio workers (`agy acp --stdio` and `gemini --acp`) through
+ * Shared adapter for ACP v1 stdio workers (`agy acp --stdio`, `gemini --acp` and `grok agent stdio`) through
  * agent-session's `AcpSession`.
  *
  * - Passes Foundry's owned MCP bridge (`nativeBridge`) and host MCP servers through ACP
- *   `session/new` and `session/load` (`workerHostsFoundryTools` is true for both workers).
+ *   `session/new` and `session/load` (`workerHostsFoundryTools` is true for them all).
  * - Access follows the host: a gated mode routes `session/request_permission` through the thread's
  *   `ToolGate`; full access (and absent host mode) runs under `bypassPermissions`.
  * - Like Codex and Muse, ACP has no guaranteed pre-use hook before every tool call, so a thread
@@ -1505,7 +1507,7 @@ export class AcpSessionAdapter implements SessionAdapter {
       );
     if (opts.structuralRules)
       throw Error(
-        `Structural tool rules are configured, and ${this._kind === 'agy' ? 'Antigravity' : 'Gemini CLI'} cannot apply them before every tool runs (it has no pre-use stage Foundry holds). Run this thread on Claude, or remove the deny/prompt rules.`,
+        `Structural tool rules are configured, and ${OWN_LOGIN_LABELS[this._kind]} cannot apply them before every tool runs (it has no pre-use stage Foundry holds). Run this thread on Claude, or remove the deny/prompt rules.`,
       );
 
     const mcpServers = acpMcpServers(opts.nativeBridge, opts.mcpServers);
@@ -1564,7 +1566,7 @@ export class AcpSessionAdapter implements SessionAdapter {
           if (spawned)
             throw Error('New native process requires new owned adapter construction and preflight');
           opts.nativeBridge?.check();
-          const launched = auth ? auth.launch([...cmd], options.env) : undefined;
+          const launched = auth?.launch([...cmd], options.env, undefined, effort);
           const boundEnv = this._environment
             ? this._environment(launched?.env ?? options.env)
             : (launched?.env ?? options.env);
@@ -1592,17 +1594,19 @@ export class AcpSessionAdapter implements SessionAdapter {
         },
       };
 
-      const launchConfig: AcpSessionConfig =
-        this._kind === 'agy'
-          ? agyAcpLaunch(commonLaunch)
-          : geminiCliAcpLaunch({
-              ...commonLaunch,
-              ...(this._defaults.skipTrust !== undefined
-                ? { skipTrust: this._defaults.skipTrust }
-                : {}),
-            });
+      const launchConfigs: Record<AcpWorkerKind, () => AcpSessionConfig> = {
+        agy: () => agyAcpLaunch(commonLaunch),
+        gemini: () =>
+          geminiCliAcpLaunch({
+            ...commonLaunch,
+            ...(this._defaults.skipTrust !== undefined
+              ? { skipTrust: this._defaults.skipTrust }
+              : {}),
+          }),
+        grok: () => grokAcpLaunch(commonLaunch),
+      };
 
-      const session = new AcpSession(launchConfig);
+      const session = new AcpSession(launchConfigs[this._kind]());
       assertPrewriteAdmission(session, auth);
       if (opts.toolGate && permissionMode !== 'bypassPermissions')
         session.onToolRequest(opts.toolGate);

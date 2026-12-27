@@ -3,7 +3,12 @@
  * @kind service
  * @partOf feature:nativeAuth
  */
-import { defaultProfileDirectory, isFoundryLogin, withProfile } from './default-profiles';
+import {
+  defaultProfileDirectory,
+  isFoundryLogin,
+  OWN_LOGIN_LABELS,
+  withProfile,
+} from './default-profiles';
 import {
   claudeSettingsFiles,
   extractClaudeFastMode,
@@ -48,6 +53,7 @@ const STATUS: Record<
   },
   agy: null,
   gemini: null,
+  grok: null,
 };
 
 // `claude auth status` reaches the network; under launchd it takes several seconds.
@@ -110,8 +116,8 @@ export class SubscriptionAuthentication extends NativeAuthentication {
     const configDirectory = this.workerSource.profileDirectory;
     const userClaudeDirectory = this.userClaudeDirectory;
     // Codex launch overrides are already limited to sandbox, approval and effort by the native binding;
-    // Muse Code, Antigravity and Gemini CLI launch flags are owned by agent-session.
-    if (runtime === 'codex' || runtime === 'muse' || runtime === 'agy' || runtime === 'gemini')
+    // Muse Code, Antigravity, Gemini CLI and Grok launch flags are owned by agent-session.
+    if (runtime === 'codex' || runtime === 'muse' || OWN_LOGIN_LABELS[runtime])
       return {
         ...launch,
         launch: (argv, env, harness) => launch.launch(argv, nativeTextEnvironment(env), harness),

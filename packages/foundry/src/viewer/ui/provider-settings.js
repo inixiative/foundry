@@ -50,14 +50,8 @@ function refresh() {
 
 const MODE_LABEL = { subscription: 'Subscription', api: 'API' };
 
-/** What a mode needs, in a few words: available, coming soon, or the missing piece. */
-function modeStatus(mode, served, account, apiTokens) {
-  if (served.comingSoon)
-    return {
-      tone: 'soon',
-      text: 'Coming soon',
-      detail: 'Foundry has no subscription transport for it yet.',
-    };
+/** What a mode needs, in a few words: available, or the missing piece. */
+function modeStatus(mode, account, apiTokens) {
   if (!account) return { tone: 'off', text: 'Unavailable', detail: '' };
   if (mode === 'subscription')
     return account.ready
@@ -177,10 +171,10 @@ function VendorRow({ vendor, settings, providersById, accountsById, apiTokens, c
       </button>
       <span class="vendor-modes">
         ${modes.map(([mode, served]) => {
-          const status = modeStatus(mode, served, accountsById[served.provider], apiTokens);
+          const status = modeStatus(mode, accountsById[served.provider], apiTokens);
           const on = enabled && settings?.[mode]?.enabled;
-          return html`<span key=${mode} class="mode-chip tone-${served.comingSoon ? 'soon' : on ? status.tone : 'off'}"
-            title=${status.detail}>${MODE_LABEL[mode]}: ${served.comingSoon ? 'coming soon' : on ? status.text : 'off'}</span>`;
+          return html`<span key=${mode} class="mode-chip tone-${on ? status.tone : 'off'}"
+            title=${status.detail}>${MODE_LABEL[mode]}: ${on ? status.text : 'off'}</span>`;
         })}
       </span>
     </div>
@@ -188,17 +182,13 @@ function VendorRow({ vendor, settings, providersById, accountsById, apiTokens, c
       open
         ? html`<div class="vendor-body">
       ${modes.map(([mode, served]) => {
-        const provider = served.provider ? providersById[served.provider] : null;
-        const status = modeStatus(mode, served, accountsById[served.provider], apiTokens);
+        const provider = providersById[served.provider];
+        const status = modeStatus(mode, accountsById[served.provider], apiTokens);
         return html`<div key=${mode} class="vendor-mode" data-mode=${mode}>
           <div class="vendor-mode-head">
-            ${
-              served.comingSoon
-                ? html`<span class="mode-chip tone-soon">Coming soon</span>`
-                : html`<${Switch} checked=${settings?.[mode]?.enabled === true}
-                    label=${`${vendor.label} ${MODE_LABEL[mode]} mode`}
-                    onChange=${(on) => saveVendor(vendor.id, { ...(on ? { enabled: true } : {}), [mode]: { enabled: on } })} />`
-            }
+            <${Switch} checked=${settings?.[mode]?.enabled === true}
+              label=${`${vendor.label} ${MODE_LABEL[mode]} mode`}
+              onChange=${(on) => saveVendor(vendor.id, { ...(on ? { enabled: true } : {}), [mode]: { enabled: on } })} />
             <strong>${MODE_LABEL[mode]} mode</strong>
             ${provider ? html`<span class="settings-card-kind">${provider.label}</span>` : null}
             <span class="mode-chip tone-${status.tone}">${status.text}</span>
@@ -209,13 +199,7 @@ function VendorRow({ vendor, settings, providersById, accountsById, apiTokens, c
               ? html`<${ApiRoot} vendor=${vendor} provider=${provider} value=${settings?.api?.baseUrl ?? ''} />`
               : null
           }
-          ${
-            served.comingSoon
-              ? html`<p class="settings-desc">${vendor.label} sells a subscription, but Foundry cannot drive it yet. Use API mode for now.</p>`
-              : provider
-                ? html`<${ModelTable} provider=${provider} models=${provider.models} current=${current} />`
-                : null
-          }
+          ${provider ? html`<${ModelTable} provider=${provider} models=${provider.models} current=${current} />` : null}
         </div>`;
       })}
     </div>`

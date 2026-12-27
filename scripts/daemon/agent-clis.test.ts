@@ -97,10 +97,11 @@ test('a CLI found off PATH joins the PATH after the existing entries; one on PAT
 test('AGENT_CLIS includes optional agy and gemini CLIs and disables auto-update while probing', async () => {
   expect(AGENT_CLIS).toContain('agy');
   expect(AGENT_CLIS).toContain('gemini');
+  expect(AGENT_CLIS).toContain('grok');
 
   const agy = await install(
     '.local/bin/agyprobe',
-    'test "$AGY_CLI_DISABLE_AUTO_UPDATE" = "1" || exit 1\necho "1.5.14"',
+    'test "$AGY_CLI_DISABLE_AUTO_UPDATE$GROK_DISABLE_AUTOUPDATER" = "11" || exit 1\necho "1.5.14"',
   );
   const chosen = await newestInstall('agyprobe', home, (directory) => [
     directory,

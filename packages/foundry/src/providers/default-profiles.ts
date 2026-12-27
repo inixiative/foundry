@@ -41,6 +41,18 @@ const DEFAULT_SOURCES: Record<Runtime, { id: string; integrationId: string; dire
     integrationId: '5b0c1a0d-7d1e-4c1a-9e00-000000009e01',
     directory: '.gemini',
   },
+  grok: {
+    id: '5b0c1a0d-7d1e-4c1a-9e00-0000000090c0',
+    integrationId: '5b0c1a0d-7d1e-4c1a-9e00-0000000090c1',
+    directory: '.grok',
+  },
+};
+
+/** The CLIs that run only on the user's own one login, in place: no other profile, no gateway source, no pool. */
+export const OWN_LOGIN_LABELS: Partial<Record<Runtime, string>> = {
+  agy: 'Antigravity',
+  gemini: 'Gemini CLI',
+  grok: 'Grok',
 };
 
 /** HOME (and, for Muse Code, an absolute XDG_CONFIG_HOME), as each CLI resolves its login. */
@@ -98,12 +110,11 @@ export function profileEnvironment(runtime: Runtime, directory: string): Record<
     throw Error(
       `A Muse Code login is the user's own (${defaultProfileDirectory('muse')}); other Muse profiles are not supported yet`,
     );
-  if (runtime === 'agy' || runtime === 'gemini') {
-    const label = runtime === 'agy' ? 'Antigravity' : 'Gemini CLI';
+  const label = OWN_LOGIN_LABELS[runtime];
+  if (label)
     throw Error(
-      `A ${label} login is the user's own (${defaultProfileDirectory(runtime)}); other ${label} profiles are not supported yet`,
+      `${label} runs on the user's own login (${defaultProfileDirectory(runtime)}); other ${label} profiles are not supported yet`,
     );
-  }
   return { [runtime === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR']: directory };
 }
 
