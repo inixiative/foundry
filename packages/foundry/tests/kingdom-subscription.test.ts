@@ -14,6 +14,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { defaultProfileSource } from '../src/providers/default-profiles';
 import { kingdomLimitReadingSchema } from '../src/providers/kingdom-client';
 import { kingdomInstallationPaths } from '../src/providers/kingdom-installation-connection';
 import {
@@ -30,6 +31,8 @@ import {
   setKingdomProject,
   setProjectCapacity,
 } from '../src/providers/kingdom-subscription-login';
+import { boundLaunchEnvironment } from '../src/providers/native-text-environment';
+import { SubscriptionAuthentication } from '../src/providers/subscription-authentication';
 import { subscriptionStatus } from '../src/providers/subscription-status';
 import { ConfigStore, capacityKingdomProject, starterConfig } from '../src/viewer/config';
 import { heldSignet, mockKingdom, ownerOf } from './helpers/kingdom-installation';
@@ -256,6 +259,85 @@ test('a Codex run’s address is an argument, never in the home every thread on 
   const again = await auth.prepare('thread-2', 'codex');
   expect(() => again.launch(['codex', '-c', 'model_provider="x"'], {})).toThrow();
   again.release();
+});
+
+/** What a machine's own environment may hold that would sign a CLI in as somebody else, or is nobody's business. */
+const stray = {
+  GITHUB_TOKEN: 'stray',
+  ANTHROPIC_API_KEY: 'stray',
+  ANTHROPIC_AUTH_TOKEN: 'stray',
+  ANTHROPIC_BASE_URL: 'https://stray.example',
+  CLAUDE_CODE_OAUTH_TOKEN: 'stray',
+  CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: 'stray',
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 'stray',
+  FOUNDRY_GATEWAY_TOKEN: 'stray',
+  OPENAI_API_KEY: 'stray',
+  META_API_KEY: 'stray',
+  GEMINI_API_KEY: 'stray',
+  CLOUD_CODE_URL: 'https://stray.example',
+};
+
+test('the environment bound reaches the CLI with all a Kingdom launch set, and none of the machine’s own secrets', async () => {
+  const signIn = {
+    claude: [
+      'ANTHROPIC_BASE_URL',
+      'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST',
+    ],
+    codex: ['FOUNDRY_GATEWAY_TOKEN'],
+    muse: [],
+  };
+  const home = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', muse: 'XDG_CONFIG_HOME' };
+  for (const runtime of ['claude', 'codex', 'muse'] as const) {
+    const user = await temporary();
+    const { auth, kingdom, bindingId } = await kingdomWithLogin(runtime, user, user, {
+      userConfigDirectory: user,
+    });
+    const launch = await auth.prepare('thread-1', runtime);
+    const { env } = launch.launch([runtime], { PATH: '/usr/bin', ...stray });
+    const bound = boundLaunchEnvironment(env);
+    expect(Object.keys(bound).sort()).toEqual(
+      [
+        'PATH',
+        home[runtime],
+        ...signIn[runtime],
+        ...(runtime === 'muse' ? ['MUSE_NO_AUTO_UPDATE'] : []),
+      ].sort(),
+    );
+    expect(JSON.stringify(bound)).not.toContain('stray');
+    if (runtime === 'claude') {
+      expect(bound.ANTHROPIC_BASE_URL).toBe(`${kingdom.url}/api/v1/access/gateway/${bindingId}`);
+      expect(bound.CLAUDE_CODE_OAUTH_TOKEN).toBe(runToken);
+    }
+    if (runtime === 'codex') expect(bound.FOUNDRY_GATEWAY_TOKEN).toBe(runToken);
+    launch.release();
+  }
+});
+
+test('a Gemini thread gets no Kingdom run, and its own login launches without the machine’s secrets', async () => {
+  const { auth, calls } = await kingdomWithLogin('claude');
+  const directory = await temporary();
+  const home = process.env.HOME;
+  cleanups.push(async () => {
+    process.env.HOME = home;
+  });
+  process.env.HOME = directory;
+  await mkdir(join(directory, '.gemini'), { mode: 0o700 });
+  for (const runtime of ['agy', 'gemini'] as const) {
+    await expect(auth.prepare('thread-1', runtime)).rejects.toThrow('do not support');
+    const own = new SubscriptionAuthentication(
+      join(directory, 'profiles'),
+      defaultProfileSource(runtime),
+    );
+    const launch = await own.prepare('thread-1', runtime);
+    const bound = boundLaunchEnvironment(
+      launch.launch([runtime], { PATH: '/usr/bin', ...stray }).env,
+    );
+    expect(JSON.stringify(bound)).not.toContain('stray');
+    launch.release();
+  }
+  expect(calls).toEqual([]);
 });
 
 test('a Muse run at Kingdom’s own address is refused, so its token never goes to Meta', async () => {

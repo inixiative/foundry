@@ -280,6 +280,8 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
           env.ANTHROPIC_BASE_URL = login.baseUrl;
           // why: with it Claude ignores an address its settings name, the guard's blank included
           env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = '1';
+          // why: its feature flags and settings calls go to Anthropic whatever the address, with the run's token
+          env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
           if (harness) {
             // The login's home is Foundry's; the user's own setup is shared into it.
             shareUserSetup(
