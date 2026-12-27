@@ -37,7 +37,7 @@
     "@inixiative/integrations": "^0.18.0",
     "@inixiative/json-rules": "^4.17.0",
     "@inixiative/secret-scratch": "^0.1.0",
-    "@inixiative/signet": "^0.38.3",
+    "@inixiative/signet": "^0.38.4",
     "@inixiative/vcr": "^0.1.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@prisma/adapter-pg": "^7.10.1",
