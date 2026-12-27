@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach } from 'bun:test';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
 /**
@@ -26,7 +27,7 @@ let _prisma: PrismaClient | null = null;
 export function getTestClient(): PrismaClient {
   if (!_prisma) {
     _prisma = new PrismaClient({
-      datasourceUrl: TEST_DATABASE_URL,
+      adapter: new PrismaPg({ connectionString: TEST_DATABASE_URL }),
       log: [],
     });
   }

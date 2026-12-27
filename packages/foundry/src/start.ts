@@ -827,7 +827,9 @@ const pgEntry = (r: PgEntryRow): MemoryEntry => ({
 if (process.env.DATABASE_URL) {
   try {
     const { PrismaClient } = await import('@prisma/client');
-    const prisma = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL });
+    const { PrismaPg } = await import('@prisma/adapter-pg');
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+    const prisma = new PrismaClient({ adapter });
     pgMemory = new PostgresMemory(prisma);
     // Postgres is a memory backend only: a queryable tool for agents (journal + Archive hold the record).
     const pgTool = MemoryToolAdapter.from('postgres', {

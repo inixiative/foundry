@@ -48,12 +48,12 @@
     "archive:viewer": "bun run packages/foundry/src/archives/viewer.ts",
     "signet": "bun run packages/foundry/src/providers/signet-cli.ts",
     "lint": "biome check .",
-    "prepare": "if git rev-parse --git-dir >/dev/null 2>&1; then root=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")\"; if [ -x \"$root/node_modules/.bin/lefthook\" ]; then (cd \"$root\" && ./node_modules/.bin/lefthook install); fi; fi && if git rev-parse --git-dir >/dev/null 2>&1 && [ -x node_modules/.bin/inixiative-config ]; then bun ./node_modules/.bin/inixiative-config standards; fi"
+    "prepare": "if git rev-parse --git-dir >/dev/null 2>&1; then root=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")\"; if [ -x \"$root/node_modules/.bin/lefthook\" ]; then (cd \"$root\" && ./node_modules/.bin/lefthook install); fi; fi && if git rev-parse --git-dir >/dev/null 2>&1 && [ -x node_modules/.bin/inixiative-config ]; then bun ./node_modules/.bin/inixiative-config standards; fi && bunx prisma generate"
   },
   "devDependencies": {
-    "@prisma/client": "6",
+    "@prisma/client": "^7.10.1",
     "@types/bun": "1.4.4",
-    "prisma": "6",
+    "prisma": "^7.10.1",
     "typescript": "6.0.3",
     "@biomejs/biome": "2.5.2",
     "@inixiative/config": "^0.5.354",

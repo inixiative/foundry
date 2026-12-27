@@ -19,7 +19,7 @@
   },
   "scripts": {
     "test": "bun test tests/*.test.ts",
-    "pretest:db": "DATABASE_URL=postgresql://postgres:postgres@localhost:5932/foundry_test bunx prisma db push --skip-generate",
+    "pretest:db": "DATABASE_URL=postgresql://postgres:postgres@localhost:5932/foundry_test bunx prisma db push --config ../../prisma.config.ts",
     "test:db": "DATABASE_URL=postgresql://postgres:postgres@localhost:5932/foundry_test bun test tests/db/ --max-concurrency=1",
     "test:all": "bun run test && bun run test:db",
     "typecheck": "bun run --bun tsc --noEmit",
@@ -40,11 +40,12 @@
     "@inixiative/signet": "^0.38.3",
     "@inixiative/vcr": "^0.1.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@prisma/client": "^6.6.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "hono": "^5.0.5",
     "marked": "^18.4.0",
     "mermaid": "^13.0.0",
-    "prisma": "^6.6.0",
+    "prisma": "^7.10.1",
     "uuidv7": "^1.0.2",
     "zod": "^4.3.6"
   },
