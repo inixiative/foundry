@@ -1566,7 +1566,7 @@ export class AcpSessionAdapter implements SessionAdapter {
           if (spawned)
             throw Error('New native process requires new owned adapter construction and preflight');
           opts.nativeBridge?.check();
-          const launched = auth?.launch([...cmd], options.env, undefined, effort);
+          const launched = auth?.launch([...cmd], options.env, undefined, { model, effort });
           const boundEnv = this._environment
             ? this._environment(launched?.env ?? options.env)
             : (launched?.env ?? options.env);

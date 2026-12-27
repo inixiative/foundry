@@ -456,11 +456,24 @@ describe.each<AcpWorkerKind>(['agy', 'gemini', 'grok'])('AcpSessionAdapter (%s)'
       join(root, 'runtime-profiles'),
       defaultProfileSource(kind),
     );
+    const sessions: unknown[] = [];
     const signals = new SignalBus();
     const adapter = new AcpSessionAdapter({
       kind,
       store,
-      authentication: auth,
+      authentication: {
+        bindingId: (...args) => auth.bindingId(...args),
+        prepare: async (...args) => {
+          const launch = await auth.prepare(...args);
+          return {
+            ...launch,
+            launch: (argv, env, harness, session) => {
+              sessions.push(session);
+              return launch.launch(argv, env, harness, session);
+            },
+          };
+        },
+      },
       defaults: { model: 'gemini-3.1-pro', effort: 'high' },
       environment: boundLaunchEnvironment,
       signals,
@@ -486,6 +499,7 @@ describe.each<AcpWorkerKind>(['agy', 'gemini', 'grok'])('AcpSessionAdapter (%s)'
     await session.start();
 
     expect(launches).toHaveLength(1);
+    expect(sessions).toEqual([{ model: 'gemini-3.1-pro', effort: 'high' }]);
     if (kind === 'grok') {
       expect(launches[0]!.cmd).toEqual(['grok', 'agent', 'stdio']);
     } else if (kind === 'agy') {

@@ -275,6 +275,9 @@ const stray = {
   META_API_KEY: 'stray',
   GEMINI_API_KEY: 'stray',
   CLOUD_CODE_URL: 'https://stray.example',
+  AGENT_GATEWAY_TOKEN: 'stray',
+  XAI_API_KEY: 'stray',
+  GROK_MODELS_BASE_URL: 'https://stray.example',
 };
 
 test('the environment bound reaches the CLI with all a Kingdom launch set, and none of the machine’s own secrets', async () => {
@@ -322,11 +325,11 @@ test('the environment bound reaches the CLI with all a Kingdom launch set, and n
   }
 });
 
-test('each Grok thread has its own home on a login: its run’s address and its effort in the config, its token only in the environment', async () => {
+test('each Grok thread has its own home on a login: its run’s address and the thread’s own model and effort in the config, its token only in the environment', async () => {
   const { directory, auth, bindingId, loginId, kingdom } = await kingdomWithLogin('grok');
   const homes = new Set<string>();
-  for (const [threadId, effort] of [
-    ['thread-1', 'xhigh'],
+  for (const [threadId, session] of [
+    ['thread-1', { model: 'grok-4.6', effort: 'xhigh' }],
     ['thread-2', undefined],
   ] as const) {
     const launch = await auth.prepare(threadId, 'grok');
@@ -334,7 +337,7 @@ test('each Grok thread has its own home on a login: its run’s address and its 
       ['grok', 'agent', 'stdio'],
       { HOME: '/home/me', XAI_API_KEY: 'stray', GROK_HOME: '/stray' },
       undefined,
-      effort,
+      session,
     );
     expect(argv).toEqual(['grok', 'agent', 'stdio']);
     expect(env.HOME).toBe('/home/me');
@@ -344,10 +347,10 @@ test('each Grok thread has its own home on a login: its run’s address and its 
     const config = Bun.TOML.parse(await readFile(join(env.GROK_HOME!, 'config.toml'), 'utf8'));
     expect(config).toMatchObject({
       model: {
-        'claude-opus-5-5': {
+        [session?.model ?? 'claude-opus-5-5']: {
           base_url: `${kingdom.url}/api/v1/access/gateway/${bindingId}/v1`,
           env_key: 'AGENT_GATEWAY_TOKEN',
-          ...(effort ? { reasoning_efforts: [{ value: effort, default: true }] } : {}),
+          ...(session ? { reasoning_efforts: [{ value: session.effort, default: true }] } : {}),
         },
       },
     });

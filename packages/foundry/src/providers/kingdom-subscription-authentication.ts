@@ -254,7 +254,7 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
         argv: string[],
         inherited: Record<string, string | undefined>,
         harness?: HarnessSettingsLaunch,
-        effort?: string,
+        session?: { model?: string; effort?: string },
       ) => {
         check();
         if (active) throw Error('Authentication launch already owns a process');
@@ -317,8 +317,8 @@ export class KingdomSubscriptionAuthentication implements NativeAuthenticationPr
             },
             home,
             cwd: home,
-            model: run.envelope.model,
-            ...(effort ? { effort } : {}),
+            model: session?.model ?? run.envelope.model,
+            ...(session?.effort ? { effort: session.effort } : {}),
           });
           writeAgentHome(home, files);
           // why: its own HOME stays out; the thread's commands need the user's

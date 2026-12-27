@@ -176,12 +176,12 @@ export interface NativeAuthenticationLaunch {
   readonly mode: NativeAuthenticationSource['mode'] | 'kingdom-subscription' | 'local';
   check(): void;
   /** `harness`: a main thread's Claude loads the user's own settings (CORE-003); absent, none.
-   * `effort`: the session's own, for a CLI that takes it only from its config (Grok). */
+   * `session`: its own model and effort, for a CLI that takes them only from its config (Grok). */
   launch(
     argv: string[],
     env: Record<string, string | undefined>,
     harness?: HarnessSettingsLaunch,
-    effort?: string,
+    session?: { model?: string; effort?: string },
   ): { argv: string[]; env: Record<string, string | undefined> };
   /** Records the launched native child, so a lock left by a crashed owner can be reclaimed once both are dead. */
   adopt?(pid: number): void;
