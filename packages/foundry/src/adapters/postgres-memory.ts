@@ -24,7 +24,7 @@ interface SearchEntryRow {
  * journal (SQLite) and the Archive hold the record of turns; nothing here mirrors them.
  *
  * Requires:
- *   bun add prisma @prisma/client
+ *   bun add prisma @prisma/client @prisma/adapter-pg
  *   bunx prisma generate
  *   bunx prisma db push (or migrate)
  */
