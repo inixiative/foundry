@@ -4,6 +4,8 @@
  * @partOf feature:threads
  */
 import {
+  CHORUS_RECEPTION,
+  CHORUS_RECEPTION_VERSION,
   ContextLayer,
   type ContextStack,
   callOutcomeLabel,
@@ -54,9 +56,7 @@ import {
 import type { UnansweredChorusCall } from './chorus-moment';
 import {
   CHORUS_CHECK_IN_NOTE,
-  CHORUS_RECEPTION,
   CHORUS_RECEPTION_LAYER,
-  CHORUS_RECEPTION_VERSION,
   FOUNDRY_TOOLS_LAYER,
   FOUNDRY_TOOLS_NOTE_VERSION,
   foundryToolsNote,

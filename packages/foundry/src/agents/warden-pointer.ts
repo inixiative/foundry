@@ -8,12 +8,6 @@
 // B", each applies) or a choose-one sibling set (`any`: "A or B"), at most three names. Read off the
 // remarks in order; whatever fits no line of the shape is counted, never guessed.
 
-/** The caveat that opens every sibling set: the same line each time, so the main thread knows the shape. */
-export const CHOOSE_ONE_CAVEAT = 'Related systems; pick the one whose job matches.';
-
-/** The caveat that opens every all-of set: each member applies, so the main thread reads every one. */
-export const ALL_OF_CAVEAT = 'Each applies; read every one.';
-
 /**
  * A ranked pointer (one most likely, fallbacks after it), a set whose members all apply, or a sibling
  * set the main thread chooses from.
