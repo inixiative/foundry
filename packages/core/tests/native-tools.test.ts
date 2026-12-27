@@ -10,7 +10,7 @@ import {
 } from '../src/index';
 
 describe('native tools', () => {
-  test('capability by name across Claude, Codex, Antigravity, and Gemini CLI', () => {
+  test('capability by name across Claude, Codex, Antigravity, Gemini CLI, and Grok', () => {
     expect(toolCapability('Edit')).toBe('file:write');
     expect(toolCapability('apply_patch')).toBe('file:write');
     expect(toolCapability('write_to_file')).toBe('file:write');
@@ -28,6 +28,9 @@ describe('native tools', () => {
     expect(toolCapability('WebFetch')).toBe('net:fetch');
     expect(toolCapability('search_web')).toBe('net:fetch');
     expect(toolCapability('read_url_content')).toBe('net:fetch');
+    expect(toolCapability('run_terminal_command')).toBe('exec:shell');
+    expect(toolCapability('search_replace')).toBe('file:write');
+    expect(toolCapability('grep')).toBe('file:read');
     expect(toolCapability('mcp__plugin_linear_linear__get_issue')).toBe('net:api');
     expect(toolCapability('TodoWrite')).toBe('tool:TodoWrite');
     expect(SEARCH_TOOLS.has('grep_search')).toBe(true);

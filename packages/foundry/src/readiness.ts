@@ -112,6 +112,7 @@ const NATIVE_LABELS: Record<string, string> = {
   muse: 'Muse Code',
   agy: 'Antigravity',
   gemini: 'Gemini CLI',
+  grok: 'Grok',
 };
 /**
  * CLIs whose protocol is pinned to one release: agent-session's MuseSession speaks the @muse-code/sdk

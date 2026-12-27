@@ -23,6 +23,7 @@ import {
   defaultProfileDirectory,
   isDefaultProfile,
   isFoundryLogin,
+  OWN_LOGIN_LABELS,
   profileEnvironment,
 } from './default-profiles';
 import {
@@ -39,8 +40,8 @@ import {
   writeProfileConfiguration,
 } from './private-profile';
 
-/** The native CLIs a login belongs to: Claude Code, Codex, Muse Code, Antigravity and Gemini CLI. */
-export const NATIVE_RUNTIMES = ['claude', 'codex', 'muse', 'agy', 'gemini'] as const;
+/** The native CLIs a login belongs to: Claude Code, Codex, Muse Code, Antigravity, Gemini CLI and Grok. */
+export const NATIVE_RUNTIMES = ['claude', 'codex', 'muse', 'agy', 'gemini', 'grok'] as const;
 export type NativeRuntime = (typeof NATIVE_RUNTIMES)[number];
 
 /** Inherited env vars that override Antigravity / Gemini CLI subscription logins with metered keys or Vertex AI.
@@ -174,11 +175,13 @@ export interface NativeAuthenticationLaunch {
   readonly capacityId?: string;
   readonly mode: NativeAuthenticationSource['mode'] | 'kingdom-subscription' | 'local';
   check(): void;
-  /** `harness`: a main thread's Claude loads the user's own settings (CORE-003); absent, none. */
+  /** `harness`: a main thread's Claude loads the user's own settings (CORE-003); absent, none.
+   * `session`: its own model and effort, for a CLI that takes them only from its config (Grok). */
   launch(
     argv: string[],
     env: Record<string, string | undefined>,
     harness?: HarnessSettingsLaunch,
+    session?: { model?: string; effort?: string },
   ): { argv: string[]; env: Record<string, string | undefined> };
   /** Records the launched native child, so a lock left by a crashed owner can be reclaimed once both are dead. */
   adopt?(pid: number): void;
@@ -207,7 +210,7 @@ export interface NativeAuthenticationProvider {
  * binding's own source may set them, after this. Foundry's instruction-file switch is policy, not a credential.
  * A Muse launch also loses agent-session's Muse strip list (`MUSE_COMPETING_ENV`, from its import-free `muse-env`
  * subpath, so Kingdom never compiles the transports), and never self-updates (the CLI must stay on the version
- * agent-session's SDK is pinned to). */
+ * agent-session's SDK is pinned to). Grok likewise loses its own strip list and never self-updates. */
 export function withoutCompetingCredentials(
   inherited: Record<string, string | undefined>,
   runtime?: NativeRuntime,
@@ -215,15 +218,17 @@ export function withoutCompetingCredentials(
   const env = { ...inherited };
   for (const key of Object.keys(env))
     if (
-      /^(ANTHROPIC_|OPENAI_|CODEX_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|FOUNDRY_GATEWAY_TOKEN$)/.test(
+      /^(ANTHROPIC_|OPENAI_|CODEX_|CLAUDE_CODE_|CLAUDE_CONFIG_DIR$|FOUNDRY_GATEWAY_TOKEN$|AGENT_GATEWAY_TOKEN$)/.test(
         key,
       ) ||
       (runtime === 'muse' && MUSE_COMPETING_ENV.test(key)) ||
+      (runtime === 'grok' && /^(XAI_|GROK_)/.test(key)) ||
       ((runtime === 'agy' || runtime === 'gemini') && GOOGLE_COMPETING_ENV.has(key))
     )
       delete env[key];
   if (inherited.CLAUDE_CODE_DISABLE_CLAUDE_MDS === '1') env.CLAUDE_CODE_DISABLE_CLAUDE_MDS = '1';
   if (runtime === 'muse') env.MUSE_NO_AUTO_UPDATE = '1';
+  if (runtime === 'grok') env.GROK_DISABLE_AUTOUPDATER = '1';
   return env;
 }
 
@@ -294,16 +299,12 @@ export class NativeAuthentication {
         !NATIVE_RUNTIMES.includes(source.runtime)
       )
         throw Error('Invalid native authentication identity');
-      // Muse Code, Antigravity and Gemini CLI bill only their own saved login; no gateway mode.
+      // Muse Code, Antigravity, Gemini CLI and Grok bill only their own saved login; no gateway mode.
       if (source.runtime === 'muse' && source.mode !== 'native-profile')
         throw Error('A Muse Code login is a native profile; Muse has no gateway mode');
-      if (
-        (source.runtime === 'agy' || source.runtime === 'gemini') &&
-        source.mode !== 'native-profile'
-      ) {
-        const label = source.runtime === 'agy' ? 'An Antigravity' : 'A Gemini CLI';
-        throw Error(`${label} login is a native profile; ${source.runtime} has no gateway mode`);
-      }
+      const label = OWN_LOGIN_LABELS[source.runtime];
+      if (label && source.mode !== 'native-profile')
+        throw Error(`${label} runs on a native profile; it has no gateway mode`);
       if (this.sources.has(source.id)) throw Error('Duplicate authentication source');
       if (source.mode === 'native-profile') {
         if (!isAbsolute(source.profileDirectory))

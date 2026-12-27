@@ -26,6 +26,7 @@ export type ProviderType =
   | 'muse'
   | 'agy'
   | 'gemini-cli'
+  | 'grok'
   | 'xai'
   | 'typesafe'
   | 'custom';
@@ -312,6 +313,7 @@ export const SUBSCRIPTION_WORKER_MODELS = {
   muse: 'muse-wonder-1.0',
   agy: 'gemini-4-neon',
   'gemini-cli': 'gemini-3.8-flash',
+  grok: 'grok-4.7',
 } as const;
 
 /** Tag rule: every model judges. Cheap models review and route; capable models execute and advise. */
@@ -1236,6 +1238,63 @@ export const MODEL_REGISTRY: Record<string, FoundryProviderInfo> = {
       // chat models and do not answer /v1/chat/completions.
     ],
   },
+  grok: {
+    id: 'grok',
+    lab: 'xai',
+    type: 'grok',
+    label: 'Grok (xAI subscription)',
+    description:
+      "Native Grok CLI harness (`grok agent stdio`) on a Grok login: one Kingdom holds, or the user's own. Separate from xAI's pay-as-you-go API.",
+    credential: 'subscription',
+    // Off until the user turns on xAI's subscription mode: few machines have a Grok login.
+    enabledByDefault: false,
+    models: [
+      {
+        id: 'grok-4.7',
+        family: 'grok',
+        label: 'Grok 4.7',
+        tier: 'powerful',
+        costTier: 'high',
+        contextWindow: 500_000,
+        runtimeKind: 'native-harness',
+        capabilities: POWERFUL_REASONING,
+        reasoning: GROK_REASONING_XHIGH,
+      },
+      {
+        id: 'grok-4.7-build-fast',
+        family: 'build-fast',
+        label: 'Grok 4.7 Fast',
+        tier: 'powerful',
+        costTier: 'high',
+        contextWindow: 500_000,
+        runtimeKind: 'native-harness',
+        capabilities: POWERFUL_REASONING,
+        reasoning: GROK_REASONING_XHIGH,
+      },
+      {
+        id: 'grok-4.6',
+        family: 'grok',
+        label: 'Grok 4.6',
+        tier: 'powerful',
+        costTier: 'high',
+        contextWindow: 500_000,
+        runtimeKind: 'native-harness',
+        capabilities: POWERFUL_REASONING,
+        reasoning: GROK_REASONING_XHIGH,
+      },
+      {
+        id: 'grok-4.5',
+        family: 'grok',
+        label: 'Grok 4.5',
+        tier: 'standard',
+        costTier: 'medium',
+        contextWindow: 500_000,
+        runtimeKind: 'native-harness',
+        capabilities: STANDARD_REASONING,
+        reasoning: GROK_REASONING,
+      },
+    ],
+  },
   xai: {
     id: 'xai',
     lab: 'xai',
@@ -1963,7 +2022,7 @@ export const MODEL_REGISTRY: Record<string, FoundryProviderInfo> = {
  * modes, and a person may have either or both:
  *
  * - subscription: the person's own subscription login, through a native CLI transport (Claude Code,
- *   Codex). `comingSoon` marks a vendor that sells a subscription Foundry has no transport for yet.
+ *   Codex).
  * - api: an API key, through the registry provider named here.
  *
  * Each mode names the registry provider that serves it, so the provider table stays the one source
@@ -1975,7 +2034,7 @@ export interface ModelVendor {
   label: string;
   /** Absent for gateways. */
   lab?: ModelLab;
-  subscription?: { provider: string } | { comingSoon: true };
+  subscription?: { provider: string };
   api?: { provider: string };
 }
 
@@ -2013,7 +2072,7 @@ export const MODEL_VENDORS: readonly ModelVendor[] = [
     id: 'xai',
     label: 'xAI (Grok)',
     lab: 'xai',
-    subscription: { comingSoon: true },
+    subscription: { provider: 'grok' },
     api: { provider: 'xai' },
   },
   { id: 'alibaba', label: 'Alibaba (Qwen)', lab: 'alibaba', api: { provider: 'qwen' } },
@@ -2034,10 +2093,9 @@ export const MODEL_VENDORS: readonly ModelVendor[] = [
   { id: 'zhipu', label: 'Zhipu (GLM)', lab: 'zhipu', api: { provider: 'glm' } },
 ];
 
-/** The registry provider serving a vendor's mode, or undefined when the mode has no transport. */
+/** The registry provider serving a vendor's mode, or undefined when the vendor has no such mode. */
 export function vendorModeProvider(vendor: ModelVendor, mode: ProviderMode): string | undefined {
-  const entry = vendor[mode];
-  return entry && 'provider' in entry ? entry.provider : undefined;
+  return vendor[mode]?.provider;
 }
 
 /** The vendor and mode a registry provider serves. Every registered provider serves exactly one. */

@@ -43,6 +43,7 @@ const PROBES: Record<SubscriptionWorker, Probe> = {
   muse: () => probeMuseLimits().catch(() => undefined),
   agy: async () => undefined,
   'gemini-cli': async () => undefined,
+  grok: async () => undefined,
 };
 
 /** `muse usage --json`'s allowance windows as agent-session reads Muse's own usage reports. */

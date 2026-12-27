@@ -13,7 +13,14 @@ export const SYSTEM_PATH = [
   '/usr/sbin',
   '/sbin',
 ];
-export const AGENT_CLIS = ['claude', 'codex', 'muse', 'agy', 'gemini'] as const;
+export const AGENT_CLIS = ['claude', 'codex', 'muse', 'agy', 'gemini', 'grok'] as const;
+
+/** These CLIs update themselves on a run unless told not to; a version probe never moves one. */
+export const NO_CLI_UPDATES = {
+  MUSE_NO_AUTO_UPDATE: '1',
+  AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+  GROK_DISABLE_AUTOUPDATER: '1',
+};
 
 export type Install = { binary: string; version: number[] };
 
@@ -99,13 +106,11 @@ export const installLocations = async (
 };
 
 const versionUnder = async (binary: string, pathEntries: string[], home: string) => {
-  // Muse and Antigravity launchers update themselves on a run unless told not to; a probe never moves a CLI.
   const run = await $`/usr/bin/env ${binary} --version`
     .env({
       HOME: home,
       PATH: pathEntries.join(':'),
-      MUSE_NO_AUTO_UPDATE: '1',
-      AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+      ...NO_CLI_UPDATES,
     })
     .quiet()
     .nothrow();

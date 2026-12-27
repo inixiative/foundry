@@ -323,6 +323,20 @@ describe('Google ACP subscription harnesses (Antigravity and Gemini CLI)', () =>
     });
   });
 
+  test('registers the Grok CLI (grok) as the xAI vendor’s subscription', () => {
+    const grok = MODEL_REGISTRY.grok!;
+    expect(grok).toMatchObject({ lab: 'xai', type: 'grok', credential: 'subscription' });
+    expect(grok.enabledByDefault).toBe(false);
+    expect(grok.models.map((m) => [m.id, m.reasoning?.efforts.at(-1)])).toEqual([
+      ['grok-4.7', 'xhigh'],
+      ['grok-4.7-build-fast', 'xhigh'],
+      ['grok-4.6', 'xhigh'],
+      ['grok-4.5', 'high'],
+    ]);
+    expect(SUBSCRIPTION_WORKER_MODELS.grok).toBe('grok-4.7');
+    expect(vendorOfProvider('grok')).toMatchObject({ vendor: { id: 'xai' }, mode: 'subscription' });
+  });
+
   test('registers Gemini CLI (gemini-cli) under the google-code-assist vendor', () => {
     const cli = MODEL_REGISTRY['gemini-cli']!;
     expect(cli).toMatchObject({

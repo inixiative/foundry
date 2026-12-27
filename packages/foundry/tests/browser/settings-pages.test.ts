@@ -151,7 +151,7 @@ test('settings and analytics are addressable pages scoped to Foundry or a projec
       '▸ xAI (Grok)',
     ]);
     const xai = page.locator('.vendor-row[data-vendor="xai"]');
-    expect(await xai.locator('.mode-chip').first().textContent()).toBe('Subscription: coming soon');
+    expect(await xai.locator('.mode-chip').first().textContent()).toBe('Subscription: off');
     const google = page.locator('.vendor-row[data-vendor="google"]');
     expect(await google.locator('.mode-chip').first().textContent()).toBe('Subscription: off');
 

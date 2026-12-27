@@ -10,7 +10,11 @@ import { publishDaemonRuntime } from './daemon/runtime-hook';
  * @partOf feature:daemon, feature:flow
  */
 import type { FeedbackService } from './feedback/service';
-import { subscriptionWorker, WORKER_SESSION_RUNTIMES } from './models/registry';
+import {
+  SUBSCRIPTION_WORKERS,
+  subscriptionWorker,
+  WORKER_SESSION_RUNTIMES,
+} from './models/registry';
 import { providerBaseUrl, providerContextBudget, providerEnabled } from './models/vendors';
 import { chorusRemotes, projectChorusStatus } from './providers/chorus-remotes';
 import { harnessSettingSources } from './providers/harness-settings';
@@ -432,9 +436,10 @@ function createProvider(
       };
     }
     case 'agy':
-    case 'gemini-cli': {
+    case 'gemini-cli':
+    case 'grok': {
       const sessionAdapter = new AcpSessionAdapter({
-        kind: providerId === 'agy' ? 'agy' : 'gemini',
+        kind: SUBSCRIPTION_WORKERS[providerId],
         store: sessionStore,
         authentication: routed,
         defaults: { model: defaultModel },

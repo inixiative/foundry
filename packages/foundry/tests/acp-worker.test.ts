@@ -7,6 +7,7 @@ import {
   type AcpSpawn,
   AGY_COMPETING_ENV,
   GEMINI_CLI_COMPETING_ENV,
+  GROK_COMPETING_ENV,
   NativeBindingMissingError,
 } from '@inixiative/agent-session';
 import {
@@ -135,7 +136,7 @@ function fakeBridge(
 }
 
 describe('ACP worker registry, profiles and environment hygiene', () => {
-  test('registers agy and gemini-cli in SUBSCRIPTION_WORKERS, labels, runtimes and AGENT_CLIS', () => {
+  test('registers agy, gemini-cli and grok in SUBSCRIPTION_WORKERS, labels, runtimes and AGENT_CLIS', () => {
     expect(SUBSCRIPTION_WORKERS.agy).toBe('agy');
     expect(SUBSCRIPTION_WORKERS['gemini-cli']).toBe('gemini');
     expect(WORKER_NAMES.agy).toBe('Antigravity');
@@ -150,6 +151,13 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
     expect(AGENT_CLIS).toContain('gemini');
     expect(defaultThreadRole(undefined, 'agy')).toBe(CODER_ROLE);
     expect(defaultThreadRole(undefined, 'gemini-cli')).toBe(CODER_ROLE);
+    expect(SUBSCRIPTION_WORKERS.grok).toBe('grok');
+    expect(WORKER_NAMES.grok).toBe('Grok');
+    expect(WORKER_SESSION_RUNTIMES.grok).toBe('acp:grok');
+    expect(SUBSCRIPTION_WORKER_MODELS.grok).toBe('grok-4.7');
+    expect(workerHostsFoundryTools('grok')).toBe(true);
+    expect(AGENT_CLIS).toContain('grok');
+    expect(defaultThreadRole(undefined, 'grok')).toBe(CODER_ROLE);
   });
 
   test('withoutCompetingCredentials strips every key in AGY_COMPETING_ENV and GEMINI_CLI_COMPETING_ENV', () => {
@@ -177,6 +185,19 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
     // Claude launches do not strip Google keys unintentionally via the Google list.
     const claudeEnv = withoutCompetingCredentials(inherited, 'claude');
     expect(claudeEnv.GEMINI_API_KEY).toBe('secret-GEMINI_API_KEY');
+  });
+
+  test('withoutCompetingCredentials strips every Grok and xAI variable and stops its updates', () => {
+    const inherited: Record<string, string | undefined> = {
+      PATH: '/usr/bin',
+      GROK_HOME: '/elsewhere',
+      AGENT_GATEWAY_TOKEN: 'inherited',
+    };
+    for (const key of GROK_COMPETING_ENV) inherited[key] = `secret-${key}`;
+    expect(withoutCompetingCredentials(inherited, 'grok')).toEqual({
+      PATH: '/usr/bin',
+      GROK_DISABLE_AUTOUPDATER: '1',
+    });
   });
 
   test('default profiles, keychain-friendly agy assertion, and single-profile / no-gateway rules', () => {
@@ -214,8 +235,12 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
     expect(() => assertProfile(other, 'gemini')).toThrow('Gemini CLI');
     expect(profileEnvironment('agy', defaultProfileDirectory('agy'))).toEqual({});
     expect(profileEnvironment('gemini', defaultProfileDirectory('gemini'))).toEqual({});
+    expect(defaultProfileDirectory('grok')).toBe(join(root, '.grok'));
+    expect(() => profileEnvironment('grok', other)).toThrow('Grok');
+    expect(() => assertProfile(other, 'grok')).toThrow('Grok');
+    expect(profileEnvironment('grok', defaultProfileDirectory('grok'))).toEqual({});
 
-    for (const runtime of ['agy', 'gemini'] as const) {
+    for (const runtime of ['agy', 'gemini', 'grok'] as const) {
       expect(
         () =>
           new NativeAuthentication({
@@ -341,12 +366,21 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
           ageSeconds: 8,
           command: '/usr/local/bin/gemini --acp --approval-mode yolo --model gemini-3.8-flash',
         },
+        {
+          pid: 103,
+          ppid: 100,
+          rssKb: 15360,
+          cpu: 0.5,
+          ageSeconds: 8,
+          command: '/usr/local/bin/grok agent stdio',
+        },
       ],
       100,
     )!;
     expect(tree.children.map((c) => ({ role: c.role, label: c.label, model: c.model }))).toEqual([
       { role: 'session', label: 'Antigravity ACP session', model: undefined },
       { role: 'session', label: 'Gemini CLI ACP session', model: 'gemini-3.8-flash' },
+      { role: 'session', label: 'Grok ACP session', model: undefined },
     ]);
 
     // Archive capture handles agy and gemini-cli threads cleanly.
@@ -391,7 +425,7 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
         defaults: { provider: worker, model: SUBSCRIPTION_WORKER_MODELS[worker] },
       };
       expect(() => validateConfig(kingdomCfg)).toThrow(
-        'Kingdom capacity requires a Claude Code, Codex or Muse Code default worker',
+        'Kingdom capacity requires a Claude Code, Codex, Muse Code or Grok default worker',
       );
     }
 
@@ -410,23 +444,36 @@ describe('ACP worker registry, profiles and environment hygiene', () => {
   });
 });
 
-describe.each<AcpWorkerKind>(['agy', 'gemini'])('AcpSessionAdapter (%s)', (kind) => {
-  const providerId = kind === 'agy' ? 'agy' : 'gemini-cli';
+describe.each<AcpWorkerKind>(['agy', 'gemini', 'grok'])('AcpSessionAdapter (%s)', (kind) => {
+  const providerId = kind === 'gemini' ? 'gemini-cli' : kind;
   const expectedRuntime = `acp:${kind}`;
 
   test('streams turns, persists externalSessionId, passes MCP bridge + host servers + model/effort, and resumes', async () => {
-    const root = tempHome(['.claude', '.gemini']);
+    const root = tempHome(['.claude', '.gemini', '.grok']);
     const store = new InMemoryExternalSessionStore();
     const { spawn, launches } = fakeAcpSpawn({ FAKE_ACP_KNOWN_SESSIONS: 'acp-sess-1' });
     const auth = new SubscriptionAuthentication(
       join(root, 'runtime-profiles'),
       defaultProfileSource(kind),
     );
+    const sessions: unknown[] = [];
     const signals = new SignalBus();
     const adapter = new AcpSessionAdapter({
       kind,
       store,
-      authentication: auth,
+      authentication: {
+        bindingId: (...args) => auth.bindingId(...args),
+        prepare: async (...args) => {
+          const launch = await auth.prepare(...args);
+          return {
+            ...launch,
+            launch: (argv, env, harness, session) => {
+              sessions.push(session);
+              return launch.launch(argv, env, harness, session);
+            },
+          };
+        },
+      },
       defaults: { model: 'gemini-3.1-pro', effort: 'high' },
       environment: boundLaunchEnvironment,
       signals,
@@ -452,7 +499,10 @@ describe.each<AcpWorkerKind>(['agy', 'gemini'])('AcpSessionAdapter (%s)', (kind)
     await session.start();
 
     expect(launches).toHaveLength(1);
-    if (kind === 'agy') {
+    expect(sessions).toEqual([{ model: 'gemini-3.1-pro', effort: 'high' }]);
+    if (kind === 'grok') {
+      expect(launches[0]!.cmd).toEqual(['grok', 'agent', 'stdio']);
+    } else if (kind === 'agy') {
       expect(launches[0]!.cmd).toEqual(['agy', 'acp', '--stdio', '--dangerously-skip-permissions']);
     } else {
       expect(launches[0]!.cmd).toEqual([
@@ -515,7 +565,7 @@ describe.each<AcpWorkerKind>(['agy', 'gemini'])('AcpSessionAdapter (%s)', (kind)
   });
 
   test('strips competing Google/Gemini API env vars and supports gated ToolGate + interruptNative', async () => {
-    const root = tempHome(['.claude', '.gemini']);
+    const root = tempHome(['.claude', '.gemini', '.grok']);
     const savedKey = process.env.GEMINI_API_KEY;
     const savedGoogleKey = process.env.GOOGLE_API_KEY;
     process.env.GEMINI_API_KEY = 'should-not-leak';
@@ -578,7 +628,7 @@ describe.each<AcpWorkerKind>(['agy', 'gemini'])('AcpSessionAdapter (%s)', (kind)
   });
 
   test('refuses text-only mode, structural rules, MCP name collisions, and propagates NativeBindingMissingError', async () => {
-    const root = tempHome(['.claude', '.gemini']);
+    const root = tempHome(['.claude', '.gemini', '.grok']);
     const store = new InMemoryExternalSessionStore();
     const { spawn } = fakeAcpSpawn({ FAKE_ACP_KNOWN_SESSIONS: 'only-this-one' });
     const adapter = new AcpSessionAdapter({ kind, store, spawn });

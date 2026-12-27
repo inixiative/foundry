@@ -5744,7 +5744,6 @@ a.thread-ref:hover {
   background: var(--warn-dim);
   color: var(--warn);
 }
-.mode-chip.tone-soon,
 .coming-soon {
   background: var(--accent-dim);
   color: var(--accent);

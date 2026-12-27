@@ -8,7 +8,7 @@ import type { Capability } from './capability';
 // Native harness tools by what they do: one list for Foundry's tool gate and work items, and for
 // Oracle, which reads the same calls out of Archive sessions and never imports Foundry.
 
-/** Shell tools: Claude Code's Bash and its job tools, Codex's shell and exec_command, Antigravity/Gemini CLI's run_command. */
+/** Shell tools: Claude Code's Bash and its job tools, Codex's shell and exec_command, Antigravity/Gemini CLI's run_command, Grok's run_terminal_command. */
 export const SHELL_TOOLS: ReadonlySet<string> = new Set([
   'Bash',
   'BashOutput',
@@ -16,8 +16,11 @@ export const SHELL_TOOLS: ReadonlySet<string> = new Set([
   'shell',
   'exec_command',
   'run_command',
+  'run_terminal_command',
+  'get_command_or_subagent_output',
+  'kill_command_or_subagent',
 ]);
-/** Tools whose path argument is a file the call writes: Claude Code's editors, Codex's patch, Antigravity/Gemini CLI editors. */
+/** Tools whose path argument is a file the call writes: Claude Code's editors, Codex's patch, Antigravity/Gemini CLI and Grok editors. */
 export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'Write',
   'Edit',
@@ -29,8 +32,10 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'write_to_file',
   'replace_file_content',
   'multi_replace_file_content',
+  'search_replace',
+  'write',
 ]);
-/** Local file/directory read and search tools across Claude Code, Codex, Antigravity, and Gemini CLI. */
+/** Local file/directory read and search tools across Claude Code, Codex, Antigravity, Gemini CLI, and Grok. */
 export const READ_TOOLS: ReadonlySet<string> = new Set([
   'Read',
   'NotebookRead',
@@ -40,6 +45,7 @@ export const READ_TOOLS: ReadonlySet<string> = new Set([
   'read_file',
   'view_file',
   'list_dir',
+  'grep',
   'grep_search',
   'find_by_name',
 ]);
@@ -56,6 +62,7 @@ export const SEARCH_TOOLS: ReadonlySet<string> = new Set([
   'Grep',
   'WebSearch',
   'ToolSearch',
+  'grep',
   'grep_search',
   'find_by_name',
   'search_web',
@@ -72,6 +79,8 @@ export const TOOL_PATH_KEYS = [
   'DirectoryPath',
   'SearchPath',
   'SearchDirectory',
+  'target_file',
+  'target_directory',
 ] as const;
 
 /** Trimmed, non-empty, deduplicated local paths named in a tool call's input. */

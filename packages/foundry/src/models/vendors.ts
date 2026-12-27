@@ -42,11 +42,6 @@ type VendorConfig = { vendors?: VendorSettingsMap };
 
 const vendorById = new Map(MODEL_VENDORS.map((vendor) => [vendor.id, vendor]));
 
-/** Whether a vendor's mode can run at all: a transport exists for it. */
-export function modeAvailable(vendor: ModelVendor, mode: ProviderMode): boolean {
-  return !!vendorModeProvider(vendor, mode);
-}
-
 /** Every vendor at its registry default: a mode is on when its provider is enabled by default. */
 export function vendorSettingsFromRegistry(): VendorSettingsMap {
   return Object.fromEntries(
@@ -94,7 +89,7 @@ export function mergeVendorSettings(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Refuses unknown vendors, a mode the vendor does not have, a coming-soon mode switched on, and malformed fields. */
+/** Refuses unknown vendors, a mode the vendor does not have, and malformed fields. */
 export function validateVendorSettings(vendors: unknown): void {
   if (!isRecord(vendors)) throw Error('vendors must be an object keyed by vendor id');
   for (const [id, settings] of Object.entries(vendors)) {
@@ -119,10 +114,6 @@ export function validateVendorSettings(vendors: unknown): void {
       for (const key of Object.keys(value))
         if (!allowed.includes(key))
           throw Error(`${at}.${mode}.${key} is not a ${mode} setting (${allowed.join(', ')})`);
-      if (mode === 'subscription' && value.enabled && !modeAvailable(vendor, mode))
-        throw Error(
-          `${vendor.label} subscription mode is coming soon: Foundry has no transport for it yet`,
-        );
       if (mode === 'subscription' && value.contextBudget !== undefined) {
         if (vendorModeProvider(vendor, mode) !== 'claude-code')
           throw Error(`${at}.subscription.contextBudget applies to Claude Code only`);

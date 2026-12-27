@@ -4,7 +4,7 @@
  * @partOf primitive:vcr
  */
 // Foundry's freshness policy wrapper over @inixiative/vcr/freshness: binds Foundry's scrubber,
-// daemon PATH / MUSE_NO_AUTO_UPDATE version probes, and legacy top-level `recorded.agentSession`
+// daemon PATH / NO_CLI_UPDATES version probes, and legacy top-level `recorded.agentSession`
 // checks on existing committed cassettes.
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -24,6 +24,7 @@ import {
   PENDING_CASSETTE_SUFFIX,
   policyPathForDirectory,
 } from '@inixiative/vcr/freshness';
+import { NO_CLI_UPDATES } from '../daemon/agent-clis';
 import { findLeaks, foundryScrubber } from './scrub';
 import type { Fixture } from './vcr';
 
@@ -51,7 +52,7 @@ export const cassettes = (fixturesDir: string): string[] =>
 export const installedVersions = (clis: readonly string[]): Promise<Record<string, string>> =>
   fetchInstalledVersions(clis, {
     pathEnv: process.env.FOUNDRY_VCR_PATH,
-    env: { MUSE_NO_AUTO_UPDATE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' },
+    env: NO_CLI_UPDATES,
   });
 
 const AGENT_SESSION_PKG = '@inixiative/agent-session';

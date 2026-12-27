@@ -964,13 +964,13 @@ function validateProjectCapacity(config: FoundryConfig, project: ProjectSettings
       `Project ${project.id} uses Kingdom capacity: set kingdomCapacity { kingdom, signetId }`,
     );
   selectKingdomIntegration(config.kingdomIntegrations, capacity.kingdom);
-  // Kingdom pools hold subscription logins: Claude Code, Codex and Muse Code only.
+  // Kingdom pools hold subscription logins: Claude Code, Codex, Muse Code and Grok only.
   const worker = project.defaults?.provider ?? config.defaults.provider;
   if (
     !subscriptionWorker(worker) ||
     !subscriptionRuntimeSchema.safeParse(SUBSCRIPTION_WORKERS[worker]).success
   )
-    throw Error('Kingdom capacity requires a Claude Code, Codex or Muse Code default worker');
+    throw Error('Kingdom capacity requires a Claude Code, Codex, Muse Code or Grok default worker');
 }
 
 /** Each pool setting is well formed and prefers one of its runtime's logins. */

@@ -38,6 +38,7 @@ test('each subscription login is probed in its own home; a Kingdom pool and API 
     },
     agy: async () => undefined,
     'gemini-cli': async () => undefined,
+    grok: async () => undefined,
   };
   const limits = await providerLimits(
     [

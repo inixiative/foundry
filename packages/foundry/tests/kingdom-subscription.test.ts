@@ -54,7 +54,7 @@ const setupToken = `sk-ant-oat01-${'a'.repeat(40)}`;
 const museToken = `muse-${'m'.repeat(40)}`;
 
 async function kingdomWithLogin(
-  runtime: 'claude' | 'codex' | 'muse',
+  runtime: 'claude' | 'codex' | 'muse' | 'grok',
   userClaudeDirectory?: string,
   userCodexDirectory?: string,
   {
@@ -94,7 +94,7 @@ async function kingdomWithLogin(
           authentication: 'subscription',
           expiresAt: new Date(Date.now() + 3600000).toISOString(),
           gatewayPath: isProxied
-            ? `/api/v1/access/gateway/${bindingId}${runtime === 'codex' ? '/v1' : ''}`
+            ? `/api/v1/access/gateway/${bindingId}${['codex', 'grok'].includes(runtime) ? '/v1' : ''}`
             : '/api/v1/access/releaseSubscription',
         };
       if (action === 'renewRun') return { secret: runToken };
@@ -201,8 +201,8 @@ test('a Kingdom-capacity Claude thread runs on its run token in one config dir p
   expect(() => again.launch(['claude', '--settings', '{}'], {})).toThrow('override refused');
 });
 
-test('a released Claude or Codex login is refused', async () => {
-  for (const runtime of ['claude', 'codex'] as const) {
+test('a released Claude, Codex or Grok login is refused', async () => {
+  for (const runtime of ['claude', 'codex', 'grok'] as const) {
     const { auth, calls } = await kingdomWithLogin(runtime, undefined, undefined, {
       isProxied: false,
     });
@@ -275,6 +275,9 @@ const stray = {
   META_API_KEY: 'stray',
   GEMINI_API_KEY: 'stray',
   CLOUD_CODE_URL: 'https://stray.example',
+  AGENT_GATEWAY_TOKEN: 'stray',
+  XAI_API_KEY: 'stray',
+  GROK_MODELS_BASE_URL: 'https://stray.example',
 };
 
 test('the environment bound reaches the CLI with all a Kingdom launch set, and none of the machine’s own secrets', async () => {
@@ -287,9 +290,15 @@ test('the environment bound reaches the CLI with all a Kingdom launch set, and n
     ],
     codex: ['FOUNDRY_GATEWAY_TOKEN'],
     muse: [],
+    grok: ['AGENT_GATEWAY_TOKEN', 'GROK_DISABLE_AUTOUPDATER'],
   };
-  const home = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', muse: 'XDG_CONFIG_HOME' };
-  for (const runtime of ['claude', 'codex', 'muse'] as const) {
+  const home = {
+    claude: 'CLAUDE_CONFIG_DIR',
+    codex: 'CODEX_HOME',
+    muse: 'XDG_CONFIG_HOME',
+    grok: 'GROK_HOME',
+  };
+  for (const runtime of ['claude', 'codex', 'muse', 'grok'] as const) {
     const user = await temporary();
     const { auth, kingdom, bindingId } = await kingdomWithLogin(runtime, user, user, {
       userConfigDirectory: user,
@@ -311,8 +320,48 @@ test('the environment bound reaches the CLI with all a Kingdom launch set, and n
       expect(bound.CLAUDE_CODE_OAUTH_TOKEN).toBe(runToken);
     }
     if (runtime === 'codex') expect(bound.FOUNDRY_GATEWAY_TOKEN).toBe(runToken);
+    if (runtime === 'grok') expect(bound.AGENT_GATEWAY_TOKEN).toBe(runToken);
     launch.release();
   }
+});
+
+test('each Grok thread has its own home on a login: its run’s address and the thread’s own model and effort in the config, its token only in the environment', async () => {
+  const { directory, auth, bindingId, loginId, kingdom } = await kingdomWithLogin('grok');
+  const homes = new Set<string>();
+  for (const [threadId, session] of [
+    ['thread-1', { model: 'grok-4.6', effort: 'xhigh' }],
+    ['thread-2', undefined],
+  ] as const) {
+    const launch = await auth.prepare(threadId, 'grok');
+    const { argv, env } = launch.launch(
+      ['grok', 'agent', 'stdio'],
+      { HOME: '/home/me', XAI_API_KEY: 'stray', GROK_HOME: '/stray' },
+      undefined,
+      session,
+    );
+    expect(argv).toEqual(['grok', 'agent', 'stdio']);
+    expect(env.HOME).toBe('/home/me');
+    expect(env.XAI_API_KEY).toBeUndefined();
+    expect(env.GROK_HOME).toStartWith(join(directory, 'subscriptions', loginId, 'grok'));
+    homes.add(env.GROK_HOME!);
+    const config = Bun.TOML.parse(await readFile(join(env.GROK_HOME!, 'config.toml'), 'utf8'));
+    expect(config).toMatchObject({
+      model: {
+        [session?.model ?? 'claude-opus-5-5']: {
+          base_url: `${kingdom.url}/api/v1/access/gateway/${bindingId}/v1`,
+          env_key: 'AGENT_GATEWAY_TOKEN',
+          ...(session ? { reasoning_efforts: [{ value: session.effort, default: true }] } : {}),
+        },
+      },
+    });
+    expect(JSON.stringify(config)).not.toContain(runToken);
+    launch.release();
+    // A later launch of the thread finds the sessions Grok keeps in its home.
+    const again = await auth.prepare(threadId, 'grok');
+    expect(again.launch(['grok'], {}).env.GROK_HOME).toBe(env.GROK_HOME);
+    again.release();
+  }
+  expect(homes.size).toBe(2);
 });
 
 test('a Gemini thread gets no Kingdom run, and its own login launches without the machine’s secrets', async () => {

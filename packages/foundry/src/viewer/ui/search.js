@@ -49,6 +49,7 @@ const SESSION_SOURCES = {
   muse: 'A Muse session',
   agy: 'An Antigravity session',
   'gemini-cli': 'A Gemini CLI session',
+  grok: 'A Grok session',
 };
 
 /**

@@ -98,11 +98,11 @@ test('the profile name and vendors are settings edits', async () => {
   });
   await call('PATCH', '/api/settings/vendors', { openai: { api: { baseUrl: null } } });
   expect(configStore.config.vendors.openai!.api).toEqual({ enabled: true });
-  const soon = await call('PATCH', '/api/settings/vendors', {
-    xai: { subscription: { enabled: true } },
+  const missing = await call('PATCH', '/api/settings/vendors', {
+    deepseek: { subscription: { enabled: true } },
   });
-  expect(soon.status).toBe(400);
-  expect(soon.body.error).toContain('coming soon');
+  expect(missing.status).toBe(400);
+  expect(missing.body.error).toContain('DeepSeek has no subscription mode');
   expect(
     (await call('PATCH', '/api/settings/vendors', { google: { subscription: { enabled: true } } }))
       .status,

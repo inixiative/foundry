@@ -44,7 +44,7 @@ bun run start
 
 ### Threads, worktrees, and native workers
 
-Each thread is one line of work with its own context stack, append-only journal, worker choice, and git worktree assignment. You choose a subscription worker per thread or project default from five supported CLIs (`claude-code` runs `claude`, `codex` runs `codex`, `muse` runs `muse`, `agy` runs Antigravity's `agy`, and `gemini-cli` runs `gemini`), using the logins already on your machine with no API key required.
+Each thread is one line of work with its own context stack, append-only journal, worker choice, and git worktree assignment. You choose a subscription worker per thread or project default from six supported CLIs (`claude-code` runs `claude`, `codex` runs `codex`, `muse` runs `muse`, `agy` runs Antigravity's `agy`, `gemini-cli` runs `gemini`, and `grok` runs `grok`), using the logins already on your machine with no API key required.
 
 - **Git worktree isolation:** Each thread gets its own git worktree using the project's worktree mode, so parallel threads never share a working directory. You can recreate a released worktree from the thread without destroying existing checkouts.
 - **Subagent thread tree:** Subagents spawned by Claude Code or Codex become observed child nodes under the parent thread and are captured into Archive linked to that parent ([docs/THREAD-TREE.md](docs/THREAD-TREE.md)).
@@ -159,7 +159,7 @@ The agent then uses the secret through two local MCP tools without ever reading 
 
 ### MCP bridge, ACP hosts, and shared threads
 
-- **Local MCP bridge:** Main threads on Claude Code, Codex, Antigravity, and Gemini CLI receive Foundry's local MCP tools: plans (`set_plan`, `get_plan`, `clear_plan`), execution loops (`set_loop`, `loop_round`, `stop_loop`), thread management (`fork_thread`, `rename_thread`, `set_status`, `set_artifact`, `foundry_threads`), schedules (`set_schedule`, `list_schedules`, `remove_schedule`), secrets (`secret_scratch`, `secret_pipe`), and conversation controls. Feedback threads also receive `feedback_inbox`, `feedback_item`, and `feedback_status`. Muse Code threads run without the MCP bridge because Muse sessions do not yet support session MCP.
+- **Local MCP bridge:** Main threads on Claude Code, Codex, Antigravity, Gemini CLI, and Grok receive Foundry's local MCP tools: plans (`set_plan`, `get_plan`, `clear_plan`), execution loops (`set_loop`, `loop_round`, `stop_loop`), thread management (`fork_thread`, `rename_thread`, `set_status`, `set_artifact`, `foundry_threads`), schedules (`set_schedule`, `list_schedules`, `remove_schedule`), secrets (`secret_scratch`, `secret_pipe`), and conversation controls. Feedback threads also receive `feedback_inbox`, `feedback_item`, and `feedback_status`. Muse Code threads run without the MCP bridge because Muse sessions do not yet support session MCP.
 - **ACP hosts (`foundry-acp`):** Runs as a stdio ACP agent (`bun run acp` or installed `foundry-acp`) so Paseo, T3 Code, and Zed drive the same daemon, thread tree, approvals, and Archive capture as the viewer. Pass `--permission-mode <default|acceptEdits|plan|bypassPermissions>` to set a default session mode for hosts that do not send one ([docs/reference/FOUNDRY-ACP.md](docs/reference/FOUNDRY-ACP.md)).
 - **Shared threads:** Conversations wrap a main thread with floor modes, conch handoff, and per-member tool limits enforced through Kingdom ([docs/reference/CONVERSATIONS.md](docs/reference/CONVERSATIONS.md)).
 

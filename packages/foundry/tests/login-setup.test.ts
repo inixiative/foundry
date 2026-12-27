@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { writePrivateJson } from '../src/client/private-file';
 import { isFoundryLogin } from '../src/providers/default-profiles';
+import type { SubscriptionRuntime } from '../src/providers/kingdom-client';
 import {
   type KingdomInstallationConnections,
   kingdomIntegrationId,
@@ -329,7 +330,7 @@ test('POST /api/kingdom/logins/upload pushes existing Foundry Claude setup-token
   const upload = async (
     _dir: string,
     _integration: { url: string; integrationId: string },
-    runtime: 'claude' | 'codex' | 'muse',
+    runtime: SubscriptionRuntime,
     login: { accessToken: string; refreshToken?: string; idToken?: string },
     name?: string,
   ) => {

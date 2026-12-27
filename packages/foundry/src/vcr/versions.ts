@@ -4,13 +4,14 @@
  * @partOf primitive:vcr
  */
 // Foundry version probes delegating to @inixiative/vcr/freshness with FOUNDRY_VCR_PATH and
-// MUSE_NO_AUTO_UPDATE=1 so probes resolve on the daemon PATH and never trigger self-updates.
+// NO_CLI_UPDATES so probes resolve on the daemon PATH and never trigger self-updates.
 import {
   compareVersions,
   fetchCliVersion,
   fetchHttpVersion,
   type HttpVersionOptions,
 } from '@inixiative/vcr/freshness';
+import { NO_CLI_UPDATES } from '../daemon/agent-clis';
 
 export { compareVersions };
 
@@ -26,8 +27,7 @@ export const cliVersion = (cmd: string, opts: CliVersionOptions = {}): Promise<s
     args,
     regex: opts.regex,
     pathEnv: process.env.FOUNDRY_VCR_PATH,
-    // Muse and Antigravity launchers update themselves on a run unless told not to; a probe never moves a CLI.
-    env: { MUSE_NO_AUTO_UPDATE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' },
+    env: NO_CLI_UPDATES,
   });
 };
 

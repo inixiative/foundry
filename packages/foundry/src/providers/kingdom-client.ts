@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 
 /** The native harnesses whose subscription logins Kingdom holds. */
-export const subscriptionRuntimeSchema = z.enum(['claude', 'codex', 'muse']);
+export const subscriptionRuntimeSchema = z.enum(['claude', 'codex', 'muse', 'grok']);
 export type SubscriptionRuntime = z.infer<typeof subscriptionRuntimeSchema>;
 export const kingdomSelectionSchema = z
   .object({
@@ -131,8 +131,8 @@ export class KingdomClient {
         ...(spreadId ? { spreadId } : {}),
       }),
     );
-    const gatewayPath = `/api/v1/access/gateway/${run.id}${run.runtime === 'codex' ? '/v1' : ''}`;
-    // why: Claude and Codex always call Kingdom's gateway; only Muse still runs on a released login.
+    const gatewayPath = `/api/v1/access/gateway/${run.id}${run.runtime === 'codex' || run.runtime === 'grok' ? '/v1' : ''}`;
+    // why: every login but Muse's is called through Kingdom's gateway; Muse still runs on a released login.
     const isKingdoms =
       run.gatewayPath === gatewayPath ||
       (run.runtime === 'muse' && run.authentication === 'subscription' && isReleasedRun(run));

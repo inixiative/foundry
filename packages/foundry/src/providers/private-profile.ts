@@ -6,7 +6,7 @@
 import { lstatSync, mkdirSync, readlinkSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { writePrivateFile } from '../client/private-file';
-import { isDefaultProfile } from './default-profiles';
+import { isDefaultProfile, OWN_LOGIN_LABELS } from './default-profiles';
 import type { NativeRuntime } from './native-authentication';
 
 /** An owned private (0700) real directory; nothing about its contents. */
@@ -87,16 +87,18 @@ export function assertProfile(directory: string, runtime: NativeRuntime): void {
       return;
     }
     assertUserProfile(directory);
-  } else if (runtime === 'muse')
+    return;
+  }
+  if (runtime === 'muse')
     throw Error(
       "A Muse Code login is the user's own default profile; other Muse profiles are not supported yet",
     );
-  else if (runtime === 'agy' || runtime === 'gemini') {
-    const label = runtime === 'agy' ? 'Antigravity' : 'Gemini CLI';
+  const label = OWN_LOGIN_LABELS[runtime];
+  if (label)
     throw Error(
-      `A ${label} login is the user's own default profile; other ${label} profiles are not supported yet`,
+      `${label} runs on the user's own default profile; other ${label} profiles are not supported yet`,
     );
-  } else assertPrivateProfile(directory);
+  assertPrivateProfile(directory);
 }
 
 export function writeProfileConfiguration(directory: string, path: string, content: string): void {
