@@ -56,7 +56,7 @@
     "prisma": "^7.10.1",
     "typescript": "6.0.3",
     "@biomejs/biome": "2.5.2",
-    "@inixiative/config": "^0.5.363",
+    "@inixiative/config": "^0.5.364",
     "lefthook": "2.1.9",
     "@inixiative/atlas": "^0.6.0"
   },
