@@ -5,11 +5,10 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  buildShapedLiftPatterns,
   contextSecretHits,
   SECRET_REFERENCE_PATTERN,
-  SHAPED_SECRETS,
-  scrubSecrets as scrubBaseSecrets,
+  SHAPED_SECRET_PATTERNS,
+  scrubSecrets,
 } from '@inixiative/secret-scratch';
 
 // The Prospector's correction detection (moved from Oracle's session miner), shared by Oracle's
@@ -264,44 +263,7 @@ export function extractCorrections(
   return { corrections, secretsScrubbed };
 }
 
-/**
- * inixiative-specific credentials layered onto `@inixiative/secret-scratch`'s `SHAPED_SECRETS`.
- * Specific enough that a match is a secret: Foundry lifts these even when the person forgot `$$`
- * (FEAT-005).
- */
-const INIXIATIVE_SECRET_SHAPES: ReadonlyArray<readonly [RegExp, string]> = [
-  // Kingdom's run, refresh and Signet access tokens: the prefix and exactly 43 base64url characters.
-  [/\bkingdom_(?:run_|refresh_)?[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, '[REDACTED:kingdom-token]'],
-  // API tokens Kingdom, template and Tribe issue: `<environment>_<owner model>_<48 hex>`.
-  [
-    /\b(?:local|pr|staging|prod|test)_(?:user|org|orgUser|space|spaceUser|integration)_[0-9a-f]{48}\b/g,
-    '[REDACTED:api-token]',
-  ],
-];
-
-/**
- * The shaped credentials safe to lift from a message the person forgot to mark:
- * `@inixiative/secret-scratch`'s built-in shapes plus inixiative's own tokens, built via
- * `buildShapedLiftPatterns` so each gets fresh regex instances, word-boundary guards, and digit
- * requirements on loose prefixes.
- */
-export const SHAPED_SECRET_PATTERNS: readonly RegExp[] = buildShapedLiftPatterns([
-  ...INIXIATIVE_SECRET_SHAPES,
-  ...SHAPED_SECRETS,
-]);
-
-export { contextSecretHits, SECRET_REFERENCE_PATTERN };
-
-/** Replace credential-shaped substrings. Transcripts are exactly where leaked keys live. */
-export function scrubSecrets(
-  text: string,
-  extraShapes: ReadonlyArray<readonly [RegExp, string]> = [],
-): { text: string; hits: number } {
-  return scrubBaseSecrets(
-    text,
-    extraShapes.length ? [...extraShapes, ...INIXIATIVE_SECRET_SHAPES] : INIXIATIVE_SECRET_SHAPES,
-  );
-}
+export { contextSecretHits, SECRET_REFERENCE_PATTERN, SHAPED_SECRET_PATTERNS, scrubSecrets };
 
 /** FEEDBACK-LOG's tags plus process: the closed list feedback items and repeat rules are tagged with. */
 export const FEEDBACK_TAGS = [
