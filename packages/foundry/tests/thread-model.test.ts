@@ -45,7 +45,7 @@ const fixture = () => {
 test('a new thread pins the alias its settings name to the id it points to now', () => {
   const config = defaultConfig();
   config.defaults = { ...config.defaults, provider: 'claude-code', model: 'opus' };
-  expect(defaultThreadModel(config)).toEqual({ id: 'claude-opus-5-5', alias: 'opus' });
+  expect(defaultThreadModel(config)).toEqual({ id: 'claude-opus-5-6', alias: 'opus' });
   config.defaults.model = 'claude-fable-5-2';
   expect(defaultThreadModel(config)).toEqual({ id: 'claude-fable-5-2' });
 });

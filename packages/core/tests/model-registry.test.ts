@@ -172,8 +172,8 @@ describe('aliases and retirement', () => {
         expect(target?.aliasOf).toBeUndefined();
         expect(target?.family).toBe(model.family!);
       }
-    expect(resolveModelAliasToModelId('claude-code', 'opus')).toBe('claude-opus-5-5');
-    expect(resolveModelAliasToModelId('claude-code', 'sonnet')).toBe('claude-sonnet-5-5');
+    expect(resolveModelAliasToModelId('claude-code', 'opus')).toBe('claude-opus-5-6');
+    expect(resolveModelAliasToModelId('claude-code', 'sonnet')).toBe('claude-sonnet-5-6');
     expect(resolveModelAliasToModelId('claude-code', 'claude-fable-5-1')).toBe('claude-fable-5-1');
     expect(resolveModelAliasToModelId('codex', 'not-listed')).toBe('not-listed');
   });
@@ -373,11 +373,13 @@ describe('Google ACP subscription harnesses (Antigravity and Gemini CLI)', () =>
 
 describe('Model speed / fast mode registry metadata', () => {
   test('exposes speed tiers only for models that support fast mode or service tiers', () => {
-    // Claude Code: Opus & Fable 5.2 support fast mode; Sonnet, Haiku, and Fable 5.1 do not.
+    // Claude Code: Opus 5.5 & Fable 5.2 support fast mode; Opus 5.6, Sonnet, Haiku, and Fable 5.1 do not.
     expect(modelSpeeds('claude-code', 'claude-opus-5-5')).toEqual(['standard', 'fast']);
-    expect(modelSpeeds('claude-code', 'opus')).toEqual(['standard', 'fast']);
+    expect(modelSpeeds('claude-code', 'claude-opus-5-6')).toEqual([]);
+    expect(modelSpeeds('claude-code', 'opus')).toEqual([]);
     expect(modelSpeeds('claude-code', 'claude-fable-5-2')).toEqual(['standard', 'fast']);
     expect(modelSpeeds('claude-code', 'fable')).toEqual(['standard', 'fast']);
+    expect(modelSpeeds('claude-code', 'claude-sonnet-5-6')).toEqual([]);
     expect(modelSpeeds('claude-code', 'claude-sonnet-5-5')).toEqual([]);
     expect(modelSpeeds('claude-code', 'claude-haiku-5-5')).toEqual([]);
     expect(modelSpeeds('claude-code', 'claude-fable-5-1')).toEqual([]);

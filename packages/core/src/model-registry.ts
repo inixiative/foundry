@@ -149,7 +149,7 @@ export interface FoundryModelInfo {
   runtimeKind: RuntimeKind;
   /**
    * This id is the CLI's moving alias for another model in the same provider (Claude Code's `opus`
-   * is `claude-opus-5-5` today). A thread stores the id the alias points to, never the alias, so a
+   * is `claude-opus-5-6` today). A thread stores the id the alias points to, never the alias, so a
    * new release behind the alias never moves a working thread: only retirement does (Aron, 2026-11-15).
    */
   aliasOf?: string;
@@ -391,25 +391,24 @@ export const MODEL_REGISTRY: Record<string, FoundryProviderInfo> = {
       },
       {
         id: 'opus',
-        label: 'Opus 5.5',
+        label: 'Opus 5.6',
         tier: 'powerful',
         costTier: 'high',
         contextWindow: 1_000_000,
         runtimeKind: 'native-harness',
-        aliasOf: 'claude-opus-5-5',
+        aliasOf: 'claude-opus-5-6',
         family: 'opus',
         capabilities: POWERFUL_REASONING,
         reasoning: CLAUDE_REASONING,
-        speed: FAST_MODE_SPEED,
       },
       {
         id: 'sonnet',
-        label: 'Sonnet 5.5',
+        label: 'Sonnet 5.6',
         tier: 'standard',
         costTier: 'medium',
         contextWindow: 1_000_000,
         runtimeKind: 'native-harness',
-        aliasOf: 'claude-sonnet-5-5',
+        aliasOf: 'claude-sonnet-5-6',
         family: 'sonnet',
         capabilities: STANDARD_REASONING,
         reasoning: CLAUDE_REASONING,
@@ -427,6 +426,17 @@ export const MODEL_REGISTRY: Record<string, FoundryProviderInfo> = {
         notes: "Foundry's decision model; the CLI reports this id as the served model.",
       },
       {
+        id: 'claude-opus-5-6',
+        family: 'opus',
+        label: 'Opus 5.6',
+        tier: 'powerful',
+        costTier: 'high',
+        contextWindow: 1_000_000,
+        runtimeKind: 'native-harness',
+        capabilities: POWERFUL_REASONING,
+        reasoning: CLAUDE_REASONING,
+      },
+      {
         id: 'claude-opus-5-5',
         family: 'opus',
         label: 'Opus 5.5',
@@ -437,6 +447,17 @@ export const MODEL_REGISTRY: Record<string, FoundryProviderInfo> = {
         capabilities: POWERFUL_REASONING,
         reasoning: CLAUDE_REASONING,
         speed: FAST_MODE_SPEED,
+      },
+      {
+        id: 'claude-sonnet-5-6',
+        family: 'sonnet',
+        label: 'Sonnet 5.6',
+        tier: 'standard',
+        costTier: 'medium',
+        contextWindow: 1_000_000,
+        runtimeKind: 'native-harness',
+        capabilities: STANDARD_REASONING,
+        reasoning: CLAUDE_REASONING,
       },
       {
         id: 'claude-sonnet-5-5',
@@ -524,6 +545,17 @@ export const MODEL_REGISTRY: Record<string, FoundryProviderInfo> = {
         notes: 'Thinking is always on; steer with effort.',
       },
       {
+        id: 'claude-opus-5-6',
+        label: 'Claude Opus 5.6',
+        tier: 'powerful',
+        costTier: 'high',
+        contextWindow: 1_000_000,
+        maxOutputTokens: 128_000,
+        runtimeKind: 'api',
+        capabilities: POWERFUL_REASONING,
+        reasoning: CLAUDE_REASONING,
+      },
+      {
         id: 'claude-opus-5-5',
         label: 'Claude Opus 5.5',
         tier: 'powerful',
@@ -546,6 +578,17 @@ export const MODEL_REGISTRY: Record<string, FoundryProviderInfo> = {
         capabilities: POWERFUL_REASONING,
         reasoning: CLAUDE_REASONING,
         speed: FAST_MODE_SPEED,
+      },
+      {
+        id: 'claude-sonnet-5-6',
+        label: 'Claude Sonnet 5.6',
+        tier: 'standard',
+        costTier: 'medium',
+        contextWindow: 1_000_000,
+        maxOutputTokens: 128_000,
+        runtimeKind: 'api',
+        capabilities: STANDARD_REASONING,
+        reasoning: CLAUDE_REASONING,
       },
       {
         id: 'claude-sonnet-5-5',

@@ -22,7 +22,7 @@ import { type AgentSettingsConfig, defaultConfig, type FoundryConfig } from '../
  */
 
 const base = MODEL_REGISTRY['claude-code'] as FoundryProviderInfo;
-const opus = base.models.find((model) => model.id === 'claude-opus-5-5') as FoundryModelInfo;
+const opus = base.models.find((model) => model.id === 'claude-opus-5-6') as FoundryModelInfo;
 const retiredModels: FoundryModelInfo[] = [
   // Retired twice: its successor is retired too, so it moves to the end of the chain.
   {
@@ -35,7 +35,7 @@ const retiredModels: FoundryModelInfo[] = [
     ...opus,
     id: 'claude-opus-5-1',
     label: 'Opus 5.1',
-    retired: { at: '2026-11-01', successor: 'claude-opus-5-5' },
+    retired: { at: '2026-11-01', successor: 'claude-opus-5-6' },
   },
   {
     ...opus,
@@ -83,13 +83,13 @@ const fixture = (model: ThreadMeta['model'], extra: Partial<ThreadMeta> = {}) =>
 test('an open thread on a retired model moves to the end of its successor chain, behind a marker', async () => {
   const { store, thread, succession } = fixture({ id: 'claude-opus-4-9' });
   expect(await succession.beforeTurn(thread, 'turn-1')).toBeNull();
-  expect(thread.meta.model).toEqual({ id: 'claude-opus-5-5' });
+  expect(thread.meta.model).toEqual({ id: 'claude-opus-5-6' });
   expect(store.phasesOf('t', WORKER_SWITCH_PHASE).map((row) => row.record)).toEqual([
     expect.objectContaining({
       from: 'claude-code',
       to: 'claude-code',
       fromModel: 'claude-opus-4-9',
-      toModel: 'claude-opus-5-5',
+      toModel: 'claude-opus-5-6',
       cause: 'retired',
     }),
   ]);
@@ -101,7 +101,7 @@ test('an open thread on a retired model moves to the end of its successor chain,
 test('the alias is kept when it now points to the successor', async () => {
   const { thread, succession } = fixture({ id: 'claude-opus-5-1', alias: 'opus' });
   await succession.beforeTurn(thread, 'turn-1');
-  expect(thread.meta.model).toEqual({ id: 'claude-opus-5-5', alias: 'opus' });
+  expect(thread.meta.model).toEqual({ id: 'claude-opus-5-6', alias: 'opus' });
 });
 
 test('a retired model with no successor refuses the turn and stays', async () => {
@@ -122,7 +122,7 @@ test('a thread revived from archive on a retired model asks, successor first, an
   const turn = succession.beforeTurn(thread, 'turn-1');
   const [prompt] = queue.pending();
   expect(prompt).toMatchObject({ kind: 'choice', threadId: 't', meta: { structural: true } });
-  expect(prompt?.options?.[0]).toMatchObject({ id: 'claude-opus-5-5' });
+  expect(prompt?.options?.[0]).toMatchObject({ id: 'claude-opus-5-6' });
   expect(
     prompt?.options?.some((option) => option.id === 'opus' || option.id === 'claude-opus-5-1'),
   ).toBe(false);
@@ -162,7 +162,7 @@ test('a revive prompt withdrawn (the turn was stopped) refuses, and the next tur
 test('at boot an idle open thread moves; an archived one stays', () => {
   const open = fixture({ id: 'claude-opus-5-1' });
   expect(open.succession.moveIdle(open.thread)).toBe(true);
-  expect(open.thread.meta.model).toEqual({ id: 'claude-opus-5-5' });
+  expect(open.thread.meta.model).toEqual({ id: 'claude-opus-5-6' });
   // A turn still open (cut by the restart) is left for recovery and its own next turn.
   const cut = fixture({ id: 'claude-opus-5-1' });
   cut.store.beginTurn(cut.thread, 'turn-1', 'cut by the restart');
@@ -194,13 +194,13 @@ test('settings naming a retired model move in one update audited as model succes
         path: 'defaults.model',
         provider: 'claude-code',
         from: 'claude-opus-4-9',
-        to: 'claude-opus-5-5',
+        to: 'claude-opus-5-6',
       },
       {
         path: 'agents.old.model',
         provider: 'claude-code',
         from: 'claude-opus-5-1',
-        to: 'claude-opus-5-5',
+        to: 'claude-opus-5-6',
       },
       expect.objectContaining({
         path: 'agents.gone.model',
@@ -222,11 +222,11 @@ test('settings naming a retired model move in one update audited as model succes
       store.config = fn(draft) ?? draft;
     },
   };
-  const { succession } = fixture({ id: 'claude-opus-5-5' });
+  const { succession } = fixture({ id: 'claude-opus-5-6' });
   await succession.succeedSettings(store);
   expect(authors).toEqual([MODEL_SUCCESSION_AUTHOR]);
-  expect(store.config.defaults.model).toBe('claude-opus-5-5');
-  expect(store.config.agents.old?.model).toBe('claude-opus-5-5');
+  expect(store.config.defaults.model).toBe('claude-opus-5-6');
+  expect(store.config.agents.old?.model).toBe('claude-opus-5-6');
   expect(store.config.agents.gone?.model).toBe('claude-ancient');
   // Nothing left to move: no second update.
   await succession.succeedSettings(store);

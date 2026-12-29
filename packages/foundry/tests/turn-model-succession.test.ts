@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 const base = MODEL_REGISTRY['claude-code'] as FoundryProviderInfo;
-const opus = base.models.find((model) => model.id === 'claude-opus-5-5') as FoundryModelInfo;
+const opus = base.models.find((model) => model.id === 'claude-opus-5-6') as FoundryModelInfo;
 const registry: Record<string, FoundryProviderInfo> = {
   ...MODEL_REGISTRY,
   'claude-code': {
@@ -48,10 +48,10 @@ const registry: Record<string, FoundryProviderInfo> = {
       {
         ...opus,
         id: 'claude-opus-5-1',
-        retired: { at: '2026-11-01', successor: 'claude-opus-5-5' },
+        retired: { at: '2026-11-01', successor: 'claude-opus-5-6' },
       },
       { ...opus, id: 'claude-ancient', family: 'ancient', retired: { at: '2026-01-01' } },
-      // Served by the registry, listed below Opus 5.5: an older Opus.
+      // Served by the registry, listed below Opus 5.6: an older Opus.
       { ...opus, id: 'claude-opus-5-3' },
     ],
   },
@@ -111,8 +111,8 @@ test('a turn on a retired model runs on its successor', async () => {
   const accepted = turns.accept({ threadId: 'main', payload: 'A' });
   if (!accepted.ok) throw Error('not accepted');
   await until(() => store.turn(accepted.turnId)?.status === 'completed');
-  expect(ran).toEqual(['A on claude-opus-5-5']);
-  expect(main.meta.model).toEqual({ id: 'claude-opus-5-5' });
+  expect(ran).toEqual(['A on claude-opus-5-6']);
+  expect(main.meta.model).toEqual({ id: 'claude-opus-5-6' });
 });
 
 test('a turn on a retired model with no successor fails with the reason and never runs', async () => {
@@ -206,17 +206,17 @@ test('a turn the CLI refuses because the model does not exist moves the thread u
   if (!accepted.ok) throw Error('not accepted');
   await until(() => store.turn(accepted.turnId)?.status === 'failed');
   expect(store.turn(accepted.turnId)?.error).toBe(
-    'claude-opus-5-3 is unavailable to this CLI login. This thread now runs on claude-opus-5-5; send again.',
+    'claude-opus-5-3 is unavailable to this CLI login. This thread now runs on claude-opus-5-6; send again.',
   );
-  expect(main.meta.model).toEqual({ id: 'claude-opus-5-5' });
+  expect(main.meta.model).toEqual({ id: 'claude-opus-5-6' });
   const next = turns.accept({ threadId: 'main', payload: 'B' });
   if (!next.ok) throw Error('not accepted');
   await until(() => store.turn(next.turnId)?.status === 'completed');
-  expect(ran).toEqual(['A on claude-opus-5-3', 'B on claude-opus-5-5']);
+  expect(ran).toEqual(['A on claude-opus-5-3', 'B on claude-opus-5-6']);
   expect(store.phasesOf('main', WORKER_SWITCH_PHASE).map((row) => row.record)).toEqual([
     expect.objectContaining({
       fromModel: 'claude-opus-5-3',
-      toModel: 'claude-opus-5-5',
+      toModel: 'claude-opus-5-6',
       cause: 'retired',
     }),
   ]);
@@ -236,19 +236,19 @@ test("another executor's missing model never moves the thread", async () => {
 });
 
 test('when the newest of a family is gone, the thread never moves down: it asks for another model', async () => {
-  const { turns, store, main } = daemon('claude-opus-5-5', missingModel('claude-opus-5-5'));
+  const { turns, store, main } = daemon('claude-opus-5-6', missingModel('claude-opus-5-6'));
   const accepted = turns.accept({ threadId: 'main', payload: 'A' });
   if (!accepted.ok) throw Error('not accepted');
   await until(() => store.turn(accepted.turnId)?.status === 'failed');
   expect(store.turn(accepted.turnId)?.error).toContain('Choose another model for this thread');
-  expect(main.meta.model).toEqual({ id: 'claude-opus-5-5' });
+  expect(main.meta.model).toEqual({ id: 'claude-opus-5-6' });
 });
 
 test('a turn failing for another reason keeps its model and its error', async () => {
-  const { turns, store, main } = daemon('claude-opus-5-5', () => Error('plan limit reached'));
+  const { turns, store, main } = daemon('claude-opus-5-6', () => Error('plan limit reached'));
   const accepted = turns.accept({ threadId: 'main', payload: 'A' });
   if (!accepted.ok) throw Error('not accepted');
   await until(() => store.turn(accepted.turnId)?.status === 'failed');
   expect(store.turn(accepted.turnId)?.error).toContain('plan limit reached');
-  expect(main.meta.model).toEqual({ id: 'claude-opus-5-5' });
+  expect(main.meta.model).toEqual({ id: 'claude-opus-5-6' });
 });

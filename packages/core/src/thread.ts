@@ -236,7 +236,7 @@ export interface ThreadSpawn {
 
 /**
  * A thread's model: the id it runs, and the CLI alias it was chosen as, if any
- * (`{ id: 'claude-opus-5-5', alias: 'opus' }`). The alias is a record of the choice; the id runs.
+ * (`{ id: 'claude-opus-5-6', alias: 'opus' }`). The alias is a record of the choice; the id runs.
  */
 export interface ThreadModel {
   id: string;
@@ -322,7 +322,7 @@ export interface ThreadMeta {
   worker?: string;
 
   /**
-   * The model its main session runs, as the id a CLI alias points to (`claude-opus-5-5`, never
+   * The model its main session runs, as the id a CLI alias points to (`claude-opus-5-6`, never
    * `opus`), with the alias it was chosen as. The one source for the thread's model: a changed
    * default applies to new threads only, and after its first turn it changes only by a person's
    * choice or by succession when the model is retired, each marked in the thread.

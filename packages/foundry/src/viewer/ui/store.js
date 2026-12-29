@@ -512,8 +512,8 @@ export function launchLabels(provider, model) {
   };
 }
 /**
- * A model id's display name from the registry ("claude-opus-5-5", or the alias "opus", both read
- * "Opus 5.5"), across every provider; null until the registry loads or for an id it does not know.
+ * A model id's display name from the registry ("claude-opus-5-6", or the alias "opus", both read
+ * "Opus 5.6"), across every provider; null until the registry loads or for an id it does not know.
  */
 export function modelLabel(model, registry = modelRegistry.value) {
   if (!model) return null;
