@@ -91,14 +91,14 @@ async function main() {
       draft.projects = { ...draft.projects, [project.id]: project };
     }
     draft.defaults.provider = 'claude-code';
-    draft.defaults.model = 'claude-opus-5-5';
+    draft.defaults.model = 'claude-opus-5-6';
     draft.layers = {};
     draft.agents = {
       worker: {
         id: 'worker',
         kind: 'executor',
         provider: 'claude-code',
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         prompt: '',
         temperature: 0,
         enabled: true,

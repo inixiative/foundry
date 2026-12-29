@@ -758,7 +758,7 @@ test("the picker's default model is the project's own, and a refused worker with
     defaultModel: string;
   }>;
   // The project's default worker starts on the project's model; another worker on its own default.
-  expect(workers.find((w) => w.id === 'claude-code')?.defaultModel).toBe('claude-sonnet-5-5');
+  expect(workers.find((w) => w.id === 'claude-code')?.defaultModel).toBe('claude-sonnet-5-6');
   expect(workers.find((w) => w.id === 'codex')?.defaultModel).toBe('gpt-6.2-astra');
   const refused = await call('POST', '/api/threads', {
     projectId: 'claude',

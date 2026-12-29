@@ -174,7 +174,7 @@ When debugging:
 | Flow role | Model Tier | Examples | Why |
 |-----------|-----------|----------|-----|
 | Domain advising | Chorus's | The hosted Chorus chooses its layers' models | Small context, structured output |
-| Execution | Capable | Whatever the native CLI runs (Opus 5.5, Fable 5.2) | The real work |
+| Execution | Capable | Whatever the native CLI runs (Opus 5.6, Fable 5.2) | The real work |
 | On-demand context (MCP) | None | Programmatic; `foundry_conventions` and `foundry_check_in` ask the hosted Chorus | Cache lookup + formatting |
 | Correctness checking | Chorus's | The hosted Chorus chooses its layers' models | Narrow slice, yes/no + pointer |
 | Signal reconciliation | None | Programmatic | Reducer logic |
