@@ -36,10 +36,10 @@
         "uuidv7": "^1.0.2",
       },
       "devDependencies": {
-        "@inixiative/archive": "^0.38.14",
+        "@inixiative/archive": "^0.39.0",
       },
       "peerDependencies": {
-        "@inixiative/archive": "^0.38.1",
+        "@inixiative/archive": "^0.39.0",
       },
       "optionalPeers": [
         "@inixiative/archive",
@@ -51,7 +51,7 @@
       "dependencies": {
         "@hono/bun": "^1.0.2",
         "@inixiative/agent-session": "^0.39.0",
-        "@inixiative/archive": "^0.38.2",
+        "@inixiative/archive": "^0.39.0",
         "@inixiative/atlas": "^0.6.0",
         "@inixiative/config": "^0.5.300",
         "@inixiative/field-map": "^0.4.1",
@@ -170,7 +170,7 @@
 
     "@inixiative/api-client": ["@inixiative/api-client@0.3.0", "", {}, "sha512-rRJHZR062sPJBY7r+H4Vk1nDNn2uvGP2XeorQWtaqtk2OlhH5+h/2Jmh2FG4LhwPU4+Lbycs1a2XK4T2lEyPiQ=="],
 
-    "@inixiative/archive": ["@inixiative/archive@0.38.14", "", { "dependencies": { "@bufbuild/protobuf": "2.17.0", "@inixiative/agent-session": "^0.39.0", "@inixiative/secret-scratch": "^0.1.2", "@inixiative/signet": "^0.38.5", "@prisma/client": "^6.6.0", "js-tiktoken": "1.0.21", "prisma": "^6.6.0", "zod": "^4.6.7" }, "bin": { "archive": "src/cli.ts" } }, "sha512-ONCEoLLCnNAcfISjODUAhNTB8Zs0N9tU9CByWrXeA6Dcs15fPhPxP4vGL6ZVvgFVbBBzXXbA+Do7xg1fhduC/g=="],
+    "@inixiative/archive": ["@inixiative/archive@0.39.0", "", { "dependencies": { "@bufbuild/protobuf": "2.17.0", "@inixiative/agent-session": "^0.39.0", "@inixiative/secret-scratch": "^0.1.2", "@inixiative/signet": "^0.38.5", "@prisma/client": "^6.6.0", "js-tiktoken": "1.0.21", "prisma": "^6.6.0", "zod": "^4.6.7" }, "bin": { "archive": "src/cli.ts" } }, "sha512-liTVoRG+W5/XDwr4LPCyoUUm4f5vkvKkLJ10oW5WKTN4ul6Lm2tjtFPJCnl9757Jv9mH0cPXPKgqSlLvrd0w7Q=="],
 
     "@inixiative/atlas": ["@inixiative/atlas@0.6.0", "", { "dependencies": { "@inixiative/json-rules": "^4.9.3" }, "bin": { "atlas": "bin/atlas.ts" } }, "sha512-P3qETqJZaW0ciX6Y4Xb9zuGQ/zsbQdJkzVCcSUABwtEGDotVzhZyYoX2HRWunj28jXKPTTQGiBmBjJuslx8OLA=="],
 
