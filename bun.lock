@@ -50,7 +50,7 @@
       "version": "0.5.37",
       "dependencies": {
         "@hono/bun": "^1.0.2",
-        "@inixiative/agent-session": "^0.38.2",
+        "@inixiative/agent-session": "^0.39.0",
         "@inixiative/archive": "^0.38.2",
         "@inixiative/atlas": "^0.6.0",
         "@inixiative/config": "^0.5.300",
@@ -166,7 +166,7 @@
 
     "@hono/node-server": ["@hono/node-server@2.1.8", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-jdf7FHh6A1lzjpHHQUgxsg2GeER2vMetnAOfeActzcoli6jamlK+NAwL6Dsr5Fl3BS3tYUQzCdtZjU8Qxv7bEA=="],
 
-    "@inixiative/agent-session": ["@inixiative/agent-session@0.38.2", "", { "dependencies": { "@inixiative/json-rules": "^4.17.0", "@inixiative/secret-scratch": "^0.1.2", "@muse-code/sdk": "1.5.5", "zod": "4.6.7" } }, "sha512-gSMKLLUZ605ddIqK4H/HXHBit4hmShZWozqiGf5n32c844LdHoSsXRjsnMNRsES+Wdu//NgLrYZ3svJfhP1oaA=="],
+    "@inixiative/agent-session": ["@inixiative/agent-session@0.39.0", "", { "dependencies": { "@inixiative/json-rules": "^4.17.0", "@inixiative/secret-scratch": "^0.1.2", "@muse-code/sdk": "1.5.5", "zod": "4.6.7" } }, "sha512-rh8oOtCa4B3cJtIDRrenkyraRdR9GBslVoc06eHM5kpGOAbTei4/mO5bm7kzTCkwizds5n9yUWtv30AXJPZyjA=="],
 
     "@inixiative/api-client": ["@inixiative/api-client@0.3.0", "", {}, "sha512-rRJHZR062sPJBY7r+H4Vk1nDNn2uvGP2XeorQWtaqtk2OlhH5+h/2Jmh2FG4LhwPU4+Lbycs1a2XK4T2lEyPiQ=="],
 
@@ -779,6 +779,8 @@
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 
     "zod-to-json-schema": ["zod-to-json-schema@3.25.2", "", { "peerDependencies": { "zod": "^3.25.28 || ^4" } }, "sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA=="],
+
+    "@inixiative/archive/@inixiative/agent-session": ["@inixiative/agent-session@0.38.2", "", { "dependencies": { "@inixiative/json-rules": "^4.17.0", "@inixiative/secret-scratch": "^0.1.2", "@muse-code/sdk": "1.5.5", "zod": "4.6.7" } }, "sha512-gSMKLLUZ605ddIqK4H/HXHBit4hmShZWozqiGf5n32c844LdHoSsXRjsnMNRsES+Wdu//NgLrYZ3svJfhP1oaA=="],
 
     "@inixiative/archive/@prisma/client": ["@prisma/client@6.19.3", "", { "peerDependencies": { "prisma": "*", "typescript": ">=5.1.0" }, "optionalPeers": ["prisma", "typescript"], "hasInstallScript": true }, "sha512-mKq3jQFhjvko5LTJFHGilsuQs+W+T3Gm451NzuTDGQxwCzwXHYnIu2zGkRoW+Exq3Rob7yp2MfzSrdIiZVhrBg=="],
 
