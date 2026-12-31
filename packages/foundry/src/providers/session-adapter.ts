@@ -741,7 +741,13 @@ export class ClaudeCodeSessionAdapter implements SessionAdapter {
     this._defaults = {
       ...config.defaults,
       spawn: (cmd, opts) => {
-        const options = { ...opts, env: claudeContextEnvironment(opts.env, config.contextBudget) };
+        const options = {
+          ...opts,
+          env: {
+            ...claudeContextEnvironment(opts.env, config.contextBudget),
+            FOUNDRY_ACP_ACTIVE: '1',
+          },
+        };
         return spawn
           ? spawn(cmd, options)
           : Bun.spawn(cmd, {

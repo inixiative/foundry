@@ -408,6 +408,26 @@ describe('FileExternalSessionStore', () => {
 // ---------------------------------------------------------------------------
 
 describe('ClaudeCodeSessionAdapter', () => {
+  test('sets FOUNDRY_ACP_ACTIVE=1 on spawned Claude Code processes so push hooks self-opt-out', async () => {
+    const store = new InMemoryExternalSessionStore();
+    let seenEnv: Record<string, string | undefined> | undefined;
+    const adapter = new ClaudeCodeSessionAdapter({
+      store,
+      defaults: {
+        spawn: (_cmd, opts) => {
+          seenEnv = opts.env;
+          return makeFakeProc().proc;
+        },
+      },
+    });
+    const session = await adapter.createSession({ threadId: 't-acp-marker', cwd: tmpdir() });
+    try {
+      await session.start();
+      expect(seenEnv?.FOUNDRY_ACP_ACTIVE).toBe('1');
+    } finally {
+      session.kill();
+    }
+  });
   test("a host's mode, effort, MCP servers and tool gate reach the executor launch; secrets stay out of argv", async () => {
     const { spawnCalls, spawn } = makeSpawnCapture();
     const adapter = new ClaudeCodeSessionAdapter({
