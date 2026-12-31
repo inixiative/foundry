@@ -326,9 +326,12 @@ export class TurnProjection {
     });
   }
 
-  /** The executor has done something, so its route and advice rows are sealed: complete the context item now. */
+  /** The executor has started working: cancel the wait notice, and close context once advice is ready (or if no Wardens were asked). */
   private output(): void {
-    if (!this.contextClosed) void this.closeFromJournal();
+    this.stopAwaitingWardens();
+    if (!this.contextClosed && (this.summary !== null || this.wardens !== 'asked')) {
+      void this.closeFromJournal();
+    }
   }
 
   /** The route and advice rows are durable before the executor runs; read them from the journal once. */

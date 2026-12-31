@@ -637,7 +637,7 @@
   {
     "path": "chorus.delivery",
     "scope": "project",
-    "description": "How to deliver automatic check-ins. Steer the running turn (default), wait at the next supported tool call, or queue for the next turn."
+    "description": "How to deliver turn-start advice and check-ins. Steer the running turn (default), wait before starting or at the next supported tool call, or queue for the next turn."
   },
   {
     "path": "chorus.checkIn",
@@ -647,7 +647,7 @@
   {
     "path": "chorus.checkIn.intervalMs",
     "scope": "project",
-    "description": "Milliseconds between checks, default 120000. Zero keeps only agent-initiated checks."
+    "description": "Milliseconds between automatic checks, default 0 (off; agent/subagent-initiated foundry_check_in only)."
   },
   {
     "path": "chorus.vocabulary",

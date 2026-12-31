@@ -64,6 +64,7 @@ import {
   NAME_CHECK_NOTE,
   planAskNote,
   STANDING_LAYERS,
+  SUBAGENT_CHECK_IN_NOTE,
 } from './chorus-reception';
 import {
   type BriefReport,
@@ -738,7 +739,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     const flow = this.flowOrchestrator;
     // When this thread was last asked to check its name: the ask is once per window, not every turn.
     let nameCheckedAt = 0;
-    const prepare = async (
+    const prepareLocal = async (
       message: string,
       identity: { messageId: string; threadId: string; projectId?: string } | undefined,
     ) => {
@@ -794,6 +795,11 @@ class ThreadRuntimeImpl implements ThreadRuntime {
           },
         ]);
       await refreshRoster();
+    };
+    const startAdvice = async (
+      message: string,
+      identity: { messageId: string; threadId: string; projectId?: string } | undefined,
+    ) => {
       let plan: InjectionPlan | undefined, failure: Error | undefined;
       try {
         plan = await flow.preMessage(message, identity);
@@ -861,47 +867,83 @@ class ThreadRuntimeImpl implements ThreadRuntime {
             ctx.annotations.decoration = decoration;
           }
         }
-        const { plan: preparedPlan, failure } = !wrapped
-          ? { plan: undefined, failure: undefined }
-          : await prepare(ctx.payload, identityOf(ctx));
-
         let prepared: HydrationResult | undefined;
-        if (wrapped)
-          try {
-            if (failure || !preparedPlan) throw failure ?? Error('pre-message produced no plan');
-            const plan = preparedPlan;
-            prepared = await flow.hydrateDelta(plan);
-            // The plan's layers are what the Wardens asked for: on-demand ones join this assembly.
-            for (const id of plan.layers) ctx.requestLayer?.(id);
-            ctx.annotations.injectionPlan = plan;
-            ctx.annotations.decoration = prepared.decoration;
-            // Durable at seal, before the central call: the chorus's answers, and every call that
-            // brought none, survive a failed or interrupted central turn. Journal failure is explicit.
-            const adviceJournal = this._journalAdvice({
-              trigger: 'user-message',
-              turnId: ctx.messageId ?? null,
-              dispatchId: ctx.dispatchId ?? null,
-              answers: plan,
-              record: {
-                inputHash: plan.input.hash,
-                sealedAt: plan.sealedAt,
-                ...(prepared.warmShortfalls.length
-                  ? { warm: { layers: prepared.warmShortfalls } }
-                  : {}),
-                // The message the chorus was asked on, so what it did not hear can be asked again (FEAT-008).
-                moment: plan.input.message,
-              },
+        let deferredAdvice: Promise<{ plan?: InjectionPlan; failure?: Error }> | undefined;
+        if (wrapped) {
+          const identity = identityOf(ctx);
+          await prepareLocal(ctx.payload, identity);
+          const advicePromise = startAdvice(ctx.payload, identity);
+          const waitInline = currentChorus()?.delivery === 'wait' || !this.hasChorus();
+          let settledInline: { plan?: InjectionPlan; failure?: Error } | 'late';
+          if (waitInline) {
+            settledInline = await advicePromise;
+          } else if (flow.inlineAdviceWaitMs === 0) {
+            settledInline = 'late';
+          } else {
+            let raceTimer: ReturnType<typeof setTimeout> | undefined;
+            settledInline = await Promise.race([
+              advicePromise,
+              new Promise<'late'>((resolve) => {
+                raceTimer = setTimeout(() => resolve('late'), flow.inlineAdviceWaitMs);
+                raceTimer.unref();
+              }),
+            ]).finally(() => {
+              if (raceTimer) clearTimeout(raceTimer);
             });
-            ctx.annotations.phaseJournal = { advice: adviceJournal };
-            const decided = plan.contributions
-              .map((c) => `${c.domain}:${callOutcomeLabel(c.outcome)}`)
-              .join(', ');
-            log(
-              `  [flow:${thread.id}] decorated: ${decided || 'no domains'}${plan.unanswered.length ? ` (${plan.unanswered.length} call(s) not heard)` : ''} → ${plan.layers.length} layers, ${plan.snippets.length} snippets (${plan.elapsed}ms)`,
-            );
-          } catch (err) {
-            warn(`  [flow:${thread.id}] pre-message failed: ${(err as Error).message}`);
           }
+
+          if (settledInline === 'late') {
+            deferredAdvice = advicePromise;
+            // Deliver already-queued local notes immediately while remote Chorus advice runs in the background.
+            const localNotes = flow.takePendingNotes();
+            if (localNotes.length) {
+              ctx.annotations.decoration = {
+                input: { hash: computeHash(ctx.payload), capturedAt: Date.now() },
+                blocks: localNotes,
+                participants: [],
+                omissions: [],
+                conflicts: [],
+              };
+            }
+          } else {
+            try {
+              const { plan: preparedPlan, failure } = settledInline;
+              if (failure || !preparedPlan) throw failure ?? Error('pre-message produced no plan');
+              const plan = preparedPlan;
+              prepared = await flow.hydrateDelta(plan);
+              // The plan's layers are what the Wardens asked for: on-demand ones join this assembly.
+              for (const id of plan.layers) ctx.requestLayer?.(id);
+              ctx.annotations.injectionPlan = plan;
+              ctx.annotations.decoration = prepared.decoration;
+              // Durable at seal, before the central call: the chorus's answers, and every call that
+              // brought none, survive a failed or interrupted central turn. Journal failure is explicit.
+              const adviceJournal = this._journalAdvice({
+                trigger: 'user-message',
+                turnId: ctx.messageId ?? null,
+                dispatchId: ctx.dispatchId ?? null,
+                answers: plan,
+                record: {
+                  inputHash: plan.input.hash,
+                  sealedAt: plan.sealedAt,
+                  ...(prepared.warmShortfalls.length
+                    ? { warm: { layers: prepared.warmShortfalls } }
+                    : {}),
+                  // The message the chorus was asked on, so what it did not hear can be asked again (FEAT-008).
+                  moment: plan.input.message,
+                },
+              });
+              ctx.annotations.phaseJournal = { advice: adviceJournal };
+              const decided = plan.contributions
+                .map((c) => `${c.domain}:${callOutcomeLabel(c.outcome)}`)
+                .join(', ');
+              log(
+                `  [flow:${thread.id}] decorated: ${decided || 'no domains'}${plan.unanswered.length ? ` (${plan.unanswered.length} call(s) not heard)` : ''} → ${plan.layers.length} layers, ${plan.snippets.length} snippets (${plan.elapsed}ms)`,
+              );
+            } catch (err) {
+              warn(`  [flow:${thread.id}] pre-message failed: ${(err as Error).message}`);
+            }
+          }
+        }
 
         // Whatever went stale since the last turn (an edited CLAUDE.md, MEMORY.md or role file, a
         // passed staleness window) re-warms before assembly, whether or not pre-message succeeded,
@@ -941,6 +983,51 @@ class ThreadRuntimeImpl implements ThreadRuntime {
               });
             },
           });
+        }
+        if (deferredAdvice) {
+          const checks = active?.checks;
+          const turnId = ctx.messageId ?? null;
+          const dispatchId = ctx.dispatchId ?? null;
+          void deferredAdvice
+            .then(async ({ plan, failure }) => {
+              if (this._disposed) return;
+              if (failure || !plan) {
+                warn(
+                  `  [flow:${thread.id}] steered pre-message failed: ${(failure ?? Error('pre-message produced no plan')).message}`,
+                );
+                return;
+              }
+              const latePrepared = await flow.hydrateDelta(plan, false);
+              const adviceJournal = this._journalAdvice({
+                trigger: 'user-message',
+                turnId,
+                dispatchId,
+                answers: plan,
+                record: {
+                  inputHash: plan.input.hash,
+                  sealedAt: plan.sealedAt,
+                  ...(latePrepared.warmShortfalls.length
+                    ? { warm: { layers: latePrepared.warmShortfalls } }
+                    : {}),
+                  moment: plan.input.message,
+                  steered: true,
+                },
+              });
+              ctx.annotations.phaseJournal = { advice: adviceJournal };
+              const decided = plan.contributions
+                .map((c) => `${c.domain}:${callOutcomeLabel(c.outcome)}`)
+                .join(', ');
+              log(
+                `  [flow:${thread.id}] steered advice: ${decided || 'no domains'}${plan.unanswered.length ? ` (${plan.unanswered.length} call(s) not heard)` : ''} → ${plan.layers.length} layers, ${plan.snippets.length} snippets (${plan.elapsed}ms)`,
+              );
+              if (latePrepared.decoration.blocks.length) {
+                if (checks) checks.deliverArrival(latePrepared.decoration.blocks);
+                else flow.queueNotes(latePrepared.decoration.blocks);
+              }
+            })
+            .catch((err: unknown) => {
+              warn(`  [flow:${thread.id}] steered pre-message failed: ${(err as Error).message}`);
+            });
         }
         const result = await next();
         active?.checks?.close();
@@ -1655,8 +1742,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     }
     if (!notes?.length) return undefined;
     const reception = this._receptionOn()
-      ? CHORUS_RECEPTION +
-        '\n\nStay within the handoff. After substantial work, if a new concern may take you outside it, send the parent a focused question with the terms and scope you are unsure about.'
+      ? `${CHORUS_RECEPTION}\n\n${SUBAGENT_CHECK_IN_NOTE}`
       : undefined;
     return briefedText(moment.prompt, notes, reception);
   }

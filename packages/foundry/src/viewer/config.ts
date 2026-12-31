@@ -415,11 +415,11 @@ export interface ProjectSettingsConfig {
  * (R-2026-12-21-06).
  */
 export interface ChorusSettings {
-  /** How to deliver automatic check-ins. Steer the running turn (default), wait at the next supported tool call, or queue for the next turn. */
+  /** How to deliver turn-start advice and check-ins. Steer the running turn (default), wait before starting or at the next supported tool call, or queue for the next turn. */
   delivery?: 'steer' | 'next-turn' | 'wait';
   /** Check new activity while a turn runs. */
   checkIn?: {
-    /** Milliseconds between checks, default 120000. Zero keeps only agent-initiated checks. */
+    /** Milliseconds between automatic checks, default 0 (off; agent/subagent-initiated `foundry_check_in` only, R-2026-12-18-06). */
     intervalMs?: number;
   };
   /** A short project vocabulary (terms and one-line meanings) for the executor. */

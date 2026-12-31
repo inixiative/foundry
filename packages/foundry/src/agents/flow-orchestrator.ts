@@ -283,6 +283,12 @@ export interface FlowTimingConfig {
    * on a cache than on the chorus.
    */
   warmTimeoutMs?: number;
+  /**
+   * In non-blocking delivery modes (`steer` / `next-turn`), how long to wait for turn-start
+   * `chorus.advise` to ride inline on the message before starting the turn immediately and
+   * steering chimes in when they arrive. Default: 1,500 ms. Zero starts immediately.
+   */
+  inlineAdviceWaitMs?: number;
   /** Total snippet characters accepted per plan. Excess Wardens are recorded as omitted. Default: unlimited. */
   contributionBudget?: number;
 }
@@ -309,6 +315,7 @@ interface MomentCall {
 }
 
 const WARM_TIMEOUT_MS = chorusOperationTimeoutMs['chorus.advise'];
+const INLINE_ADVICE_WAIT_MS = 1_500;
 
 /** A guard with no call made: nothing checked, nothing found. */
 const NO_GUARD_REPORT: GuardReport = Object.freeze({
@@ -340,6 +347,7 @@ export class FlowOrchestrator {
   private _stack: ContextStack;
   private _signals: SignalBus;
   private _warmTimeoutMs: number;
+  private _inlineAdviceWaitMs: number;
   private _contributionBudget: number;
   private _chorus: () => ChorusRemote | undefined;
 
@@ -369,6 +377,12 @@ export class FlowOrchestrator {
     this._stack = config.stack;
     this._signals = config.signals;
     this._warmTimeoutMs = positiveFiniteMs('warmTimeoutMs', config.warmTimeoutMs, WARM_TIMEOUT_MS);
+    this._inlineAdviceWaitMs =
+      config.inlineAdviceWaitMs !== undefined &&
+      Number.isFinite(config.inlineAdviceWaitMs) &&
+      config.inlineAdviceWaitMs >= 0
+        ? config.inlineAdviceWaitMs
+        : INLINE_ADVICE_WAIT_MS;
     this._contributionBudget = positiveBudget('contributionBudget', config.contributionBudget);
     this._chorus = config.chorus;
 
@@ -644,9 +658,19 @@ export class FlowOrchestrator {
     this._pendingNotes.push(...blocks);
   }
 
+  /** How long turn-start `chorus.advise` may ride inline before starting the turn and steering on arrival. */
+  get inlineAdviceWaitMs(): number {
+    return this._inlineAdviceWaitMs;
+  }
+
   /** Notes waiting for the next turn. */
   get pendingNotes(): readonly PromptBlock[] {
     return this._pendingNotes;
+  }
+
+  /** Drains notes queued for the current turn without waiting on remote Chorus advice. */
+  takePendingNotes(): PromptBlock[] {
+    return this._pendingNotes.splice(0);
   }
 
   /** Ask the chorus at a moment, one call per entry of `calls`; no chorus, no call. */
@@ -806,7 +830,7 @@ export class FlowOrchestrator {
    * Nothing is committed here. The ledger only changes through
    * commitDelivery(), after the executor has demonstrably received the turn.
    */
-  async hydrateDelta(plan: InjectionPlan): Promise<HydrationResult> {
+  async hydrateDelta(plan: InjectionPlan, drainPending = true): Promise<HydrationResult> {
     const layerIds = new Set(plan.layers);
     const ledger = this._librarian.state.injectedLayers;
     const ledgerMap = new Map(ledger.map((r) => [r.id, r]));
@@ -870,7 +894,11 @@ export class FlowOrchestrator {
       pending,
       revisions,
       // Notes that arrived since the last turn (handoff briefs) ride with this one.
-      decoration: composeDecoration(plan, this._pendingNotes.splice(0), this._librarian),
+      decoration: composeDecoration(
+        plan,
+        drainPending ? this._pendingNotes.splice(0) : [],
+        this._librarian,
+      ),
       warmShortfalls,
     };
   }
