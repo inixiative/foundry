@@ -54,6 +54,7 @@ export class TurnProjection {
   private wardensWait: ReturnType<typeof setTimeout> | null = null;
   private settled = false;
   private streamed = false;
+  private hadOutput = false;
   private contextClosed = false;
   private summary: ContextSummary | null = null;
   private readonly text = new Map<string, string>();
@@ -107,7 +108,14 @@ export class TurnProjection {
 
   /** A running turn asks its Wardens first: say so in the thread when they keep it waiting. */
   private awaitWardens(): void {
-    if (this.wardens !== 'asked' || !this.running || this.closing || this.contextClosed) return;
+    if (
+      this.wardens !== 'asked' ||
+      !this.running ||
+      this.hadOutput ||
+      this.closing ||
+      this.contextClosed
+    )
+      return;
     this.wardensWait ??= setTimeout(() => {
       if (this.cancelRequested) return;
       this.emit({
@@ -326,9 +334,13 @@ export class TurnProjection {
     });
   }
 
-  /** The executor has done something, so its route and advice rows are sealed: complete the context item now. */
+  /** The executor has started working: cancel the wait notice, and close context once advice is ready (or if no Wardens were asked). */
   private output(): void {
-    if (!this.contextClosed) void this.closeFromJournal();
+    this.hadOutput = true;
+    this.stopAwaitingWardens();
+    if (!this.contextClosed && (this.summary !== null || this.wardens !== 'asked')) {
+      void this.closeFromJournal();
+    }
   }
 
   /** The route and advice rows are durable before the executor runs; read them from the journal once. */

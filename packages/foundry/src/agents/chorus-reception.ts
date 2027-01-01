@@ -11,6 +11,9 @@ export const CHORUS_CHECK_IN_NOTE = `
 
 Before planning, read the project vocabulary below or follow the vocabulary link in the project instructions if supplied. Use its terms to describe your intent. For work the Wardens haven't already pointed you to, ask **foundry_check_in** with a focused question about what you're trying to do and the boundary you're unsure about. Follow the specific documentation pointers it returns. Reuse guidance you already received while it still applies. When delegating, pass on relevant pointers and scope. After substantial work, especially on a subtask, check in again if a new concern surfaces or you may be drifting beyond that scope.`;
 
+export const SUBAGENT_CHECK_IN_NOTE =
+  'Stay within the handoff. Before entering a new subsystem, shifting phases, or editing code outside the pointers you received, call foundry_check_in with your intent and the boundary you are unsure about so this project’s Wardens can point you to the governing docs. If a new concern would take you outside the handoff, also flag the parent.';
+
 /** The id of the standing layer that carries the reception charter on a region-chorus thread. */
 export const CHORUS_RECEPTION_LAYER = 'chorus-reception';
 

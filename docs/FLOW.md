@@ -454,10 +454,10 @@ Set these keys under the project's `chorus` settings, on this machine.
 
 | Setting | Effect |
 |---|---|
-| `delivery: "steer"` | Default. Keep working and send new pointers into the running turn. If steering is unavailable or refused, queue them for the next turn. |
+| `delivery: "steer"` | Default. Start working without waiting on slow Wardens and steer new pointers into the running turn as they arrive. If steering is unavailable or refused, queue them for the next turn. |
 | `delivery: "next-turn"` | Queue pointers for the next ordinary turn. A check-in never creates a turn. |
-| `delivery: "wait"` | Wait at the next allowed pre-use tool call once a check is due. Workers without this gate use steering with the same fallback. |
-| `checkIn.intervalMs` | Default 120000. Check only when the turn has new activity. Zero keeps just the pull tool. |
+| `delivery: "wait"` | Wait for turn-start Wardens before running, and wait at the next allowed pre-use tool call once an opt-in check is due. |
+| `checkIn.intervalMs` | Default 0 (off; R-2026-12-18-06). Agents and subagents pull via `foundry_check_in` on judgment; set > 0 only to opt into timed checks. |
 | `vocabulary` | Up to 4000 characters of project terms and short meanings or a reference to the project's vocabulary file. |
 
 The Librarian remembers the last 200 distinct pointer identities in the live executor context. The identity includes the Warden, target and location, preserving ranked and sibling sets. Changed wording alone does not resend the same pointer. A queued note has no receipt. An uncertain native write is held out of repeat pushes for the turn. Explicit pulls can ask again. Compaction drops receipts and a fresh session keeps only its own. A receipt establishes delivery, never whether the agent understood or followed the pointer.

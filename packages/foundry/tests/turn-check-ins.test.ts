@@ -368,3 +368,186 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
   expect(requests()[0]!.domains).toBeUndefined();
   expect(JSON.stringify(requests())).not.toContain('sensitive file content');
 });
+
+test('default check-in interval is 0 (R-2026-12-18-06): no automatic timed check-in fires unless opted in', async () => {
+  const thread = new Thread('no-timer', new ContextStack([]));
+  const librarian = new Librarian({ signals: thread.signals, stack: thread.stack });
+  const calls: string[] = [];
+  const checks = new TurnCheckIns({
+    thread,
+    turnId: 'turn',
+    dispatchId: 'current',
+    ask: 'Inspect routes',
+    librarian,
+    initial: [],
+    pending: () => [],
+    defer: () => {},
+    request: async (_, _e, caller) => {
+      calls.push(caller);
+      return [note('routeRule')];
+    },
+    warn: (m) => {
+      throw Error(m);
+    },
+  });
+  cleanups.push(() => {
+    checks.close();
+    librarian.dispose();
+    thread.dispose();
+  });
+  checks.observe(read);
+  await Bun.sleep(25);
+  expect(calls).toEqual([]);
+  // Explicit pull still works immediately.
+  const pulled = await checks.pull('Which route helper?');
+  expect(pulled).toContain('routeRule');
+  expect(calls).toEqual(['agent']);
+});
+
+test('deliverArrival holds chimes until steer binds, steers immediately once bound, and defers if closed first', async () => {
+  const thread = new Thread('arrival', new ContextStack([]));
+  const librarian = new Librarian({ signals: thread.signals, stack: thread.stack });
+  const pending: PromptBlock[] = [];
+  const steered: string[] = [];
+  const checks = new TurnCheckIns({
+    thread,
+    turnId: 'turn',
+    dispatchId: 'd1',
+    ask: 'Edit soft delete',
+    librarian,
+    initial: [],
+    pending: () => pending,
+    defer: (notes) => pending.push(...notes),
+    request: async () => [],
+    warn: (m) => {
+      throw Error(m);
+    },
+  });
+  cleanups.push(() => {
+    checks.close();
+    librarian.dispose();
+    thread.dispose();
+  });
+
+  // Chime arrives before bind(): held until steer handle binds.
+  checks.deliverArrival([note('db.withDeleted', 'at the user message')]);
+  expect(steered).toEqual([]);
+  expect(pending).toEqual([]);
+  checks.bind({
+    push: async (text) => {
+      steered.push(text);
+      return { outcome: 'steered' };
+    },
+  });
+  await until(() => steered.length === 1);
+  expect(steered[0]).toContain('db.withDeleted');
+
+  // Closing with an unbound arrival defers it to the next turn.
+  const checks2 = new TurnCheckIns({
+    thread,
+    turnId: 'turn-2',
+    dispatchId: 'd2',
+    ask: 'Next',
+    librarian,
+    initial: [],
+    pending: () => pending,
+    defer: (notes) => pending.push(...notes),
+    request: async () => [],
+    warn: (m) => {
+      throw Error(m);
+    },
+  });
+  checks2.deliverArrival([note('softDeleteScopeExtension', 'at the user message')]);
+  checks2.close();
+  expect(pending.map((p) => p.text)).toEqual([expect.stringContaining('softDeleteScopeExtension')]);
+});
+
+test('slow turn-start chorus.advise does not block execution in steer mode and steers chimes in on arrival', async () => {
+  let releaseAdvise!: () => void;
+  const adviseBlocked = new Promise<void>((resolve) => {
+    releaseAdvise = resolve;
+  });
+  const base = fakeChorus(['audit-soft-delete']);
+  base.speak['audit-soft-delete'] = ['Use db.withDeleted(() => ...) for tombstones.'];
+  base.before = async (op) => {
+    if (op === 'chorus.advise') await adviseBlocked;
+    return undefined;
+  };
+  const remote = base.remote;
+
+  const config = starterConfig();
+  config.projects = {
+    P: {
+      path: import.meta.dir,
+      chorus: { enabled: true },
+    } as (typeof config.projects)[string],
+  };
+  config.agents = {
+    worker: {
+      id: 'worker',
+      kind: 'executor',
+      provider: 'controlled',
+      model: 'controlled',
+      prompt: '',
+      temperature: 0,
+      enabled: true,
+    },
+  };
+  const stack = new ContextStack([]);
+  const steered: string[] = [];
+  let releaseTurn!: () => void;
+  const turnBlocked = new Promise<void>((resolve) => {
+    releaseTurn = resolve;
+  });
+  let live!: ReturnType<ThreadRuntimeManager['get']>;
+  const provider = {
+    id: 'controlled',
+    async complete() {
+      // Unblock chorus.advise AFTER the executor has already started running!
+      releaseAdvise();
+      await turnBlocked;
+      return { content: 'Done', model: 'controlled' };
+    },
+  };
+  const runtime = new ThreadRuntimeManager({
+    config,
+    chorusRemote: () => remote,
+    flow: { inlineAdviceWaitMs: 5 },
+    log() {},
+    warn() {},
+  });
+  const journaled: Array<{ phase: string; record: Record<string, unknown> }> = [];
+  runtime.setPhaseJournal((_rt, entry) => {
+    journaled.push({ phase: entry.phase, record: entry.record });
+  });
+  cleanups.push(() => runtime.disposeAll());
+  const thread = new ThreadFactory({
+    stack,
+    runtime,
+    agents: buildAgents(config, stack, { provider }),
+  }).create('owner', { projectId: 'P' });
+  live = runtime.get(thread.id);
+  if (!live) throw Error('missing runtime');
+  thread.middleware.use('bind-steer-test', async (ctx, next) => {
+    if (ctx.messageId) {
+      live?.checkIns(ctx.messageId)?.bind({
+        push: async (text) => {
+          steered.push(text);
+          return { outcome: 'steered' };
+        },
+      });
+    }
+    return next();
+  });
+  const harness = new Harness(thread);
+  harness.setDefaultExecutor('worker');
+
+  const turnPromise = harness.send({ id: 'turn-slow', payload: 'Query deleted rows' });
+  await until(() => steered.length === 1);
+  expect(steered[0]).toContain('db.withDeleted');
+  releaseTurn();
+  await turnPromise;
+  expect(journaled.some((entry) => entry.phase === 'advice' && entry.record.steered === true)).toBe(
+    true,
+  );
+});

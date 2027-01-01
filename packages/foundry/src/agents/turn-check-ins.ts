@@ -50,15 +50,49 @@ export class TurnCheckIns {
   private admitted = false;
   private steer?: NativeSteer;
   private uncertain: PromptBlock[] = [];
+  private pendingArrival: PromptBlock[] = [];
 
   constructor(private readonly turn: CheckInTurn) {
-    this.interval = turn.settings?.checkIn?.intervalMs ?? 120_000;
+    // R-2026-12-18-06: fixed 2-minute timed check-ins are off by default; keep agent-initiated pulls unless opted in.
+    this.interval = turn.settings?.checkIn?.intervalMs ?? 0;
     this.asks = [turn.ask];
     this.initialEpoch = turn.librarian.ledgerEpoch;
   }
 
   bind(steer: NativeSteer): void {
     this.steer = steer;
+    if (this.active && this.pendingArrival.length > 0) {
+      const arriving = this.pendingArrival.splice(0);
+      void this.deliverNotes(arriving, this.turn.librarian.ledgerEpoch).catch((error) =>
+        this.turn.warn(`Warden steer failed: ${String(error)}`),
+      );
+    }
+  }
+
+  /**
+   * Delivers turn-start `chorus.advise` chimes that arrived after the turn already began running
+   * (`delivery: "steer"` default): steers immediately when a steer handle is bound, holds until
+   * `bind()` if the executor is still spinning up, or defers to the next turn if closed or `next-turn`.
+   */
+  deliverArrival(notes: readonly PromptBlock[]): void {
+    const fresh = this.turn.librarian.newChimes(notes, [
+      ...this.turn.initial,
+      ...this.turn.pending(),
+      ...this.uncertain,
+      ...this.pendingArrival,
+    ]);
+    if (!fresh.length) return;
+    if (!this.active) {
+      this.turn.defer(fresh);
+      return;
+    }
+    if (!this.steer && this.turn.settings?.delivery !== 'next-turn') {
+      this.pendingArrival.push(...fresh);
+      return;
+    }
+    void this.deliverNotes(fresh, this.turn.librarian.ledgerEpoch).catch((error) =>
+      this.turn.warn(`Warden steer failed: ${String(error)}`),
+    );
   }
 
   addAsk(text: string): void {
@@ -151,7 +185,7 @@ export class TurnCheckIns {
     question?: string,
     gate?: { signal?: AbortSignal },
   ): Promise<string | undefined> {
-    const { thread, turnId, librarian, settings } = this.turn;
+    const { thread, turnId, librarian } = this.turn;
     const epoch = librarian.ledgerEpoch;
     const observations = this.observations.splice(0);
     const plan = thread.meta.plan;
@@ -175,22 +209,40 @@ export class TurnCheckIns {
     if (!notes) return;
     const fresh = question
       ? notes
-      : librarian.newChimes(notes, [...this.turn.pending(), ...this.uncertain]);
+      : librarian.newChimes(notes, [
+          ...this.turn.pending(),
+          ...this.uncertain,
+          ...this.pendingArrival,
+        ]);
     if (!fresh.length)
       return question ? 'No Warden pointed to additional documentation.' : undefined;
-    const text = render(fresh);
     if (question || (gate && !gate.signal?.aborted)) {
       librarian.rememberChimes(fresh, this.turn.dispatchId);
-      return text;
+      return render(fresh);
     }
-    if (settings?.delivery !== 'next-turn' && this.steer?.push && !gate?.signal?.aborted) {
-      const result = await this.steer.push(text).catch(() => ({ outcome: 'unknown' as const }));
-      if (!this.active || epoch !== librarian.ledgerEpoch) return;
+    await this.deliverNotes(fresh, epoch, gate?.signal?.aborted);
+  }
+
+  private async deliverNotes(
+    fresh: readonly PromptBlock[],
+    epoch: number,
+    aborted?: boolean,
+  ): Promise<void> {
+    const { librarian, settings } = this.turn;
+    if (settings?.delivery !== 'next-turn' && this.steer?.push && !aborted) {
+      const result = await this.steer
+        .push(render(fresh))
+        .catch(() => ({ outcome: 'unknown' as const }));
+      if (result.outcome === 'ignored') {
+        this.turn.defer(fresh);
+        return;
+      }
+      if (epoch !== librarian.ledgerEpoch) return;
       if (result.outcome === 'steered') librarian.rememberChimes(fresh, this.turn.dispatchId);
       // An uncertain write must not be sent again, and never counts as delivered.
       if (result.outcome === 'unknown')
         this.uncertain = [...this.uncertain, ...fresh].slice(-chorusDomainCountLimit);
-      if (result.outcome !== 'ignored') return;
+      return;
     }
     this.turn.defer(fresh);
   }
@@ -199,5 +251,8 @@ export class TurnCheckIns {
     this.active = false;
     clearTimeout(this.timer);
     this.steer = undefined;
+    if (this.pendingArrival.length > 0) {
+      this.turn.defer(this.pendingArrival.splice(0));
+    }
   }
 }

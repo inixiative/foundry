@@ -77,9 +77,14 @@ export function degradedLine(degraded: readonly Record_[]): string | null {
 export function contextSummary(turn: unknown): ContextSummary | null {
   if (!isRecord(turn) || !Array.isArray(turn.phases)) return null;
   const rows = turn.phases.filter(isRecord);
-  // The sealed advice row; a retry (FEAT-008) is a later row with `retryOf`.
+  // The sealed user-message advice row; retries (FEAT-008) and mid-turn check-ins/handoffs are separate rows.
   const advice = rows.find(
-    (row) => row.phase === 'advice' && !(isRecord(row.record) && row.record.retryOf),
+    (row) =>
+      row.phase === 'advice' &&
+      !(isRecord(row.record) && row.record.retryOf) &&
+      (!isRecord(row.record) ||
+        row.record.trigger === undefined ||
+        row.record.trigger === 'user-message'),
   );
   if (!advice) return null;
 
