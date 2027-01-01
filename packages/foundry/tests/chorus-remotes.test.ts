@@ -26,7 +26,7 @@ function kingdom(key = 'k1') {
     },
   ];
   const seen: Array<{ operation: string; input: unknown }> = [];
-  const state = { describes: 0, down: false };
+  const state = { describes: 0, down: false, status: 'degraded' as 'degraded' | 'closed' };
   const client: SignetClient = {
     signetId,
     describe: async () => {
@@ -53,14 +53,22 @@ function kingdom(key = 'k1') {
         executionId: Bun.randomUUIDv7(),
         result:
           request.operation === 'chorus.projectActivity'
-            ? {
-                projectId: kingdomProjectId,
-                status: 'degraded',
-                expectedWardens: 3,
-                heldWardens: 2,
-                wardensDown: ['security'],
-                rosterRevision: 'r1',
-              }
+            ? state.status === 'closed'
+              ? {
+                  projectId: kingdomProjectId,
+                  status: 'closed',
+                  expectedWardens: 0,
+                  heldWardens: 0,
+                  wardensDown: [],
+                }
+              : {
+                  projectId: kingdomProjectId,
+                  status: 'degraded',
+                  expectedWardens: 3,
+                  heldWardens: 2,
+                  wardensDown: ['security'],
+                  rosterRevision: 'r1',
+                }
             : { rosterRevision: 'rev-hosted-1', contributions: [], elapsedMs: 12 },
       };
     },
@@ -168,6 +176,83 @@ describe('chorusRemotes', () => {
     await Bun.sleep(70);
     stop();
     expect(k.activities()).toHaveLength(before);
+  });
+
+  test('a closed status stops background polling until activate runs again', async () => {
+    const k = kingdom();
+    const hosts: ChorusHostState[] = [];
+    const remotes = chorusRemotes({
+      hostedProject: () => k.target,
+      onHost: (_id, state) => hosts.push(state),
+    });
+    await remotes.activate('p1');
+    k.state.status = 'closed';
+    await remotes.check('p1');
+    expect(hosts.at(-1)).toMatchObject({ status: 'closed', expected: 0, held: 0 });
+    const before = k.activities().length;
+    const stop = remotes.poll(20);
+    await Bun.sleep(70);
+    stop();
+    expect(k.activities()).toHaveLength(before);
+    k.state.status = 'degraded';
+    await remotes.activate('p1');
+    await remotes.check('p1');
+    expect(k.activities().slice(before)).toEqual(['touch', 'status']);
+  });
+
+  test('a stale closed status landing after activate neither overwrites state nor stops polling', async () => {
+    const k = kingdom();
+    let releaseStaleStatus!: () => void;
+    let holdNextStatus = false;
+    const baseFetchSignets = k.target.fetchSignets;
+    const wrappedTarget: HostedProjectTarget = {
+      ...k.target,
+      fetchSignets: async () => {
+        const [client] = await baseFetchSignets();
+        return [
+          {
+            ...client!,
+            execute: async (request) => {
+              const activity = (request.input as { activity?: string }).activity;
+              if (
+                request.operation === 'chorus.projectActivity' &&
+                activity === 'status' &&
+                holdNextStatus
+              ) {
+                holdNextStatus = false;
+                await new Promise<void>((resolve) => {
+                  releaseStaleStatus = resolve;
+                });
+                k.seen.push({ operation: request.operation, input: request.input });
+                return {
+                  executionId: Bun.randomUUIDv7(),
+                  result: {
+                    projectId: k.target.kingdomProjectId,
+                    status: 'closed',
+                    expectedWardens: 0,
+                    heldWardens: 0,
+                    wardensDown: [],
+                  },
+                };
+              }
+              return client!.execute(request);
+            },
+          },
+        ];
+      },
+    };
+    const remotes = chorusRemotes({ hostedProject: () => wrappedTarget });
+    await remotes.activate('p1');
+    holdNextStatus = true;
+    const staleStatus = remotes.check('p1');
+    await Bun.sleep(10);
+    await remotes.activate('p1');
+    releaseStaleStatus();
+    await staleStatus;
+    expect(remotes.snapshot().p1?.status).toBe('serving');
+    const before = k.activities().length;
+    await remotes.check('p1');
+    expect(k.activities()).toHaveLength(before + 1);
   });
 
   test('poll checks every activated project on its interval until stopped', async () => {
