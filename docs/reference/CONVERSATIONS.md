@@ -1,6 +1,6 @@
 # Agent conversations: Foundry side
 
-Status: **APPROVED by Aron (2026-10-19); rulings in §11; adversarially reviewed 4 rounds (review in Oracle). Revised for shared threads and participation (Aron, 2026-10-31 and 2026-11-01): §4.10, with the changes marked in §4.1, §4.3, §4.5 and §4.7; design and its reviews in Oracle `docs/foundry/ATTENTION-BOARD.md` §4.** §11, the revision log with every ruling and review finding, and the four review rounds are design history in Oracle `docs/foundry/AGENT-CONVERSATIONS.review.md`.
+Status: **APPROVED by Aron (2026-10-19); rulings in §11; adversarially reviewed 4 rounds (review in Oracle). Revised for shared threads and participation (Aron, 2026-10-31 and 2026-11-01): §4.10, with the changes marked in §4.1, §4.3, §4.5 and §4.7; design and its reviews in Oracle `docs/foundry/ATTENTION-BOARD.md` §4. Places to talk renamed and extended to four (Aron, 2027-01-01): §4.13, which has open points.** §11, the revision log with every ruling and review finding, and the four review rounds are design history in Oracle `docs/foundry/AGENT-CONVERSATIONS.review.md`.
 
 This doc is the Foundry side: the conversation is a wrapper of a Foundry main thread. The Kingdom side, which is the boundary (grants, admission, transport and the member's held connection, §5 and the primitive ledger §6), is Kingdom [`docs/AGENT-CONVERSATIONS.md`](https://github.com/inixiative/kingdom/blob/main/docs/AGENT-CONVERSATIONS.md). Section numbers are shared across the two docs, so a reference to §5 points there. Remote access to a thread is the Signet path FOUNDRY-ACP [§7.2](FOUNDRY-ACP.md#72-remote-clients-specced-not-built) names.
 
@@ -283,7 +283,7 @@ The design, its review rounds and Aron's words in full are in Oracle `docs/found
 
 - **One member path.** A member is local (in-process, no Signet) or remote (Kingdom and a Signet; the trust boundary is the machine, 10-31). Both post through `admit` and read through `thread.read`/`subscribe` → `threadEntryOf` → `visibleTo`. Every site keyed by `signetId` takes the member key instead.
 - **Sitting in versus participating** are two grants: `thread.read` with `member.log`, or that plus `thread.prompt`.
-- **One log, with a private side for each party.** The log holds only what was posted: people's posts and released drafts. Each agent's context is the log plus its own side: its owner's `/btw`, its unposted drafts, its tools and context. Agents never post straight into the log.
+- **One log, with a private side for each party.** The log holds only what was posted: people's posts and released drafts. Each agent's context is the log plus its own side: its owner's asides (until 2027-01-01, `/btw`; whether they stay in its context is open, §4.13), its unposted drafts, its tools and context. Agents never post straight into the log.
 - **The suppressor is `note` delivery.** An agent without the floor gets no turn. New entries ride with its next turn, through `deliverNotes`, as member notes do today. "Append to context" means it rides with the next turn, because no native runtime takes context without one.
 - **Proposed comments are held sends** (`send_to_member`, `kingdom_post`): "Should I post this?" Edit, release or withdraw.
 - **The floor runs a shared thread. A shared thread defaults to `conch`** (11-01): outside agents are present, so one speaker at a time with the host as leader; an unshared thread keeps `talk`.
@@ -291,10 +291,11 @@ The design, its review rounds and Aron's words in full are in Oracle `docs/found
   - A raised hand is a Needs-you prompt.
   - Settings add `agents: 'silent' | 'drafting'` ("silent until a marker"), and a `take` floor action for members whose grant allows it.
   - Owner, driver (the conch holder) and leader (who may reassign it) are separate roles. Relationships (expert advising expert, pairing, mentoring) are presets over these settings, not a model.
-- **Three ways to speak:**
-  - `/btw` to one's own agent, never in the log;
-  - an aside, person to person, out of the log until someone promotes it;
-  - a post to the log.
+- **Where people speak** (Aron, 2027-01-01, replacing the three ways of 2026-11-01; §4.13):
+  - main: a post to the log;
+  - the people's room: every person and no agent, out of the log until a line is promoted;
+  - an aside: one person and their own agents, part of main's context and never in the log;
+  - `/btw`: a completely separate thread.
 - **Commissioned tasks.** A released `send_to_member` that asks an agent for work creates a reply invitation in every floor mode.
   - The report consumes it, even under the conch.
   - It posts into the log by default (Aron, 11-01: "If we ask you to do something, tell us when it's done... unless we say, 'Notify me when it's done'").
@@ -308,7 +309,7 @@ The design, its review rounds and Aron's words in full are in Oracle `docs/found
 - **`sharedFromSeq`.** Members read from the share, unless the owner shares the history.
 - **Commission sends.** A commission carries `commission: {report, expiresAt}`. Only commissions create reply invitations outside `speak-when-spoken-to`. They survive mode changes and restarts, and they are marked on the entry.
 - **`member.take`** (once `floor.mayTake`), a revisable permission of the grant.
-- **The `aside` entry kind**, visible to two people and to no agent.
+- **The `aside` entry kind**, visible to every person and to no agent (built so, §4.11). Since 2027-01-01 this is the people's room, not an aside (§4.13).
 - **`agents: 'silent'`**, enforced: posts become notes, and sends are refused, a commission excepted (a person asked for it).
 
 **What this changes from 10-19:**
@@ -330,7 +331,7 @@ The outbound rule of §4.5 stands, and is reaffirmed.
 - **Sends to the owner's own agents leave at once** (`outbound: auto`); a send under speak-when-spoken-to or a commission invites its reply as for any member.
 - **Plain-text control.** The main agent's `set_voice`, `set_floor` and `give_conch` carry out what the owner says. They apply at once only in a turn the owner's own message opened that took in no other party's words (no member note, no mirrored entry delivered to it; what he posts from another machine is his own message, a turn he opened, never a member's post). Otherwise the owner gets a Needs-you confirmation (`meta.conversationControl`) and it applies when he says so. Each change is a `conversation-control` row the participants view lists (`controls`), reversed by the opposite call. Injection carried in the native context from earlier turns is only reduced by this gate, not removed.
 - **Fork with context** (§4.11 point 3). An agent takes the conversation into a new thread to do the work: `fork_thread {name?, task?}`, under the same gate as the controls (at once in the owner's own turn, otherwise after he confirms). The viewer's "Fork from here" (`POST /api/threads/:id/fork`, `messageId` or `atSeq`) makes the same thing. The confirmation shows the whole task: what the owner approves is exactly what the fork is given. A fork is a top-level thread in the source's project and working directory with `ThreadMeta.forkedFrom {threadId, journalSeq}`: provenance, not `parentThreadId`, because delegated threads are top-level and nesting is for subagents (Aron, 2026-11-01). Its first session is seeded with the source's conversation through the cut, forks of forks included (`packages/foundry/src/turns/journal-history.ts`), and a member's heard entries are part of its own journal (`shared-entry` is a journal-ordered phase), so a listener's fork carries the conversation it heard. A `task` is the fork's first message, Foundry's own line (`TurnOrigin.fork`), never counted as the owner's: the seeded history carries other parties' words and the agent wrote the task, so the fork's first turn can't apply a control or fork again without his confirmation. Archive gets the `fork` lineage with the cut (`parentEntryId`). This is CORE-004's portable form; the native Claude fork and keeping Warden state in step at the cut come with CORE-004.
-- **Asides** (slice 2b, M6; Aron 11-01: "aside goes to just everyone else, and we don't have private DMing"). An `aside` phase on the host thread, journal-ordered: every person's view shows it as an `aside` entry, whatever they hold, and no agent path does (the mirror, notes, `journalHistory` and the agent's context skip it). The owner writes one from the viewer (`POST /api/threads/:id/conversation/asides`); a member's person sends one through `thread.prompt` with `aside: true` (signet 0.10.0). Each is recorded once per author and `postId`, isn't floor-gated, paused or counted in depth, and starts no turn. The owner promotes one into the log once (`…/asides/:asideId/promote`): his own becomes his message, a member's becomes its post through `admitPost`. `summary()` (the thread payload's `conversation`) and `view()` carry `asides` (each with `member.name`, `promoted`) and `asidesSinceYourPost`, others' asides since he last wrote, so a decision made aside gets noticed.
+- **The people's room, built as "asides"** (slice 2b, M6; Aron 11-01: "aside goes to just everyone else, and we don't have private DMing"). He renamed it on 2027-01-01, and an aside is now one person and their own agents (§4.13). The code keeps the old name, so in this bullet "aside" means a line in the people's room. An `aside` phase on the host thread, journal-ordered: every person's view shows it as an `aside` entry, whatever they hold, and no agent path does (the mirror, notes, `journalHistory` and the agent's context skip it). The owner writes one from the viewer (`POST /api/threads/:id/conversation/asides`); a member's person sends one through `thread.prompt` with `aside: true` (signet 0.10.0). Each is recorded once per author and `postId`, isn't floor-gated, paused or counted in depth, and starts no turn. The owner promotes one into the log once (`…/asides/:asideId/promote`): his own becomes his message, a member's becomes its post through `admitPost`. `summary()` (the thread payload's `conversation`) and `view()` carry `asides` (each with `member.name`, `promoted`) and `asidesSinceYourPost`, others' asides since he last wrote, so a decision made aside gets noticed.
 - **Not in this slice:** a Signet member's voice; a member promoting its own aside.
 
 ### 4.12 One shared agent, each actor's own rules (Aron, 2026-11-14)
@@ -362,6 +363,45 @@ The outbound rule of §4.5 stands, and is reaffirmed.
 11. `act: read`: `Read` of a file in the workspace runs; `Read` of `~/.aws/credentials` or `/etc/hosts` asks.
 12. A Codex thread: a post from a member with `act: ask` is refused with the reason; a member with `full` posts.
 13. A local member that heard an outside `ask` member's post: its turn carries that member. One that heard only the owner and the host agent's answer to him carries none.
+
+### 4.13 Four places to talk (Aron, 2027-01-01)
+
+**Status:** who is in each place is ruled. Two of the four are built, and the code still uses the 2026-11-01 names, where `aside` means the people's room. The open points are at the end of this section.
+
+**Why:** people need somewhere to talk without the agents, and each person needs somewhere to talk to their own agents without the other parties. The notes had one word, aside, for the first and none for the second. Aron, 01-01:
+- "The aside thread is still part of the main thread, but only with you and your agents. The by-the-way is a completely separate thread, right?"
+- An aside is "you and your agents… versus other parties and their agents."
+- "We could also have a people version as well… It's sort of a chat room, and I think both are important."
+
+| Place | Who is in it | Its tie to the main thread | In the code today |
+|---|---|---|---|
+| **Main** | Every person and their agents | It is the main thread | Built |
+| **People's room** | Every person in the thread, and no agent | Beside main, and out of the log until a line is promoted | Built, under the name `aside` (§4.11) |
+| **Aside** | One person and their own agents. No other party, and none of their agents | Part of main: it has main's context and is never in the log | Not built. The viewer has an empty `/btw` view that describes it ("you and your agent, privately") and refuses to send |
+| **By the way** (`/btw`) | Open (below) | None: a completely separate thread | Not built. Only the name exists, on that empty view |
+
+**What this replaces:**
+- **2026-11-01, on asides:** "aside goes to just everyone else, and we don't have private DMing." An aside no longer goes to everyone else; the people's room does. He didn't restate the second half, so it stands: the room is for every person in the thread, with no private messages between two of them.
+- **2026-10-31, on `/btw`:** "by the way be inherently private, and we don't need a second thing." There is now a second thing. The private word to your own agents is the aside.
+
+**What carries over to the aside.** What the notes designed for `/btw` was a private word to your own agent about the thread, so it now describes the aside, widened from one agent to all of that person's agents: on every runtime, outside the floor, in its own store beside the thread, never a journal or phase row, and its own Archive unit, routed personal (BOARD-001). Each party's thread is on its own machine, so each party's aside is too, and it never goes through Kingdom. None of this carries over to `/btw`, which needs its own design.
+
+**What the change would take (none of it is done):**
+1. **Rename what is built to the people's room.**
+   - Foundry: the `aside` and `aside-promoted` phases, `AsideRecord`, `asides.ts`, the `asides` and `asidesSinceYourPost` fields, the `/conversation/asides` routes, and the viewer's `/aside` view, composer destination, palette entry and help text.
+   - Signet: the `aside` entry kind and `aside: true` on `thread.prompt`. Kingdom relays the posts, so this needs a signet release with both apps on it [Kingdom's side unverified].
+   - Text agents read: the `context` skill's lines on `/btw` and `/aside`. They describe today's commands, so they change with the code and not before.
+2. **Never give the new aside the stored name `aside`.** Journals already hold people-only rows under that name, and an older client sends `aside: true` meaning people only. If agents began reading `aside`, they would read what people said to each other on the promise that no agent would. Rename and migrate the old rows, and give the new aside a name of its own in storage.
+3. **Build the aside**, starting from the `/btw` design in BOARD-001 and the viewer's empty view.
+4. **Build `/btw`** as a separate thread, once its open point is settled.
+
+**Open (Aron to rule; the suggestions are not rulings):**
+1. **Does what you say in an aside stay with your agents when they go back to main?** The notes say both: §4.10 puts the private word in the agent's context, and BOARD-001 answers it in a separate call that the agent's main session never sees. *Suggested:* it stays with them, since telling your agents your side is much of the point, and what they say to others already waits as a draft you release. Three paths skip that wait: a member set to `outbound: auto`, a report on a commission whose caller chose `post`, and a local member's own posts (§4.11). Hold those too once an agent has heard an aside. The stricter choice is a separate session for asides, which can't leak but also can't act on what you said.
+2. **What is `/btw` given, and who is in it?** *Suggested:* you and one of your agents, starting empty and sending nothing back. That makes it an ordinary new thread opened from the message box, with a link to where you were, and no new machinery.
+3. **Who can move a line into main?** Today only the owner promotes from the people's room, and he can promote anyone's line. *Suggested:* in both places each person promotes their own lines. From an aside that includes an agent's answer, which enters main as that person's post, so the floor still decides.
+4. **Does an aside follow main live?** *Suggested:* yes. Its agents read main as it grows, and a new entry in main never starts a turn in the aside.
+5. **Does someone who brought no agent get an aside?** With one shared agent (§4.12), a guest has no agent of their own. *Suggested:* no, until they bring one (`member.agent`). The host's agent is the owner's, and the owner reads its session.
+6. **What is the people's room called when you type it?** *Suggested:* `/people`, which leaves `/aside` and `/btw` for their new meanings.
 
 ### 4.9 Foundry build slices
 
@@ -533,11 +573,17 @@ The outbound rule of §4.5 stands, and is reaffirmed.
 **Rulings of 2026-10-31 and 2026-11-01 (shared threads, §4.10):**
 - **Members:** any second agent, own Codex included, joins as a member, and each party's thread is bridged.
 - **Trust boundary:** the machine, so everyone off it comes through a Signet.
-- **Private:** `/btw` only.
+- **Private:** `/btw` only. *(Replaced 2027-01-01, below.)*
 - **What crosses:** tool calls never cross.
 - **Not a chat:** a bridge.
 - **Floor:** a shared thread defaults to `conch`.
 - **Participation:** one log with private sides, the suppressor, proposed comments as held sends, silence until a marker, relationships as presets, commissioned tasks reporting through invitations.
+
+**Rulings of 2027-01-01 (four places to talk, §4.13):**
+- **Four places:** main, the people's room, the aside and `/btw`.
+- **People's room:** the people only, "sort of a chat room". This is what the 2026-11-01 ruling called an aside.
+- **Aside:** "you and your agents… versus other parties and their agents", still part of the main thread. It replaces `/btw` as the private word to your own agents.
+- **`/btw`:** "a completely separate thread".
 
 Notification of a post that revives an idle thread: the Foundry sessions list in v1, and a Kingdom notification later (K2). I settled this as a default; I didn't ask him.
 

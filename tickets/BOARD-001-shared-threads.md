@@ -4,7 +4,7 @@
 **Assignee**: TBD
 **Priority**: High
 **Created**: 2026-10-31
-**Updated**: 2026-11-01 (participation design, planning doc §4.9)
+**Updated**: 2027-01-01 (four places to talk: main, the people's room, asides, `/btw`; CONVERSATIONS §4.13)
 
 ---
 
@@ -16,7 +16,7 @@ Who can be a member: any second agent, Aron's own Codex included, through **one 
 - in-process on one machine;
 - Kingdom and a Signet between machines.
 
-What crosses is everything except tool calls: typed messages, agent answers and member posts. What stays home: each party's own context, memory and `/btw`. Nothing private is said in the shared thread (`/btw` is the only private channel), so the shared journal *is* the record of what was shared. That holds structurally, not by the agent's memory.
+What crosses is everything except tool calls: typed messages, agent answers and member posts. What stays home: each party's own context, memory and asides (one person and their own agents; called `/btw` here until 2027-01-01). Nothing private is said in the shared thread, so the shared journal *is* the record of what was shared. That holds structurally, not by the agent's memory.
 
 This revises the 2026-10-19 rulings in `docs/reference/CONVERSATIONS.md` §3.2, §4.5 and §5.3. Aron approved the reversal (Q0). The doc changes once he says yes to the planning doc's §4.
 
@@ -24,7 +24,7 @@ This revises the 2026-10-19 rulings in `docs/reference/CONVERSATIONS.md` §3.2, 
 
 - "Any second agent can be joined as a member, right? They'll get a thread, and we'll build this bridge between threads."
 - "I think everything should be visible. Maybe you don't put tool calls, though… You kind of do input/output at the end of the boundary."
-- "by the way be inherently private, and we don't need a second thing, but… it needs to work on all agents."
+- "by the way be inherently private, and we don't need a second thing, but… it needs to work on all agents." *(Replaced 2027-01-01: the private word to your own agents is the aside, and `/btw` is a completely separate thread.)*
 
 ## Pieces (planning doc §4, after review round 3)
 
@@ -38,8 +38,8 @@ There is no new link record, private mark or held-answer state.
 | **Audience at the clamp.** The per-thread audience feeds `roleComposition`, so the Wardens narrow with main. The narrowest member wins. Outsiders at `org` (Q-A) | `pf/prompts/instruction-settings.ts:441-452`; `composeRoleView` (`instruction-stack.ts:365-400`); `visibleTo` (`instruction-settings.ts`, over `CORPUS_TIERS`) |
 | **A private home for a shared thread's sessions**, the host and every local member, so the harness loads no user CLAUDE.md, AGENTS.md, hooks, skills or MCP connectors. With no private home, the invite is refused | `NativeAuthentication` per-thread source and `privateHome` (`pf/providers/native-authentication.ts:258-282`). `harnessLoading` can't do it, because it is process-wide (`instruction-stack.ts:678-684`) |
 | **A fresh session on the first member.** End the native session and clear its binding; the next turn is seeded by `journalHistory` | `_forget` → `adapter.clearSession` (`pf/providers/session-backed.ts:910-929`) |
-| The roster says what isn't shared (tool reads, context, `/btw`) and words local members | Extend `memberLines` / `conversationRoster` (`pf/conversations/roster.ts:15-18,53-56`); no new layer |
-| `/btw` on every runtime: the decision call with no tools, over `journalHistory` plus the composed context (so it sees no tool I/O). Stored in its own store beside the thread, never as a journal or phase row; its own Archive unit, routed personal | `textOnly` → `tools: false` (`session-backed.ts:1117`, `pf/providers/decision-host.ts`); ACP `COMMANDS` (`packages/acp/src/agent.ts:92`) |
+| The roster says what isn't shared (tool reads, context, asides) and words local members | Extend `memberLines` / `conversationRoster` (`pf/conversations/roster.ts:15-18,53-56`); no new layer |
+| The aside (this row said `/btw` until 2027-01-01), on every runtime: the decision call with no tools, over `journalHistory` plus the composed context (so it sees no tool I/O). Stored in its own store beside the thread, never as a journal or phase row; its own Archive unit, routed personal | `textOnly` → `tools: false` (`session-backed.ts:1117`, `pf/providers/decision-host.ts`); ACP `COMMANDS` (`packages/acp/src/agent.ts:92`) |
 
 ## Participation (planning doc §4.9, Aron 2026-11-01; review round 4 fixes)
 
@@ -54,7 +54,7 @@ There is no new link record, private mark or held-answer state.
 | Commission sends: `commission: {report: 'post'\|'notify', expiresAt}` (default 24 h, `conversations.commissionHours`). Only they invite outside `speak-when-spoken-to`. They survive `setFloor`, the switch to conch and restarts. The entry is marked (signet release) | `invite()`, `setFloor` (`:583-585`), `takeFloor`, `raisePending`-style startup |
 | `agents: 'silent' \| 'drafting'`: under silent, posts are admitted as `note`, and `send()` is refused (commissions excepted) | `conversations` settings; `admit`, `send` |
 | `member.take` permission on the conversation (signet 0.18); a local member holds it on its invite record | `conversationPermissionSchema`, `floor()` |
-| `aside` entry kind: sender and addressee people only; skipped by notes, mirror, `journalHistory` and the agent's context | `view.ts`, viewer |
+| `aside` entry kind, now called the people's room: every person in the thread and no agent; skipped by notes, mirror, `journalHistory` and the agent's context | `view.ts`, viewer |
 | §4.4's private-home, fresh-session and audience pieces are **not built in v1** | — |
 
 ## Local members, voices, plain-text control (planning doc §4.11; built 2026-11-01)
@@ -63,18 +63,28 @@ There is no new link record, private mark or held-answer state.
 - Built since: fork with context (#237, `forkedFrom`, `fork_thread` under the control gate). Aron 11-01: everyone in the shared thread hears the whole conversation, so his own agents hear the host agent's answers (#230); a teammate's view still doesn't (unreviewed drafts across owners).
 - Not yet: a Signet member's voice (needs a signet release); Codex and Muse as members need several subscription workers at once and the Muse Code worker (inixiative-b9, FEAT-006); Grok dropped for now (Aron 11-01).
 
-## Asides (planning doc §6, M6; built 2026-11-01)
+## Four places to talk (Aron, 2027-01-01)
+
+Main, the people's room (people only), the aside (one person and their own agents, part of main) and `/btw` (a completely separate thread). CONVERSATIONS §4.13 has his words, what each replaces and the open points.
+
+- **Built:** main, and the people's room under its old name, `aside` (next section).
+- **Not built:** the aside and `/btw`. The viewer's empty `/btw` view is the nearest thing to the new aside.
+- **Order:** rename the people's room first (Foundry, signet and Kingdom together), migrating the stored `aside` rows, and only then build the new aside. Agents must never read a row stored as `aside`, because people wrote those with no agent listening.
+
+## The people's room, built as "asides" (planning doc §6, M6; built 2026-11-01)
+
+"Aside" in this section is the code's name, not the 2027-01-01 meaning.
 
 - Built: `aside` phase on the host thread, journal-ordered, an `aside` entry in every person's view (`visibleTo` shows it whatever the lens) and in no agent path (mirror, notes, `journalHistory`). The owner's aside: `POST /api/threads/:id/conversation/asides {text, postId?}`, recorded once per author and `postId`. Promote: `POST …/asides/:asideId/promote`, once; the owner's becomes his message (a turn), a member's becomes its post through `admitPost` (floor and pause still decide). `asides` (each with `member.name`, `promoted`) and `asidesSinceYourPost` (others' asides since the owner last wrote), on `summary()` and `view()`, feed the "N asides since your last post" line and the unread badge. Not floor-gated, paused or counted in depth; starts no turn.
 - A member's person sends one through `thread.prompt` with `aside: true` (signet 0.10.0, #18): recorded once per `postId`, answered `{accepted, journalSeq, duplicate}`, never admitted as a post. Kingdom relays it once it adopts 0.10.0 (Kingdom #197).
-- Not yet: a member promoting its own aside (the owner promotes); Archive routing asides personal by default (Archive's routing pass); wiring the viewer's composer `/aside` to `POST …/conversation/asides` and the aside card's promote button to `…/asides/:asideId/promote` (inixiative-cd; the views and labels are built).
+- Not yet: a member promoting its own aside (the owner promotes); Archive routing asides personal by default (Archive's routing pass). The viewer's composer and the card's promote button are wired.
 
 ## The floor (planning doc §4.8)
 
 - **A shared thread defaults to `conch`** (Aron, 2026-11-01): outside agents are present, so one speaker at a time, with the host as leader. Unshared threads keep `talk`. It is applied when a thread gains its first member; a thread override still wins.
 - **`floor()` takes the member key** (`service.ts:387` hard-codes `{kind:'signet'}`), so a local Codex takes turns like Sam.
 - **A raised hand** (`thread.floor {request}`, today only in `record.requests` and the summary, `service.ts:791`) also raises an `ActionQueue` prompt in Needs you. Answering it uses the owner's existing pass.
-- **`/btw` is outside the floor.**
+- **An aside is outside the floor** (written of `/btw` before 2027-01-01).
 
 ## First check
 
