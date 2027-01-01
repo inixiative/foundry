@@ -328,6 +328,27 @@ test('a restart pauses a dispatched native turn: stopped, its continuation held 
   }
 });
 
+test('a process told to stop pauses a dispatched native turn: its continuation is held for the next boot', async () => {
+  const dir = await mkdtemp(resolve('.foundry/qa/turn-pause-'));
+  const f = await liveWatchFixture(dir);
+  try {
+    const first = f.send('native-killed');
+    expect((await first.response).status).toBe(202);
+    await until(
+      () => f.attempts.length === 1 && f.attempts[0].native.dispatch === 'attempted',
+      'dispatched',
+    );
+    await f.viewer.restartRoll.pauseForStop();
+    expect(f.interrupts).toEqual([f.attempts[0].native.admissionId]);
+    expect(await first.done).toMatchObject({ type: 'error', cancelled: true });
+    const held = f.viewer.localStore!.heldForRestart();
+    expect(held).toHaveLength(1);
+    expect(f.viewer.localStore!.restartContinuationOf(held[0].turnId)).toBe('native-killed');
+  } finally {
+    await f.close();
+  }
+});
+
 test('a restart pause that reaches a turn already finishing cancels its continuation once, and the turn ends on its own', async () => {
   const dir = await mkdtemp(resolve('.foundry/qa/turn-pause-'));
   const f = await liveWatchFixture(dir);

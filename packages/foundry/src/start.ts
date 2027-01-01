@@ -1031,10 +1031,19 @@ console.log('Ready. Send messages through the harness API or viewer.');
 // Keep alive
 // ---------------------------------------------------------------------------
 
-const shutdown = async () => {
+let isStopping = false;
+const shutdown = async (signal: NodeJS.Signals) => {
+  if (isStopping) {
+    // A second Ctrl-C quits at once; a repeated SIGTERM lets the pause below finish.
+    if (signal === 'SIGINT') process.exit(130);
+    return;
+  }
+  isStopping = true;
   console.log('\nShutting down...');
   // A launch file outliving its daemon would point ACP proxies at whatever binds the port next.
   if (acpLaunch) removeAcpLaunch(acpLaunch.path, process.pid);
+  // Before the sessions go: what runs is paused, so the next boot resumes it.
+  await viewer.restartRoll.pauseForStop();
   // Native processes must exit before their profile locks (in ~/.claude, ~/.codex) are released.
   await Promise.race([
     Promise.all([...sessionAdapters.values()].map((adapter) => adapter.releaseAll?.())),

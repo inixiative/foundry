@@ -25,6 +25,9 @@
  * the blockers are done, it can just restart"), for example when the Wardens stopped answering
  * until Foundry restarts. It needs the supervisor's restart (`acceptSupervisorRestart`, handed over
  * by the update watcher), so an unsupervised daemon can't offer it; "Not now" cancels it.
+ *
+ * A process told to stop from outside (launchd's SIGTERM, Ctrl-C) gets no grace: `pauseForStop`
+ * pauses what runs at once, within `STOP_PAUSE_MS`, so the next boot resumes it all the same.
  */
 
 import type { ActionQueue } from '@inixiative/foundry-core';
@@ -105,6 +108,9 @@ export const DEFAULT_PAUSE_AFTER_MS = 60_000;
 export const PAUSE_SETTLE_MS = 2 * 60_000;
 /** How long a turn may answer that it hasn't reached its runtime before the restart lets it run on. */
 export const NOT_YET_GIVE_UP_MS = 60_000;
+/** How long a process told to stop may spend pausing its turns: launchd kills it 20s after SIGTERM. */
+export const STOP_PAUSE_MS = 8_000;
+const STOP_POLL_MS = 100;
 
 /**
  * Whether a running turn is blocked on a person: its own agent asked an approval or a question
@@ -294,6 +300,26 @@ export class RestartRoll {
       this.restart(`${running.length} turn(s) still running at the spin-down timeout`);
   }
 
+  /**
+   * The process is being stopped from outside: pause every running turn now and hold what waits, so
+   * the next boot runs them. Resolves once nothing that can stop still runs, or after `withinMs`.
+   */
+  async pauseForStop(withinMs = STOP_PAUSE_MS): Promise<void> {
+    this.phase = 'restarting';
+    this.stopTimer();
+    // A turn an earlier spin-down gave up on may have reached its runtime since.
+    this.runsOn.clear();
+    this.notYetSince.clear();
+    const end = performance.now() + withinMs;
+    while (this.deps.pause && performance.now() < end) {
+      const stoppable = this.deps.running().filter((turn) => !this.runsOn.has(turn.turnId));
+      if (!stoppable.length && this.inFlight === 0) break;
+      for (const turn of stoppable) if (!this.paused.has(turn.turnId)) this.pauseTurn(turn);
+      await Bun.sleep(STOP_POLL_MS);
+    }
+    this.holdWaiting();
+  }
+
   private pauseTurn(turn: RunningTurnRef) {
     this.paused.set(turn.turnId, turn);
     this.inFlight++;
@@ -362,15 +388,19 @@ export class RestartRoll {
     if (!go) return;
     this.phase = 'restarting';
     this.stopTimer();
+    this.holdWaiting();
+    this.deps.log?.(
+      `${this.offer ? `restarting onto ${this.offer.candidate.slice(0, 8)}` : 'restarting'}: ${reason}`,
+    );
+    go();
+  }
+
+  private holdWaiting() {
     try {
       this.deps.prepare();
     } catch (error) {
       this.deps.log?.(`holding waiting turns failed: ${String(error)}`);
     }
-    this.deps.log?.(
-      `${this.offer ? `restarting onto ${this.offer.candidate.slice(0, 8)}` : 'restarting'}: ${reason}`,
-    );
-    go();
   }
 
   private open() {

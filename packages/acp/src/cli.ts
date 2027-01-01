@@ -37,6 +37,7 @@ if (run) {
   }
 }
 
+const disconnected = Promise.withResolvers<void>();
 let agent: ReturnType<typeof createFoundryAgent>;
 try {
   const { values } = parseArgs({
@@ -47,6 +48,7 @@ try {
   agent = createFoundryAgent({
     version: packageJson.version,
     permissionMode: values['permission-mode'],
+    onDisconnected: disconnected.resolve,
   });
 } catch (error) {
   process.stderr.write(`foundry-acp: ${(error as Error).message}\n`);
@@ -60,4 +62,6 @@ const connection = agent.connect(
   ),
 );
 await connection.closed;
+// A daemon that doesn't answer doesn't keep this process.
+await Promise.race([disconnected.promise, Bun.sleep(2_000)]);
 process.exit(0);
