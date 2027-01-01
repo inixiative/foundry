@@ -39,7 +39,7 @@ There is no new link record, private mark or held-answer state.
 | **A private home for a shared thread's sessions**, the host and every local member, so the harness loads no user CLAUDE.md, AGENTS.md, hooks, skills or MCP connectors. With no private home, the invite is refused | `NativeAuthentication` per-thread source and `privateHome` (`pf/providers/native-authentication.ts:258-282`). `harnessLoading` can't do it, because it is process-wide (`instruction-stack.ts:678-684`) |
 | **A fresh session on the first member.** End the native session and clear its binding; the next turn is seeded by `journalHistory` | `_forget` → `adapter.clearSession` (`pf/providers/session-backed.ts:910-929`) |
 | The roster says what isn't shared (tool reads, context, asides) and words local members | Extend `memberLines` / `conversationRoster` (`pf/conversations/roster.ts:15-18,53-56`); no new layer |
-| The aside (this row said `/btw` until 2027-01-01), on every runtime: the decision call with no tools, over `journalHistory` plus the composed context (so it sees no tool I/O). Stored in its own store beside the thread, never as a journal or phase row; its own Archive unit, routed personal | `textOnly` → `tools: false` (`session-backed.ts:1117`, `pf/providers/decision-host.ts`); ACP `COMMANDS` (`packages/acp/src/agent.ts:92`) |
+| The aside (this row said `/btw` until 2027-01-01; since then the agent's main session must also remember it, CONVERSATIONS §4.13, so the separate call alone isn't enough), on every runtime: the decision call with no tools, over `journalHistory` plus the composed context (so it sees no tool I/O). Stored in its own store beside the thread, never as a journal or phase row; its own Archive unit, routed personal | `textOnly` → `tools: false` (`session-backed.ts:1117`, `pf/providers/decision-host.ts`); ACP `COMMANDS` (`packages/acp/src/agent.ts:92`) |
 
 ## Participation (planning doc §4.9, Aron 2026-11-01; review round 4 fixes)
 
@@ -69,6 +69,7 @@ Main, the people's room (people only), the aside (one person and their own agent
 
 - **Built:** main, and the people's room under its old name, `aside` (next section).
 - **Not built:** the aside and `/btw`. The viewer's empty `/btw` view is the nearest thing to the new aside.
+- **Ruled the same day:** a person's agents remember an aside in main. Once one has heard an aside, everything it says to another party waits for release, including under `outbound: auto`, a `post` report and a local member's own posts.
 - **Order:** rename the people's room first (Foundry, signet and Kingdom together), migrating the stored `aside` rows, and only then build the new aside. Agents must never read a row stored as `aside`, because people wrote those with no agent listening.
 
 ## The people's room, built as "asides" (planning doc §6, M6; built 2026-11-01)

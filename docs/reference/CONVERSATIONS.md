@@ -283,7 +283,7 @@ The design, its review rounds and Aron's words in full are in Oracle `docs/found
 
 - **One member path.** A member is local (in-process, no Signet) or remote (Kingdom and a Signet; the trust boundary is the machine, 10-31). Both post through `admit` and read through `thread.read`/`subscribe` → `threadEntryOf` → `visibleTo`. Every site keyed by `signetId` takes the member key instead.
 - **Sitting in versus participating** are two grants: `thread.read` with `member.log`, or that plus `thread.prompt`.
-- **One log, with a private side for each party.** The log holds only what was posted: people's posts and released drafts. Each agent's context is the log plus its own side: its owner's asides (until 2027-01-01, `/btw`; whether they stay in its context is open, §4.13), its unposted drafts, its tools and context. Agents never post straight into the log.
+- **One log, with a private side for each party.** The log holds only what was posted: people's posts and released drafts. Each agent's context is the log plus its own side: its owner's asides (until 2027-01-01, `/btw`; §4.13), its unposted drafts, its tools and context. Agents never post straight into the log.
 - **The suppressor is `note` delivery.** An agent without the floor gets no turn. New entries ride with its next turn, through `deliverNotes`, as member notes do today. "Append to context" means it rides with the next turn, because no native runtime takes context without one.
 - **Proposed comments are held sends** (`send_to_member`, `kingdom_post`): "Should I post this?" Edit, release or withdraw.
 - **The floor runs a shared thread. A shared thread defaults to `conch`** (11-01): outside agents are present, so one speaker at a time with the host as leader; an unshared thread keeps `talk`.
@@ -384,7 +384,12 @@ The outbound rule of §4.5 stands, and is reaffirmed.
 - **2026-11-01, on asides:** "aside goes to just everyone else, and we don't have private DMing." An aside no longer goes to everyone else; the people's room does. He didn't restate the second half, so it stands: the room is for every person in the thread, with no private messages between two of them.
 - **2026-10-31, on `/btw`:** "by the way be inherently private, and we don't need a second thing." There is now a second thing. The private word to your own agents is the aside.
 
-**What carries over to the aside.** What the notes designed for `/btw` was a private word to your own agent about the thread, so it now describes the aside, widened from one agent to all of that person's agents: on every runtime, outside the floor, in its own store beside the thread, never a journal or phase row, and its own Archive unit, routed personal (BOARD-001). Each party's thread is on its own machine, so each party's aside is too, and it never goes through Kingdom. None of this carries over to `/btw`, which needs its own design.
+**What carries over to the aside.** What the notes designed for `/btw` was a private word to your own agent about the thread, so it now describes the aside, widened from one agent to all of that person's agents: on every runtime, outside the floor, in its own store beside the thread, never a journal or phase row, and its own Archive unit, routed personal (BOARD-001). One part doesn't carry over: that design answered in a separate call the agent's main session never saw, and an aside is remembered (next). Each party's thread is on its own machine, so each party's aside is too, and it never goes through Kingdom. None of this carries over to `/btw`, which needs its own design.
+
+**Agents remember an aside** (Aron, 2027-01-01). Asked "Should your agents remember an aside back in the main thread?", he chose "Yes, they remember it", on these terms: "Anything they then say to others would wait for you to release it."
+- **Why:** telling your agents your side is much of the point of an aside, and they can only act on what they remember. The notes had it both ways: §4.10 put the private word in the agent's context, and BOARD-001 kept it out of the main session.
+- **What holds it in:** the release, not the agent's memory of what was private. An agent's words to another party already wait as a draft (§4.5), but three paths skip that: a member set to `outbound: auto`, a report on a commission whose caller chose `post`, and a local member's own posts (§4.11). Once an agent has heard an aside, those wait for its person too.
+- **Not covered:** what an agent does, rather than says. A commit or a file it writes after an aside can still show what it was told.
 
 **What the change would take (none of it is done):**
 1. **Rename what is built to the people's room.**
@@ -392,16 +397,15 @@ The outbound rule of §4.5 stands, and is reaffirmed.
    - Signet: the `aside` entry kind and `aside: true` on `thread.prompt`. Kingdom relays the posts, so this needs a signet release with both apps on it [Kingdom's side unverified].
    - Text agents read: the `context` skill's lines on `/btw` and `/aside`. They describe today's commands, so they change with the code and not before.
 2. **Never give the new aside the stored name `aside`.** Journals already hold people-only rows under that name, and an older client sends `aside: true` meaning people only. If agents began reading `aside`, they would read what people said to each other on the promise that no agent would. Rename and migrate the old rows, and give the new aside a name of its own in storage.
-3. **Build the aside**, starting from the `/btw` design in BOARD-001 and the viewer's empty view.
+3. **Build the aside**, starting from the `/btw` design in BOARD-001 and the viewer's empty view. It also has to reach the main session of each of the person's agents, and to hold the three paths above.
 4. **Build `/btw`** as a separate thread, once its open point is settled.
 
 **Open (Aron to rule; the suggestions are not rulings):**
-1. **Does what you say in an aside stay with your agents when they go back to main?** The notes say both: §4.10 puts the private word in the agent's context, and BOARD-001 answers it in a separate call that the agent's main session never sees. *Suggested:* it stays with them, since telling your agents your side is much of the point, and what they say to others already waits as a draft you release. Three paths skip that wait: a member set to `outbound: auto`, a report on a commission whose caller chose `post`, and a local member's own posts (§4.11). Hold those too once an agent has heard an aside. The stricter choice is a separate session for asides, which can't leak but also can't act on what you said.
-2. **What is `/btw` given, and who is in it?** *Suggested:* you and one of your agents, starting empty and sending nothing back. That makes it an ordinary new thread opened from the message box, with a link to where you were, and no new machinery.
-3. **Who can move a line into main?** Today only the owner promotes from the people's room, and he can promote anyone's line. *Suggested:* in both places each person promotes their own lines. From an aside that includes an agent's answer, which enters main as that person's post, so the floor still decides.
-4. **Does an aside follow main live?** *Suggested:* yes. Its agents read main as it grows, and a new entry in main never starts a turn in the aside.
-5. **Does someone who brought no agent get an aside?** With one shared agent (§4.12), a guest has no agent of their own. *Suggested:* no, until they bring one (`member.agent`). The host's agent is the owner's, and the owner reads its session.
-6. **What is the people's room called when you type it?** *Suggested:* `/people`, which leaves `/aside` and `/btw` for their new meanings.
+1. **What is `/btw` given, and who is in it?** *Suggested:* you and one of your agents, starting empty and sending nothing back. That makes it an ordinary new thread opened from the message box, with a link to where you were, and no new machinery.
+2. **Who can move a line into main?** Today only the owner promotes from the people's room, and he can promote anyone's line. *Suggested:* in both places each person promotes their own lines. From an aside that includes an agent's answer, which enters main as that person's post, so the floor still decides.
+3. **Does an aside follow main live?** *Suggested:* yes. Its agents read main as it grows, and a new entry in main never starts a turn in the aside.
+4. **Does someone who brought no agent get an aside?** With one shared agent (§4.12), a guest has no agent of their own. *Suggested:* no, until they bring one (`member.agent`). The host's agent is the owner's, and the owner reads its session.
+5. **What is the people's room called when you type it?** *Suggested:* `/people`, which leaves `/aside` and `/btw` for their new meanings.
 
 ### 4.9 Foundry build slices
 
@@ -582,7 +586,7 @@ The outbound rule of §4.5 stands, and is reaffirmed.
 **Rulings of 2027-01-01 (four places to talk, §4.13):**
 - **Four places:** main, the people's room, the aside and `/btw`.
 - **People's room:** the people only, "sort of a chat room". This is what the 2026-11-01 ruling called an aside.
-- **Aside:** "you and your agents… versus other parties and their agents", still part of the main thread. It replaces `/btw` as the private word to your own agents.
+- **Aside:** "you and your agents… versus other parties and their agents", still part of the main thread. It replaces `/btw` as the private word to your own agents. They remember it in main, and what they then say to others waits for release.
 - **`/btw`:** "a completely separate thread".
 
 Notification of a post that revives an idle thread: the Foundry sessions list in v1, and a Kingdom notification later (K2). I settled this as a default; I didn't ask him.
