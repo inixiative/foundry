@@ -151,8 +151,9 @@ One sheet naming every part of Foundry, so people and agents use the same words.
 | commission | A released send that asks an agent for work; its report posts into the log by default, unless the caller asked to be notified instead. | `commission: { report, expiresAt }` | proposed (BOARD-001 slice 2a) |
 | `agents: silent \| drafting` | Silent: agents hear the thread but don't speak (posts become notes, sends are refused) until the leader lets them draft. | `conversations.agents` (`drafting`) | live |
 | revival | A post on a thread idle for days brings it back: a `turn` wakes the session, a `note` shows as unread. | | live |
-| `/btw` | The only private channel: a word to your own agent, never in the log, on every runtime. | BOARD-001 slice 2b | proposed |
-| aside | Person-to-person, visible to two people and no agent, until someone promotes it. | BOARD-001 slice 2b | proposed |
+| people's room | Every person in the thread and no agent; a line stays out of the log until it is promoted. The code calls it `aside`, its name before 2027-01-01. | `packages/foundry/src/conversations/asides.ts`; [CONVERSATIONS.md](reference/CONVERSATIONS.md) §4.13 | live (as `aside`) |
+| aside | One person and their own agents, apart from the other parties and theirs. Part of the main thread's context, never in the log. Not what the code calls `aside`. | CONVERSATIONS.md §4.13; BOARD-001 | proposed |
+| `/btw` | By the way: a completely separate thread. Until 2027-01-01 it named the private word to your own agent, which is now the aside. | CONVERSATIONS.md §4.13; BOARD-001 | proposed |
 
 ## The viewer
 
