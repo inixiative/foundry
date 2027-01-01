@@ -367,6 +367,15 @@ test("told to stop: a turn that can't be stopped doesn't hold the exit", async (
   expect(log).toEqual(['t1 cannot', 'held']);
 });
 
+test('told to stop: a turn an earlier spin-down gave up on is asked again', async () => {
+  const { r, log } = stoppingRoll([{ threadId: 'a', turnId: 't1' }], ['cannot']);
+  r.offerUpdate({ candidate: 'c1', pauseAfterMs: 0, restart: () => {} });
+  await Bun.sleep(5);
+  expect(log).toEqual(['t1 cannot']);
+  await r.pauseForStop();
+  expect(log).toEqual(['t1 cannot', 't1 paused', 'held']);
+});
+
 test('told to stop: a stop that never lands holds the exit only so long', async () => {
   const held: string[] = [];
   const r = new RestartRoll({

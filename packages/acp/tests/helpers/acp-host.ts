@@ -1,7 +1,8 @@
 import '../../../foundry/tests/helpers/isolate-archive';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   type ClientConnection,
   client,
@@ -13,6 +14,7 @@ import {
 } from '@agentclientprotocol/sdk';
 import { writeAcpLaunch } from '@inixiative/foundry/client';
 import type { createViewer } from '../../../foundry/src/viewer/server';
+import { liveWatchFixture } from '../../../foundry/tests/helpers/live-watch-fixture';
 
 const CLI = join(import.meta.dir, '../../src/cli.ts');
 
@@ -25,7 +27,8 @@ export function serveDaemon(
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch: viewer.fetch,
+    // Looked up per request, so a test can stand in for the daemon's answer.
+    fetch: (...args) => viewer.fetch(...args),
     websocket: viewer.websocket,
   });
   const launchPath = launchAt ?? join(dir, 'acp-launch.json');
@@ -99,6 +102,27 @@ export function spawnFoundryAcp(launchPath: string, args: readonly string[] = []
       await proc.exited;
     },
   };
+}
+
+// A viewer on a fixture harness, served as the daemon does, and hosts to spawn against it.
+export async function nativeHost(
+  cleanup: Array<() => void | Promise<void>>,
+  options: Parameters<typeof liveWatchFixture>[1] = {},
+) {
+  await mkdir(resolve('.foundry/qa'), { recursive: true });
+  const dir = await mkdtemp(resolve('.foundry/qa/acp-'));
+  const f = await liveWatchFixture(dir, options);
+  const daemon = serveDaemon(f.viewer);
+  cleanup.push(async () => {
+    daemon.stop();
+    await f.close();
+  });
+  const host = (args: readonly string[] = []) => {
+    const h = spawnFoundryAcp(daemon.launchPath, args);
+    cleanup.push(() => h.close());
+    return h;
+  };
+  return { f, dir, host };
 }
 
 export async function until(check: () => unknown, label: string, ms = 8_000) {

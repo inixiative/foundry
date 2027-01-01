@@ -4,11 +4,11 @@ import { join, resolve } from 'node:path';
 import type { InitializeRequest, McpServer, SessionUpdate } from '@agentclientprotocol/sdk';
 import { newId } from '@inixiative/foundry-core';
 import type { CreateSessionOpts } from '../../foundry/src/providers/session-adapter';
-import { liveWatchFixture } from '../../foundry/tests/helpers/live-watch-fixture';
+import type { liveWatchFixture } from '../../foundry/tests/helpers/live-watch-fixture';
 
 type ToolGate = NonNullable<CreateSessionOpts['toolGate']>;
 
-import { serveDaemon, spawnFoundryAcp, until } from './helpers/acp-host';
+import { nativeHost, serveDaemon, type spawnFoundryAcp, until } from './helpers/acp-host';
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -20,23 +20,6 @@ const INITIALIZE: InitializeRequest = {
   clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: true },
   clientInfo: { name: 'Paseo', version: 'dev' },
 };
-
-async function nativeHost() {
-  await mkdir(resolve('.foundry/qa'), { recursive: true });
-  const dir = await mkdtemp(resolve('.foundry/qa/acp2-'));
-  const f = await liveWatchFixture(dir);
-  const daemon = serveDaemon(f.viewer);
-  cleanup.push(async () => {
-    daemon.stop();
-    await f.close();
-  });
-  const host = (args: readonly string[] = []) => {
-    const h = spawnFoundryAcp(daemon.launchPath, args);
-    cleanup.push(() => h.close());
-    return h;
-  };
-  return { f, dir, host };
-}
 
 const PASEO_MCP: McpServer = {
   name: 'paseo',
@@ -71,7 +54,7 @@ async function turn(
 }
 
 test("a host names the thread's worker in _meta, or as the worker option, before or after the first turn", async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const created = await h.agent.request('session/new', {
@@ -105,7 +88,7 @@ test("a host names the thread's worker in _meta, or as the worker option, before
 });
 
 test("modes and config options are the host's: they reach the executor launch and a change relaunches it", async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const created = await h.agent.request('session/new', {
@@ -189,7 +172,7 @@ test("modes and config options are the host's: they reach the executor launch an
 });
 
 test('speed (serviceTier) option appears only on models that support it, reaches launch, and clears on model switch', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const created = await h.agent.request('session/new', {
@@ -238,7 +221,7 @@ test('speed (serviceTier) option appears only on models that support it, reaches
 });
 
 test("a session starts in the mode the host's configuration passes; a mode the host sets wins", async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host(['--permission-mode', 'bypassPermissions']);
   await h.agent.request('initialize', INITIALIZE);
   const cwd = join(dir, 'P');
@@ -272,7 +255,7 @@ test("a session starts in the mode the host's configuration passes; a mode the h
 });
 
 test("load/resume keep a viewer thread at full access; an ACP thread that lost its mode takes the host's", async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const cwd = join(dir, 'P');
   const created = await f.viewer.app.request('/api/threads', {
     method: 'POST',
@@ -302,7 +285,7 @@ test("load/resume keep a viewer thread at full access; an ACP thread that lost i
 });
 
 test('the mode is also a `mode` config option, kept in step with session/set_mode', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const { sessionId } = await h.agent.request('session/new', {
@@ -365,7 +348,7 @@ test('foundry-acp refuses a permission mode or flag it does not know', async () 
 });
 
 test('an ask names the call and its paths, so a host can answer it by its own policy', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const cwd = join(dir, 'P');
@@ -386,7 +369,7 @@ test('an ask names the call and its paths, so a host can answer it by its own po
 });
 
 test('a native ask reaches the host as request_permission; allow_always remembers; the viewer can answer first', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const { sessionId } = await h.agent.request('session/new', {
@@ -464,7 +447,7 @@ test('a native ask reaches the host as request_permission; allow_always remember
 });
 
 test('a structural deny holds under full access without asking anyone', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   await f.viewer.configStore.patch('toolRules', { capabilities: { 'exec:shell': 'deny' } });
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
@@ -490,7 +473,7 @@ test('a structural deny holds under full access without asking anyone', async ()
 });
 
 test('thinking, the plan tool and Warden notes project as thought chunks, a plan and guard comments', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const { sessionId } = await h.agent.request('session/new', {
@@ -564,7 +547,7 @@ test('thinking, the plan tool and Warden notes project as thought chunks, a plan
 });
 
 test('session/load from a new host replays the history before answering, and re-applies its MCP servers', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const first = host();
   await first.agent.request('initialize', INITIALIZE);
   const cwd = join(dir, 'P');
@@ -625,7 +608,7 @@ test('session/load from a new host replays the history before answering, and re-
 });
 
 test('/correction records a correction against the last turn without running a turn', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const { sessionId } = await h.agent.request('session/new', {
@@ -662,7 +645,7 @@ test('/correction records a correction against the last turn without running a t
 });
 
 test('a prompt that arrives while a turn runs steers into it and is answered when that turn ends (CORE-001)', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const { sessionId } = await h.agent.request('session/new', {

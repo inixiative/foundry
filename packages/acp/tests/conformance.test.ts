@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import type { InitializeRequest, SessionUpdate } from '@agentclientprotocol/sdk';
 import { liveWatchFixture } from '../../foundry/tests/helpers/live-watch-fixture';
 import { m0Scenario } from '../../foundry/tests/helpers/m0-warden-loop';
-import { serveDaemon, shape, spawnFoundryAcp, until } from './helpers/acp-host';
+import { nativeHost, serveDaemon, shape, spawnFoundryAcp, until } from './helpers/acp-host';
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -24,25 +24,8 @@ const T3_INITIALIZE: InitializeRequest = {
   clientInfo: { name: 't3-code', version: '0.0.0' },
 };
 
-async function nativeHost(options: Parameters<typeof liveWatchFixture>[1] = {}) {
-  await mkdir(resolve('.foundry/qa'), { recursive: true });
-  const dir = await mkdtemp(resolve('.foundry/qa/acp-'));
-  const f = await liveWatchFixture(dir, options);
-  const daemon = serveDaemon(f.viewer);
-  cleanup.push(async () => {
-    daemon.stop();
-    await f.close();
-  });
-  const host = () => {
-    const h = spawnFoundryAcp(daemon.launchPath);
-    cleanup.push(() => h.close());
-    return h;
-  };
-  return { f, dir, host };
-}
-
 test("Paseo's sequence: new session in a project, streamed turn with tools, cancel, then resume from a new host process", async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const paseo = host();
 
   const init = await paseo.agent.request('initialize', PASEO_INITIALIZE);
@@ -180,7 +163,7 @@ test("Paseo's sequence: new session in a project, streamed turn with tools, canc
 });
 
 test("T3's sequence on a harness that can't steer: v2 initialize gets a v1 answer; cancel then an immediate new prompt queues behind the cancelled turn", async () => {
-  const { f, dir, host } = await nativeHost({ push: 'none' });
+  const { f, dir, host } = await nativeHost(cleanup, { push: 'none' });
   const t3 = host();
   const init = await t3.agent.request('initialize', T3_INITIALIZE);
   // T3 picks the generation from the shape: v1 carries agentInfo/agentCapabilities, never v2's `info`.
@@ -314,7 +297,7 @@ test('an unreachable daemon on a non-default launch path is reported, never star
 });
 
 test('two sessions on one connection run side by side; an unknown session is refused', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const h = host();
   await h.agent.request('initialize', PASEO_INITIALIZE);
   const one = await h.agent.request('session/new', { cwd: join(dir, 'P'), mcpServers: [] });
@@ -351,7 +334,7 @@ test('two sessions on one connection run side by side; an unknown session is ref
 });
 
 test('T3 Code multi-block prompt with trailing runtime_info/pull_request_linking/workspace_folders strips cleanly for journal and metadata, and keeps executor prompt verbatim', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const t3 = host();
   await t3.agent.request('initialize', T3_INITIALIZE);
   const { sessionId } = await t3.agent.request('session/new', {
@@ -421,7 +404,7 @@ test('T3 Code multi-block prompt with trailing runtime_info/pull_request_linking
 });
 
 test('session/list advertises list capability, filters by cwd, omits archived threads, and pairs with session/resume', async () => {
-  const { f, dir, host } = await nativeHost();
+  const { f, dir, host } = await nativeHost(cleanup);
   const t3 = host();
 
   const init = await t3.agent.request('initialize', T3_INITIALIZE);

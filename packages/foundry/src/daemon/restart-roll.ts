@@ -307,14 +307,14 @@ export class RestartRoll {
   async pauseForStop(withinMs = STOP_PAUSE_MS): Promise<void> {
     this.phase = 'restarting';
     this.stopTimer();
-    this.notYet.clear();
+    // A turn an earlier spin-down gave up on may have reached its runtime since.
+    this.runsOn.clear();
+    this.notYetSince.clear();
     const end = performance.now() + withinMs;
     while (this.deps.pause && performance.now() < end) {
       const stoppable = this.deps.running().filter((turn) => !this.runsOn.has(turn.turnId));
       if (!stoppable.length && this.inFlight === 0) break;
-      for (const turn of stoppable)
-        if (!this.paused.has(turn.turnId) && this.now() >= (this.notYet.get(turn.turnId) ?? 0))
-          this.pauseTurn(turn);
+      for (const turn of stoppable) if (!this.paused.has(turn.turnId)) this.pauseTurn(turn);
       await Bun.sleep(STOP_POLL_MS);
     }
     this.holdWaiting();
@@ -340,8 +340,7 @@ export class RestartRoll {
           if (!this.notYetSince.has(turn.turnId))
             this.deps.log?.(`${turn.turnId} hasn't reached its runtime yet; asking again shortly`);
           this.notYetSince.set(turn.turnId, since);
-          const retryMs = this.phase === 'restarting' ? STOP_POLL_MS : (this.deps.pollMs ?? 5_000);
-          this.notYet.set(turn.turnId, now + retryMs);
+          this.notYet.set(turn.turnId, now + (this.deps.pollMs ?? 5_000));
         } else {
           this.runsOn.add(turn.turnId);
           this.deps.log?.(`${turn.turnId} can't be paused; the restart waits for it to finish`);

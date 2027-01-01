@@ -1,12 +1,13 @@
-import { afterEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { afterEach, expect, setDefaultTimeout, test } from 'bun:test';
+import { join } from 'node:path';
 import type { InitializeRequest } from '@agentclientprotocol/sdk';
-import { liveWatchFixture } from '../../foundry/tests/helpers/live-watch-fixture';
-import { serveDaemon, spawnFoundryAcp, until } from './helpers/acp-host';
+import type { liveWatchFixture } from '../../foundry/tests/helpers/live-watch-fixture';
+import { nativeHost, until } from './helpers/acp-host';
 
 // T3 has no ACP steer: it cancels and sends the new prompt about 50 ms later. On 2026-12-31 that stopped
 // the work it meant to steer, three times in one thread. Whether it steers is the harness's to say.
+
+setDefaultTimeout(20_000);
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -21,16 +22,8 @@ const INITIALIZE: InitializeRequest = {
 
 /** A T3-like host with one prompt running on the harness. */
 async function running(options: Parameters<typeof liveWatchFixture>[1] = {}) {
-  await mkdir(resolve('.foundry/qa'), { recursive: true });
-  const dir = await mkdtemp(resolve('.foundry/qa/acp-steer-'));
-  const f = await liveWatchFixture(dir, options);
-  const daemon = serveDaemon(f.viewer);
-  cleanup.push(async () => {
-    daemon.stop();
-    await f.close();
-  });
-  const h = spawnFoundryAcp(daemon.launchPath);
-  cleanup.push(() => h.close());
+  const { f, dir, host } = await nativeHost(cleanup, options);
+  const h = host();
   await h.agent.request('initialize', INITIALIZE);
   const { sessionId } = await h.agent.request('session/new', {
     cwd: join(dir, 'P'),
@@ -167,4 +160,45 @@ test('closing the session or the host right after a cancel still stops the turn'
   await gone.first;
   gone.h.endInput();
   await until(() => gone.f.interrupts.length === 1, 'stopped after the host left');
+});
+
+test('closing the session while a prompt is still being sent stops the turn it starts', async () => {
+  const { f, h, sessionId, prompt, first, attempt } = await running();
+  attempt.finish(false, 'done');
+  await first;
+  // The daemon starts the turn and answers late, after the session closed.
+  const fetch = f.viewer.fetch;
+  let isHeld = true;
+  f.viewer.fetch = async (request: Request, ...rest) => {
+    const response = await fetch(request, ...rest);
+    if (new URL(request.url).pathname === '/api/messages/send')
+      await until(() => !isHeld, 'released');
+    return response;
+  };
+  const second = prompt('two');
+  await until(() => f.attempts[1]?.native.dispatch === 'attempted', 'second dispatched');
+  await h.agent.request('session/close', { sessionId });
+  isHeld = false;
+  expect(await second).toEqual({ stopReason: 'cancelled' });
+  await until(() => f.interrupts.length === 1, 'stopped once the send answered');
+});
+
+test('a prompt steered into a turn whose stop never reached the daemon still shows its output', async () => {
+  const { f, prompt, cancel, said, first, attempt, say } = await running();
+  const fetch = f.viewer.fetch;
+  let isAsked = false;
+  f.viewer.fetch = async (request: Request, ...rest) => {
+    if (!new URL(request.url).pathname.endsWith('/interrupt')) return fetch(request, ...rest);
+    isAsked = true;
+    return Response.json({ error: 'unavailable' }, { status: 503 });
+  };
+  await cancel();
+  await first;
+  await until(() => isAsked, 'stop tried');
+  const second = prompt('two');
+  await until(() => f.pushes.includes('two'), 'steered');
+  say('Still here.');
+  await until(() => said().includes('Still here.'), 'output shown');
+  attempt.finish(false, 'done');
+  await second;
 });

@@ -773,6 +773,11 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
         .catch((error) => log(`pending prompts unavailable: ${(error as Error).message}`));
     }, 0);
 
+  const interrupt = (session: Session, foundry: Daemon, turnId: string) =>
+    foundry.http
+      .interrupt(session.threadId, turnId)
+      .catch((error) => log(`interrupt ${turnId}: ${(error as Error).message}`));
+
   const stopTurns = (session: Session, foundry: Daemon, turns: readonly TurnProjection[]) =>
     Promise.all(
       turns
@@ -781,9 +786,7 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
           turn.cancelRequested = true;
           // A steered prompt has no turn of its own: the one it went into is stopped.
           if (!turn.accepted || turn.isSteered) return undefined;
-          return foundry.http
-            .interrupt(session.threadId, turn.turnId)
-            .catch((error) => log(`interrupt ${turn.turnId}: ${(error as Error).message}`));
+          return interrupt(session, foundry, turn.turnId);
         }),
     );
 
@@ -833,7 +836,11 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
     return async (foundry: Daemon | null, into?: string): Promise<void> => {
       const stop = taken;
       taken = undefined;
-      if (!stop) return;
+      if (!stop) {
+        // A turn whose stop failed still runs; the prompt that went into it carries its output.
+        if (into) session.turns.get(into)?.resume();
+        return;
+      }
       const isSteered = stop.turns.some((turn) => turn.turnId === into);
       await Promise.all([
         stop.answered,
@@ -1136,7 +1143,8 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
           // A cancel that arrived while the send was in flight could not name an accepted turn.
           if (turn.cancelRequested) {
             if (turn.isSteered) void turn.answerCancelled();
-            else void stopTurns(session, foundry, [turn]);
+            // Even when settled here: `session/close` settles a turn that the daemon then starts.
+            else void interrupt(session, foundry, turnId);
           }
         } catch (error) {
           if (!turn.cancelRequested) void endHeldStop(foundry);
