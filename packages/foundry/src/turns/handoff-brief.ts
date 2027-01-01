@@ -108,7 +108,7 @@ export const CHORUS_AT_CALL_DEADLINE_MS = 180_000;
 export function withChorusAtCall(
   gate: ToolGate,
   chorus: {
-    subagentCall?: (call: HandoffCall) => string | undefined;
+    subagentCall: (call: HandoffCall) => string | undefined;
     brief: (call: HandoffCall) => Promise<string | undefined> | undefined;
     milestone: (call: HandoffCall) => Promise<string | undefined> | undefined;
   },
@@ -128,7 +128,7 @@ export function withChorusAtCall(
     };
     if (call.agentId) {
       try {
-        const reminder = chorus.subagentCall?.(call);
+        const reminder = chorus.subagentCall(call);
         if (reminder)
           decision = {
             ...decision,

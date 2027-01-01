@@ -16,11 +16,11 @@ export const SUBAGENT_CHECK_IN_NOTE = `# Checking in with the Wardens
 
 You are a subagent. This project has Wardens: they know which existing systems, rules and docs govern each part of it. Ask them with **foundry_check_in** (if it is not loaded, find it with ToolSearch: \`foundry_check_in\`) before you:
 
-- edit a part of the project that this task and its pointers don't explain;
+- make your first edit, unless the task names the docs or patterns that govern that code;
 - move on to a different system or phase of the work;
 - build something the project may already have.
 
-Say what you are about to do and what you are unsure of, then read the docs it names before you edit. Skip it when the task already gives you what you need. Stay within this task, and report anything outside it to your parent instead of doing it.`;
+Say what you are about to do and what you are unsure of, then read the docs it names before you edit. A clear task can still be missing a rule you don't know about, so skip this only when the task names what governs the code. Stay within this task, and report anything outside it to your parent instead of doing it.`;
 
 /** Beside a subagent's first edit, once, when it has not checked in. */
 export const SUBAGENT_CHECK_IN_REMINDER =

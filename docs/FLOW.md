@@ -464,7 +464,7 @@ The Librarian remembers the last 200 distinct pointer identities in the live exe
 What this does not cover:
 
 - Codex and Muse have no pre-use stage. Their subagents get no note or reminder, and a check-in from one counts as the parent's.
-- The reminder follows file-editing tools. A subagent that edits through a shell command is not reminded.
+- The reminder follows file-editing tools and shell commands that visibly write files (`shellWrites`, `packages/foundry/src/turns/milestones.ts`). A program that writes files on its own is not seen.
 - The reminder is context for the edit that triggered it, so the model reads it with that edit's result and corrects afterwards.
 - A subagent has no steer handle of its own. Work outside its task goes back to the parent.
 

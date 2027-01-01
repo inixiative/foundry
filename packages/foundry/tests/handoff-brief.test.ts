@@ -18,6 +18,7 @@ function gated(decision: ToolDecision, answer: string | undefined | Error) {
   const gate = withChorusAtCall(
     async () => decision,
     {
+      subagentCall: () => undefined,
       brief: async (call) => {
         asked.push(call);
         if (answer instanceof Error) throw answer;
@@ -131,6 +132,7 @@ function milestoneGated(decision: ToolDecision, answer: string | undefined | Err
   const gate = withChorusAtCall(
     async () => decision,
     {
+      subagentCall: () => undefined,
       brief: async () => undefined,
       milestone: async (call) => {
         asked.push(call);
