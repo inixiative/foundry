@@ -144,13 +144,21 @@ export function chorusRemotes(options: {
     if (!before || !sameHostState(before, state)) options.onHost?.(projectId, state);
   };
 
+  // Only a touch adds a project to the poll; a doctor's one-off ask never does.
+  const activated = new Set<string>();
+  const activationEpoch = new Map<string, number>();
+
   const ask = async (projectId: string, activity: 'touch' | 'status'): Promise<void> => {
     const chorus = remote(projectId);
     if (!chorus) return;
+    const epoch = activationEpoch.get(projectId) ?? 0;
     const outcome = await chorus.call('chorus.projectActivity', { activity });
+    if (activity === 'status' && (activationEpoch.get(projectId) ?? 0) !== epoch) return;
     const before = hosts.get(projectId);
     if (outcome.ok) {
-      record(projectId, hostState(outcome.result, chorus.endpoint));
+      const next = hostState(outcome.result, chorus.endpoint);
+      if (activity === 'status' && next.status === 'closed') activated.delete(projectId);
+      record(projectId, next);
       return;
     }
     const reason = unansweredCallReason(outcome);
@@ -164,9 +172,6 @@ export function chorusRemotes(options: {
       reason,
     });
   };
-
-  // Only a touch adds a project to the poll; a doctor's one-off ask never does.
-  const activated = new Set<string>();
 
   const check = async (projectId: string, evenIfNotActivated = false): Promise<void> => {
     const known = hosts.get(projectId);
@@ -185,6 +190,7 @@ export function chorusRemotes(options: {
     /** Touch the project's host (a thread of it starts) and record what it reports. */
     activate: (projectId: string) => {
       activated.add(projectId);
+      activationEpoch.set(projectId, (activationEpoch.get(projectId) ?? 0) + 1);
       return ask(projectId, 'touch');
     },
     /**
