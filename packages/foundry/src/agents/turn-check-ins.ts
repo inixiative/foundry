@@ -76,16 +76,17 @@ export class TurnCheckIns {
    */
   deliverArrival(notes: readonly PromptBlock[]): void {
     const fresh = this.turn.librarian.newChimes(notes, [
+      ...this.turn.initial,
       ...this.turn.pending(),
       ...this.uncertain,
       ...this.pendingArrival,
     ]);
     if (!fresh.length) return;
-    if (!this.active || this.turn.settings?.delivery === 'next-turn') {
+    if (!this.active) {
       this.turn.defer(fresh);
       return;
     }
-    if (!this.steer) {
+    if (!this.steer && this.turn.settings?.delivery !== 'next-turn') {
       this.pendingArrival.push(...fresh);
       return;
     }
@@ -232,12 +233,16 @@ export class TurnCheckIns {
       const result = await this.steer
         .push(render(fresh))
         .catch(() => ({ outcome: 'unknown' as const }));
+      if (result.outcome === 'ignored') {
+        this.turn.defer(fresh);
+        return;
+      }
       if (epoch !== librarian.ledgerEpoch) return;
       if (result.outcome === 'steered') librarian.rememberChimes(fresh, this.turn.dispatchId);
       // An uncertain write must not be sent again, and never counts as delivered.
       if (result.outcome === 'unknown')
         this.uncertain = [...this.uncertain, ...fresh].slice(-chorusDomainCountLimit);
-      if (result.outcome !== 'ignored') return;
+      return;
     }
     this.turn.defer(fresh);
   }

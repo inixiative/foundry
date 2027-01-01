@@ -668,9 +668,58 @@ export class FlowOrchestrator {
     return this._pendingNotes;
   }
 
-  /** Drains notes queued for the current turn without waiting on remote Chorus advice. */
-  takePendingNotes(): PromptBlock[] {
-    return this._pendingNotes.splice(0);
+  /**
+   * Focuses and warms focusable layers (memory, archive recall) for the current message before
+   * execution starts, without waiting on remote Chorus advice.
+   */
+  async prepareFocus(
+    message: string,
+    currentMessage?: LogicalMessageIdentity,
+    extraLayerIds: readonly string[] = [],
+  ): Promise<WarmShortfall[]> {
+    const extra = new Set(extraLayerIds);
+    for (const layer of this._stack.layers) layer.setFocus(message, currentMessage);
+    const toWarm = this._stack.layers.filter(
+      (l) => (extra.has(l.id) || l.sources.some((s) => s.focusable)) && !l.isWarm,
+    );
+    return this.warmWithin(toWarm.map((layer) => ({ id: layer.id, warm: () => layer.warm() })));
+  }
+
+  /**
+   * Pure decoration composition for late-arriving advice: never mutates stack focus or warms layers
+   * mid-flight, so a slow turn-1 answer cannot clobber turn 2's focused memory/archive layers.
+   */
+  composeLateDecoration(plan: InjectionPlan): MessageDecoration {
+    return composeDecoration(plan, [], this._librarian);
+  }
+
+  /**
+   * Drains locally queued notes (plan/name/secret reminders, member posts, prior deferred chimes)
+   * into an initial turn decoration when remote Chorus advice is deferred to mid-turn steering.
+   */
+  takeLocalDecoration(
+    message: string,
+    currentMessage?: LogicalMessageIdentity,
+  ): MessageDecoration | undefined {
+    const notes = this._pendingNotes.splice(0);
+    if (!notes.length) return undefined;
+    const isChime = (n: PromptBlock) =>
+      Boolean(n.id?.startsWith('check-in_') || n.id?.startsWith('decoration:'));
+    const blocks: PromptBlock[] = notes.filter((n) => !isChime(n));
+    const chimes = notes.filter(isChime);
+    if (chimes.length) blocks.push(...this._librarian.newChimes(chimes, blocks));
+    if (!blocks.length) return undefined;
+    return deepFreeze({
+      input: {
+        hash: computeHash(message),
+        capturedAt: Date.now(),
+        ...(currentMessage ? { currentMessage: copyMessageIdentity(currentMessage) } : {}),
+      },
+      blocks,
+      participants: [],
+      omissions: [],
+      conflicts: [],
+    });
   }
 
   /** Ask the chorus at a moment, one call per entry of `calls`; no chorus, no call. */
@@ -830,7 +879,7 @@ export class FlowOrchestrator {
    * Nothing is committed here. The ledger only changes through
    * commitDelivery(), after the executor has demonstrably received the turn.
    */
-  async hydrateDelta(plan: InjectionPlan, drainPending = true): Promise<HydrationResult> {
+  async hydrateDelta(plan: InjectionPlan): Promise<HydrationResult> {
     const layerIds = new Set(plan.layers);
     const ledger = this._librarian.state.injectedLayers;
     const ledgerMap = new Map(ledger.map((r) => [r.id, r]));
@@ -894,11 +943,7 @@ export class FlowOrchestrator {
       pending,
       revisions,
       // Notes that arrived since the last turn (handoff briefs) ride with this one.
-      decoration: composeDecoration(
-        plan,
-        drainPending ? this._pendingNotes.splice(0) : [],
-        this._librarian,
-      ),
+      decoration: composeDecoration(plan, this._pendingNotes.splice(0), this._librarian),
       warmShortfalls,
     };
   }
@@ -1253,9 +1298,11 @@ function composeDecoration(
     });
   }
   // Notes from between turns (a Warden's brief at a handoff) land after the fresh advice.
-  // A deferred check-in may already have landed via an explicit pull or the new message.
-  const deferred = notes.filter((n) => n.id?.startsWith('check-in_'));
-  blocks.push(...notes.filter((n) => !n.id?.startsWith('check-in_')));
+  // A deferred check-in or steered turn chime may already have landed via an explicit pull or the new message.
+  const isDeferredChime = (n: PromptBlock) =>
+    Boolean(n.id?.startsWith('check-in_') || n.id?.startsWith('decoration:'));
+  const deferred = notes.filter(isDeferredChime);
+  blocks.push(...notes.filter((n) => !isDeferredChime(n)));
   if (deferred.length) blocks.push(...librarian.newChimes(deferred, blocks));
 
   return deepFreeze({

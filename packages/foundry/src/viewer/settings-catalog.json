@@ -647,7 +647,7 @@
   {
     "path": "chorus.checkIn.intervalMs",
     "scope": "project",
-    "description": "Milliseconds between automatic checks, default 0 (off; agent/subagent-initiated foundry_check_in only)."
+    "description": "Milliseconds between automatic checks, default 0 (off; agent/subagent-initiated `foundry_check_in` only, R-2026-12-18-06)."
   },
   {
     "path": "chorus.vocabulary",
