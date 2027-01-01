@@ -711,10 +711,12 @@ test("a handoff is briefed at its call: the chimes ride into the subagent's prom
   expect(sent).toStartWith('One more file.\n\n---\n\n');
 });
 
-test('a silent handoff brief leaves the prompt as written; a SendMessage is briefed into its message; other tools are not handoffs', async () => {
+test('a silent handoff brief still tells the subagent how to check in; a SendMessage is briefed into its message; other tools are not handoffs', async () => {
   const quiet = fixture({ brief: 'NO_COMMENT' });
   await quiet.turn('turn-1', 'Audit');
-  expect(await quiet.runtime.briefHandoff(SPAWN)).toBeUndefined();
+  const silent = await quiet.runtime.briefHandoff(SPAWN);
+  expect(silent).toStartWith(`${SPAWN.toolInput.prompt}\n\n---\n\n# Checking in with the Wardens`);
+  expect(silent).not.toContain('# Chimes from the Warden chorus');
   expect(quiet.briefCalls).toHaveLength(1);
   const f = fixture();
   await f.turn('turn-1', 'Audit');
@@ -749,10 +751,12 @@ test('a silent handoff brief leaves the prompt as written; a SendMessage is brie
   expect(f.briefCalls).toHaveLength(2);
 });
 
-test("a brief past its deadline lets the handoff run as written, and what it says rides the parent's next turn", async () => {
+test("a brief past its deadline lets the handoff run with the check-in note only, and what it says rides the parent's next turn", async () => {
   const f = fixture({ briefDelayMs: 80, deadlineMs: 10 });
   await f.turn('turn-1', 'Audit the snapshots');
-  expect(await f.runtime.briefHandoff(SPAWN)).toBeUndefined();
+  const text = await f.runtime.briefHandoff(SPAWN);
+  expect(text).toContain('# Checking in with the Wardens');
+  expect(text).not.toContain('chimed in');
   await until(() => f.runtime.flowOrchestrator.pendingNotes.length === 1, 'late brief queued');
   expect(f.runtime.flowOrchestrator.pendingNotes[0]!.text).toContain(
     'chimed in on the handoff to audit scalar snapshots',

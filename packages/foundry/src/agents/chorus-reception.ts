@@ -11,8 +11,20 @@ export const CHORUS_CHECK_IN_NOTE = `
 
 Before planning, read the project vocabulary below or follow the vocabulary link in the project instructions if supplied. Use its terms to describe your intent. For work the Wardens haven't already pointed you to, ask **foundry_check_in** with a focused question about what you're trying to do and the boundary you're unsure about. Follow the specific documentation pointers it returns. Reuse guidance you already received while it still applies. When delegating, pass on relevant pointers and scope. After substantial work, especially on a subtask, check in again if a new concern surfaces or you may be drifting beyond that scope.`;
 
-export const SUBAGENT_CHECK_IN_NOTE =
-  'Stay within the handoff. Before entering a new subsystem, shifting phases, or editing code outside the pointers you received, call foundry_check_in with your intent and the boundary you are unsure about so this project’s Wardens can point you to the governing docs. If a new concern would take you outside the handoff, also flag the parent.';
+/** What every native subagent of a thread with a chorus is told, whether or not a Warden spoke. */
+export const SUBAGENT_CHECK_IN_NOTE = `# Checking in with the Wardens
+
+You are a subagent. This project has Wardens: they know which existing systems, rules and docs govern each part of it. Ask them with **foundry_check_in** (if it is not loaded, find it with ToolSearch: \`foundry_check_in\`) before you:
+
+- make your first edit, unless the task names the docs or patterns that govern that code;
+- move on to a different system or phase of the work;
+- build something the project may already have.
+
+Say what you are about to do and what you are unsure of, then read the docs it names before you edit. A clear task can still be missing a rule you don't know about, so skip this only when the task names what governs the code. Stay within this task, and report anything outside it to your parent instead of doing it.`;
+
+/** Beside a subagent's first edit, once, when it has not checked in. */
+export const SUBAGENT_CHECK_IN_REMINDER =
+  'Foundry: you are changing files and have not checked in with the Wardens. If your task does not name the docs or patterns that govern this code, call foundry_check_in now and adjust this edit to what it says. Otherwise carry on.';
 
 /** The id of the standing layer that carries the reception charter on a region-chorus thread. */
 export const CHORUS_RECEPTION_LAYER = 'chorus-reception';

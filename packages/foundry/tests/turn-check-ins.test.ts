@@ -50,7 +50,7 @@ function fixture(settings: ChorusSettings = {}, initial: PromptBlock[] = []) {
     ask: 'Review inquiry',
     librarian,
     initial,
-    settings: { checkIn: { intervalMs: 8 }, ...settings },
+    settings,
     pending: () => pending,
     defer: (notes) => pending.push(...notes),
     request: async (_, evidence) => {
@@ -84,25 +84,20 @@ function fixture(settings: ChorusSettings = {}, initial: PromptBlock[] = []) {
   };
 }
 
-test('automatic checks ignore idle time and tool recursion, deliver a new pointer once, and forget it on compaction', async () => {
-  const f = fixture({}, [note('inquiryPartyRule', 'at the user message')]);
-  f.checks.observe({ tool: 'foundry_check_in', input: {} });
-  await Bun.sleep(17);
-  expect(f.calls).toHaveLength(0);
+test('tool activity alone asks no Warden; a pull carries the work since the last one, never the check-in itself', async () => {
+  const f = fixture();
   f.checks.observe(read);
-  await until(() => f.calls.length === 1);
-  expect(f.steered).toHaveLength(0);
-  f.answer(async () => [note('memberRowActions')]);
+  f.checks.observe({
+    tool: 'mcp__foundry_01a2ced4f9fa713f9c5cabbee8aeff30__foundry_check_in',
+    input: {},
+  });
+  await Bun.sleep(20);
+  expect(f.calls).toEqual([]);
+  expect(await f.checks.pull('Which rules cover membership?')).toContain('inquiryPartyRule');
   f.checks.observe({ tool: 'Grep', input: { pattern: 'membership' } });
-  await until(() => f.steered.length === 1);
-  expect(f.steered[0]).toContain('memberRowActions');
-  f.checks.observe(read);
-  await until(() => f.calls.length === 3);
-  expect(f.steered).toHaveLength(1);
-  f.librarian.clearInjectionLedger();
-  f.checks.observe(read);
-  await until(() => f.steered.length === 2);
-  expect(f.calls).toEqual([['Read'], ['Grep'], ['Read'], ['Read']]);
+  await f.checks.pull('And for writes?');
+  expect(f.calls).toEqual([['Read'], ['Grep']]);
+  expect(f.steered).toEqual([]);
 });
 
 test('a pull can revisit guidance and consumes only its own snapshot', async () => {
@@ -118,12 +113,10 @@ test('a pull can revisit guidance and consumes only its own snapshot', async () 
   f.checks.observe(read);
   const answer = f.checks.pull('Show that section again');
   f.checks.observe({ tool: 'Grep', input: {} });
-  await Bun.sleep(20);
-  expect(f.calls).toEqual([['Read']]);
   release();
   expect(await answer).toContain('inquiryPartyRule');
-  await until(() => f.calls.length === 2);
-  expect(f.calls[1]).toEqual(['Grep']);
+  await f.checks.pull('And the rest?');
+  expect(f.calls).toEqual([['Read'], ['Grep']]);
   expect(f.steered).toEqual([]);
 });
 
@@ -141,12 +134,13 @@ test('a pull can finish while a native steer awaits acknowledgement', async () =
       return { outcome: 'steered' };
     },
   });
-  f.checks.observe(read);
+  f.checks.deliverArrival([note('inquiryPartyRule')]);
   await until(() => sent);
+  f.checks.observe(read);
   f.answer(async () => [note('differentQuestion')]);
   try {
     expect(await f.checks.pull('What about membership?')).toContain('differentQuestion');
-    expect(f.calls).toEqual([['Read'], []]);
+    expect(f.calls).toEqual([['Read']]);
   } finally {
     release();
   }
@@ -156,11 +150,11 @@ test('next-turn and ignored steer defer once, without claiming receipt', async (
   for (const delivery of ['next-turn', 'steer'] as const) {
     const f = fixture({ delivery });
     f.checks.bind({ push: async () => ({ outcome: 'ignored', reason: 'unsupported' }) });
-    f.checks.observe(read);
+    f.checks.deliverArrival([note('inquiryPartyRule')]);
     await until(() => f.pending.length === 1);
     expect(f.librarian.newChimes([note('inquiryPartyRule')], [])).toHaveLength(1);
-    f.checks.observe(read);
-    await until(() => f.calls.length === 2);
+    f.checks.deliverArrival([note('inquiryPartyRule')]);
+    await Bun.sleep(5);
     expect(f.pending).toHaveLength(1);
   }
 });
@@ -174,17 +168,18 @@ test('an uncertain native write is neither delivered nor requeued', async () => 
       return { outcome: 'unknown' };
     },
   });
-  f.checks.observe(read);
-  await until(() => f.calls.length === 1);
-  f.checks.observe(read);
-  await until(() => f.calls.length === 2);
+  f.checks.deliverArrival([note('inquiryPartyRule')]);
+  await until(() => attempts === 1);
+  await Bun.sleep(5);
+  f.checks.deliverArrival([note('inquiryPartyRule')]);
+  await Bun.sleep(5);
   expect(attempts).toBe(1);
   expect(f.pending).toEqual([]);
   expect(f.librarian.newChimes([note('inquiryPartyRule')], [])).toHaveLength(1);
 });
 
 test('a fresh session keeps the first dispatch only, and the same Warden can point to another section', async () => {
-  const f = fixture({ checkIn: { intervalMs: 0 } });
+  const f = fixture();
   f.librarian.rememberChimes([note('retired')], 'old');
   f.answer(async () => [note('membership (docs/roles.md#read) — read grants')]);
   await f.checks.pull('Which rules cover membership?');
@@ -207,16 +202,6 @@ test('the receipt ledger is bounded and local to one context', () => {
   expect(b.librarian.newChimes(candidates, [])).toEqual(candidates);
 });
 
-test('wait mode supplies context at the next supported pre-use gate', async () => {
-  const f = fixture({ delivery: 'wait' });
-  await f.checks.atCall('Read');
-  f.checks.observe(read);
-  await Bun.sleep(16);
-  expect(f.calls).toEqual([]);
-  expect(await f.checks.atCall('Edit')).toContain('inquiryPartyRule');
-  expect(f.steered).toEqual([]);
-});
-
 test('no late reply reaches a replacement turn', async () => {
   const f = fixture();
   let release!: () => void;
@@ -227,19 +212,19 @@ test('no late reply reaches a replacement turn', async () => {
     await blocked;
     return [note('stale')];
   });
-  f.checks.observe(read);
+  const answer = f.checks.pull('Which rules cover membership?');
   await until(() => f.calls.length === 1);
   f.checks.close();
   release();
-  await Bun.sleep(12);
+  expect(await answer).toBeUndefined();
   expect(f.pending).toEqual([]);
   expect(f.steered).toEqual([]);
 });
 
-test('settings reject bad delivery values and allow pull-only mode', () => {
-  validateChorusSettings('chorus', { delivery: 'wait', checkIn: { intervalMs: 0 } });
+test('settings reject bad delivery values and the removed timed check-in', () => {
+  validateChorusSettings('chorus', { delivery: 'wait' });
   expect(() => validateChorusSettings('chorus', { delivery: 'late' })).toThrow();
-  expect(() => validateChorusSettings('chorus', { checkIn: { intervalMs: -1 } })).toThrow();
+  expect(() => validateChorusSettings('chorus', { checkIn: { intervalMs: 0 } })).toThrow();
 });
 
 // Real native MCP tool and dispatch, controlled executor and a fake hosted Chorus.
@@ -258,7 +243,7 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
       id: 'P',
       name: 'P',
       path: import.meta.dir,
-      chorus: { vocabulary: 'A grant is a membership relation.', checkIn: { intervalMs: 0 } },
+      chorus: { vocabulary: 'A grant is a membership relation.' },
     } as (typeof config.projects)[string],
   };
   config.agents = {
@@ -315,11 +300,12 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
     await client.close();
     await server.close();
   });
-  const pull = async () =>
+  const pull = async (toolUseId?: string) =>
     JSON.stringify(
       await client.callTool({
         name: 'foundry_check_in',
         arguments: { moment: 'Where is the membership rule?' },
+        ...(toolUseId ? { _meta: { 'claudecode/toolUseId': toolUseId } } : {}),
       }),
     );
   expect(await pull()).toContain('active native turn');
@@ -367,41 +353,50 @@ test('a pull is bound to its admission and sends the live evidence to chorus.che
   });
   expect(requests()[0]!.domains).toBeUndefined();
   expect(JSON.stringify(requests())).not.toContain('sensitive file content');
-});
 
-test('default check-in interval is 0 (R-2026-12-18-06): no automatic timed check-in fires unless opted in', async () => {
-  const thread = new Thread('no-timer', new ContextStack([]));
-  const librarian = new Librarian({ signals: thread.signals, stack: thread.stack });
-  const calls: string[] = [];
-  const checks = new TurnCheckIns({
-    thread,
+  // A background subagent outlives the turn: its check-in is its own, over its own task and work.
+  const guidance = await live.briefHandoff({
+    callId: 'toolu_spawn',
+    toolName: 'Agent',
+    toolInput: { description: 'roles', prompt: 'Map the role checks.' },
     turnId: 'turn',
-    dispatchId: 'current',
-    ask: 'Inspect routes',
-    librarian,
-    initial: [],
-    pending: () => [],
-    defer: () => {},
-    request: async (_, _e, caller) => {
-      calls.push(caller);
-      return [note('routeRule')];
-    },
-    warn: (m) => {
-      throw Error(m);
+  });
+  expect(guidance).toStartWith('Map the role checks.\n\n---\n\n');
+  expect(guidance).toContain('# Checking in with the Wardens');
+  expect(guidance).toContain('A grant is a membership relation.');
+  await thread.signals.emit({
+    id: 'spawned',
+    kind: 'subagent_spawn',
+    source: 'subagent:sub_roles',
+    timestamp: Date.now(),
+    content: {
+      threadId: thread.id,
+      childThreadId: 'sub_roles',
+      parent: { id: thread.id, meta: thread.meta },
+      parentTurnId: 'turn',
+      handoffId: 'handoff:sub_roles',
+      toolCallId: 'toolu_spawn',
+      nativeTaskId: 'agent_roles',
+      prompt: guidance,
     },
   });
-  cleanups.push(() => {
-    checks.close();
-    librarian.dispose();
-    thread.dispose();
+  const from = { agentId: 'agent_roles', turnId: 'turn' };
+  live.noteSubagentCall({ ...from, toolName: 'Grep', toolInput: { pattern: 'hasRole' } });
+  live.noteSubagentCall({
+    ...from,
+    callId: 'toolu_ask',
+    toolName: 'mcp__foundry_01a2ced4f9fa713f9c5cabbee8aeff30__foundry_check_in',
+    toolInput: { moment: 'Where is the membership rule?' },
   });
-  checks.observe(read);
-  await Bun.sleep(25);
-  expect(calls).toEqual([]);
-  // Explicit pull still works immediately.
-  const pulled = await checks.pull('Which route helper?');
-  expect(pulled).toContain('routeRule');
-  expect(calls).toEqual(['agent']);
+  expect(await pull('toolu_unknown')).toContain('No active Warden');
+  expect(requests()).toHaveLength(2);
+  expect(await pull('toolu_ask')).toContain('inquiryPartyRule');
+  expect(requests()[2]).toMatchObject({
+    sourceThreadId: thread.id,
+    earlier: { messages: ['Map the role checks.'] },
+    observations: [{ tool: 'Grep' }],
+  });
+  expect(requests()[2]!.observations).toHaveLength(1);
 });
 
 test('deliverArrival holds chimes until steer binds, steers immediately once bound, and defers if closed first', async () => {

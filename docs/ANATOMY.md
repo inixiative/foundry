@@ -26,7 +26,7 @@ One sheet naming every part of Foundry, so people and agents use the same words.
  │   trigger points: one chorus.* call each, to the project's hosted Chorus    │
  │     user-message ─► advise    consumed ─► consumed    handoff ─► brief      │
  │     a turn's activity ─► guard    milestone ─► milestone                    │
- │     hand-back ─► handBack         a running turn ─► checkIn                 │
+ │     hand-back ─► handBack         an agent asks ─► checkIn                  │
  │     chime ─► main thread, read under the reception charter                  │
  │                                                                             │
  │   other roles: Librarian (thread state), feedback lifecycle,                │
@@ -109,7 +109,7 @@ One sheet naming every part of Foundry, so people and agents use the same words.
 | `subagent-spawn` → brief | Every Warden, on the task text handed to a subagent; journalled on the parent and appended to the handoff before the subagent starts (or delivered with the parent's next turn when past its deadline or observed after the fact). | `FlowOrchestrator.brief`, `ThreadRuntime.briefHandoff` | live |
 | `milestone` → advice | Every Warden, at a call that lands work (open or merge a pull request, publish, `set_status` done, a write to a standing rule file). On Claude asked at `pre-use` and returned as the call's `additionalContext`; on Codex and Muse asked when observed, riding the next turn. Never blocks. | `packages/foundry/src/turns/milestones.ts`; `withChorusAtCall` | live |
 | `hand-back` → advice | Every Warden, over the message a turn that did work (a guarded write, edit or command) handed back; not awaited, rides the next turn. No extra pass before the person sees it. | `ThreadRuntime._handBack` | live |
-| `check-in` → advice | Every Warden, agent-initiated or periodic during a running turn, on new activity. | `chorus.checkIn` | live |
+| `check-in` → advice | Every Warden, when an agent or a native subagent asks with `foundry_check_in`, over its own work since it last asked. | `chorus.checkIn`; `packages/foundry/src/agents/subagent-check-ins.ts` | live |
 | `agent-question` | A Warden answers the agent's question on the user's behalf when confident and backed by a recorded ruling. | | proposed |
 | chime | What a Warden's yes becomes in the thread: "The <region> Warden chimed in: …". A pointer, never advice text. | `packages/foundry/src/agents/flow-orchestrator.ts` | live |
 | pointer | The parsed answer: `{ relevant, shape, pointer, where, why, level, candidates }`, at most three names, each with its doc section and one line that tells it apart. | `parseWardenPointer`, `packages/foundry/src/agents/warden-pointer.ts` | live |

@@ -67,7 +67,7 @@ export function shellCommandText(input: Readonly<Record<string, unknown>>): stri
  */
 export function shellCommands(command: string): string[] {
   const code = command
-    .replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\b/g, ' ')
+    .replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2\b/g, ' $3\n')
     .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''");
   return code
     .split(/&&|\|\||[;|\n]/)

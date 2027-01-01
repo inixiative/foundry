@@ -18,6 +18,7 @@ function gated(decision: ToolDecision, answer: string | undefined | Error) {
   const gate = withChorusAtCall(
     async () => decision,
     {
+      subagentCall: () => undefined,
       brief: async (call) => {
         asked.push(call);
         if (answer instanceof Error) throw answer;
@@ -86,11 +87,52 @@ test('a SendMessage hands its message; the brief reads the input an earlier gate
   expect(handoffMoment({ toolName: 'Agent', toolInput: { prompt: '  ' } })).toBeUndefined();
 });
 
+test("a subagent's allowed call is noted, and its reminder rides as context; the main thread's is not", async () => {
+  const seen: HandoffCall[] = [];
+  const warned: string[] = [];
+  const gate = (decision: ToolDecision, note: () => string | undefined) =>
+    withChorusAtCall(
+      async () => decision,
+      {
+        brief: async () => undefined,
+        milestone: async () => undefined,
+        subagentCall: (call) => {
+          seen.push(call);
+          return note();
+        },
+      },
+      { turnId: () => 'turn-1', warn: (message) => warned.push(message) },
+    );
+  const edit: ToolRequest = {
+    stage: 'pre-use',
+    toolName: 'Edit',
+    toolInput: { file_path: 'a.ts' },
+    callId: 'toolu_3',
+  };
+  const allow: ToolDecision = { behavior: 'allow' };
+  const reminding = gate({ behavior: 'allow', context: 'earlier' }, () => 'check in');
+  expect(await reminding({ ...edit, agentId: 'sub' })).toEqual({
+    behavior: 'allow',
+    context: 'earlier\n\ncheck in',
+  });
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toMatchObject({ agentId: 'sub', callId: 'toolu_3', turnId: 'turn-1' });
+  expect(await gate(allow, () => 'check in')(edit)).toBe(allow);
+  await gate({ behavior: 'deny', message: 'no' }, () => 'x')({ ...edit, agentId: 'sub' });
+  expect(seen).toHaveLength(1);
+  const failing = gate(allow, () => {
+    throw Error('broken');
+  });
+  expect(await failing({ ...edit, agentId: 'sub' })).toBe(allow);
+  expect(warned.join()).toContain('broken');
+});
+
 function milestoneGated(decision: ToolDecision, answer: string | undefined | Error) {
   const asked: HandoffCall[] = [];
   const gate = withChorusAtCall(
     async () => decision,
     {
+      subagentCall: () => undefined,
       brief: async () => undefined,
       milestone: async (call) => {
         asked.push(call);

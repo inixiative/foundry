@@ -117,7 +117,7 @@ A Warden holds one concept region of a project: the catalog of what exists there
 |---|---|---|
 | `user-message` | `chorus.advise` | every user message |
 | `consumed` | `chorus.consumed` | the main thread takes in a work item (`chorus.consumed` in settings, off by default) |
-| `check-in` | `chorus.checkIn` | an agent question, or new activity during the running turn |
+| `check-in` | `chorus.checkIn` | an agent or a native subagent asks with `foundry_check_in`, never on a timer |
 | `agent-action` | `chorus.guard` | once per turn, when the turn's tool activity ends, over its writes, edits and commands in order |
 | `subagent-spawn` | `chorus.brief` | the agent hands a task to a subagent |
 | `milestone` | `chorus.milestone` | a call that lands work (open or merge a pull request, publish, mark the thread done, change a standing rule file) |
@@ -131,7 +131,7 @@ Aron: "wardens should try and inject in the delta of messages after their last i
 
 **One guard per turn** (Aron, 2026-10-15). Tool calls are journalled as they happen; the guard is not asked per call. The runtime holds the turn's guardable calls (`GUARDED_TOOLS`: writes, edits and shell commands; reads never enter the moment) on the live dispatch and, when the executor's dispatch returns, makes one `chorus.guard` call over them (`postAction`), not awaited: the chorus never holds the hand-back, and its outcome reconciles the turn's pending guard entry. One `guard-request` row and one `guard-outcome` row, holding every Warden's check, wrap the turn (`wraps: turn:<id>`, `activity.calls` in order). `guard: "per-call"` in settings restores a guard per tool call. An observed subagent's turn is guarded the same way when its turn ends (`subagent_turn`), on the subagent's node (Aron, 2026-11-02: subagents call the Wardens). A turn the Claude CLI starts itself (`claude-wake`: a background task or monitor waking the session) is a live turn too (`TurnService.observeNativeTurn`, `packages/foundry/src/turns/native-turns.ts`): its calls are held on it and guarded once when it ends, after every call it made (native signals are emitted in order per thread), and it is handed back like any turn when it completed; one that failed or whose session ended is guarded and not handed back. A call with no live dispatch to belong to is guarded on its own, visibly uncorrelated.
 
-**The handoff brief.** Every turn that would get injection calls the Wardens, subagents included (Aron, 2026-11-02). A native subagent's turn starts from the text its parent writes into one tool call: the `Agent` (or `Task`) call that spawns it, or a `SendMessage` that hands it more work (`packages/foundry/src/turns/handoff-brief.ts`, `HANDOFF_TOOLS`). On Claude that call is briefed before it runs: the thread's tool gate is wrapped by `withChorusAtCall`, which, at the `pre-use` stage of a call the structural rules allow, asks `ThreadRuntime.briefHandoff`. That makes one `chorus.brief` call over the task text (`FlowOrchestrator.brief`, `handoffText`), journals an `advice` row on the parent with `trigger: subagent-spawn` wrapping `handoff-call:<tool call id>` (`handoff.before: true`), and returns the text with the reception charter and "The <domain> Warden chimed in on the handoff to <description>:" chimes appended (`withAfterMessageNotes`, as a main thread's message carries them). The gate answers with `updatedInput`, so the subagent reads them; the session's own permission mode still decides whether the call runs. Nothing is queued for the parent, and the subagent's `task_started` for that call is not briefed again. A brief past `CHORUS_AT_CALL_DEADLINE_MS` (3 minutes) lets the call run as written, and what it says rides the parent's next turn. A `SendMessage` is a subagent's turn only when its `to` names one of the thread's own subagents (its Agent `name` or task id, matched as Claude normalises them); the resumed subagent's `task_started` is then not briefed again. A withdrawn call (an interrupt) stops waiting and its brief rides the parent's next turn. A call a subagent makes is journalled on that subagent's node. Codex and Muse have no pre-use stage: their subagents are briefed at `task_started` (`packages/foundry/src/turns/subagents.ts`, `onSpawn` → `subagent_spawn`), and the brief rides the parent's next user message, not the subagent's context. Open: a message steered into a running turn (CORE-001, `TurnService.steerQueued`) reaches the agent without a Warden call.
+**The handoff brief.** Every turn that would get injection calls the Wardens, subagents included (Aron, 2026-11-02). A native subagent's turn starts from the text its parent writes into one tool call: the `Agent` (or `Task`) call that spawns it, or a `SendMessage` that hands it more work (`packages/foundry/src/turns/handoff-brief.ts`, `HANDOFF_TOOLS`). On Claude that call is briefed before it runs: the thread's tool gate is wrapped by `withChorusAtCall`, which, at the `pre-use` stage of a call the structural rules allow, asks `ThreadRuntime.briefHandoff`. That makes one `chorus.brief` call over the task text (`FlowOrchestrator.brief`, `handoffText`), journals an `advice` row on the parent with `trigger: subagent-spawn` wrapping `handoff-call:<tool call id>` (`handoff.before: true`), and returns the text with the check-in note, the reception charter and "The <domain> Warden chimed in on the handoff to <description>:" chimes appended (`withAfterMessageNotes`, as a main thread's message carries them). The gate answers with `updatedInput`, so the subagent reads them; the session's own permission mode still decides whether the call runs. Nothing is queued for the parent, and the subagent's `task_started` for that call is not briefed again. A brief past `CHORUS_AT_CALL_DEADLINE_MS` (3 minutes) lets the call run with the check-in note only, and what it says rides the parent's next turn. A `SendMessage` is a subagent's turn only when its `to` names one of the thread's own subagents (its Agent `name` or task id, matched as Claude normalises them); the resumed subagent's `task_started` is then not briefed again. A withdrawn call (an interrupt) stops waiting and its brief rides the parent's next turn. A call a subagent makes is journalled on that subagent's node. Codex and Muse have no pre-use stage: their subagents are briefed at `task_started` (`packages/foundry/src/turns/subagents.ts`, `onSpawn` → `subagent_spawn`), and the brief rides the parent's next user message, not the subagent's context. Open: a message steered into a running turn (CORE-001, `TurnService.steerQueued`) reaches the agent without a Warden call.
 
 **Milestones and the hand-back** (Aron, 2026-11-16). Why: the #261 retrospective found the rules were in context all along and skipped at the very step they govern (a merge without the audit, a publish without the check). Asking only at the user's message points too early, so the chorus is also asked where those steps happen. A **milestone** (the trigger, not the plan's milestone markers) is a call that lands work: `milestoneOf` (`packages/foundry/src/turns/milestones.ts`) recognises a shell command that opens or merges a pull request (`gh pr create`, `gh pr merge`, global flags such as `-R` allowed), publishes (`npm`/`bun`/`pnpm`/`yarn publish`, `changeset publish`, `train --lane`), a `set_status` of `done`, and a write or edit to a standing rule file (`docs/rules/**/*.md`, `CLAUDE.md`, `AGENTS.md` and their `.local.md`). A shell line is split into its commands and read with quoted text and heredoc bodies removed, so a commit message or an `echo` that names a command is not one; `--help` and `--dry-run` are not milestones; a chain that opens and merges is a merge. On Claude a milestone is asked at the call's `pre-use`, through the same `withChorusAtCall` wrapper as the handoff brief (`ThreadRuntime.adviseMilestone`), and what Wardens say is returned as the gate decision's `context`, which agent-session (0.15) sends as the hook's `additionalContext`: the model reads it beside the call, and the call itself is unchanged and never blocked. The `advice` row wraps `milestone-call:<tool call id>` (`milestone.before: true`). Past `CHORUS_AT_CALL_DEADLINE_MS`, or when the call is withdrawn, the call runs without it and the advice rides the next turn; either way the call's observation is not asked again. Codex and Muse have no pre-use stage: there the milestone is asked when the call is observed, worded as done ("has just merged a pull request"), and rides the next turn; a call that failed or was refused (`ok: false`) is not asked. A subagent's milestone is asked too, journalled on its node. Not detected yet: a Codex file edit (agent-session does not project Codex `fileChange` items, so the guard misses them as well; TRACKING.md) and a rule file written by a shell command. The **hand-back** is asked once when a wrapped thread with Wardens ends a turn that did work (a write, an edit, a command), over the message it handed back (clipped), not awaited; a turn that only talked or read is not asked, since its milestones were asked at the call. The row wraps `hand-back:<turn id>` and what is said rides the next turn as "on your last hand-back" notes. There is no automatic extra pass before the person sees it.
 
@@ -290,7 +290,7 @@ flowchart LR
 
     CTX -- "① PRE-MESSAGE\nsystem prompt +\nper-turn delta" --> EXEC
     EXEC -- "② MID-SESSION\nMCP tool calls\n(on-demand pull)" --> CTX
-    CTX -- "② MID-SESSION\ncheck-in steer" --> EXEC
+    CTX -- "② MID-SESSION\nlate advice steer" --> EXEC
     EXEC -- "③ POST-ACTION\nnative event stream\n(tool observations)" --> CHK
     CHK -- "④ FEEDBACK\nsignal bus → next turn\n(no push built)" --> EXEC
     CHK --> REC
@@ -305,7 +305,7 @@ flowchart LR
 | Channel | Flow roles | Direction | Mechanism | When | Latency |
 |---------|-----------|-----------|-----------|------|---------|
 | ① Pre-message | Domain advising | Foundry → Session | System prompt at session start (`--append-system-prompt-file`) plus changed layers and Warden notes with the user message (`packages/foundry/src/providers/session-delivery.ts`) | Before session starts or on new message | One `chorus.advise` call; the turn starts when it answers or its deadline passes |
-| ② Mid-session | Check-ins and on-demand context | Session ↔ Foundry | Native steer and MCP tools | New activity or an explicit question | Asynchronous by default for automatic checks |
+| ② Mid-session | Check-ins and on-demand context | Session ↔ Foundry | Native steer and MCP tools | The agent or a subagent asks, or turn-start advice arrives late | A check-in waits for its answer; late advice is steered in |
 | ③ Post-action | Correctness checking | Session → Foundry | Tool calls observed on the native event stream; the tool gate answers permission requests before a call runs | After matching tool calls | Async capture |
 | ④ Feedback | Correctness checking → execution | Foundry → Session | Signals reconciled by the Librarian; reach the session on a later turn at best. **No MCP push is built.** | When guards flag something | Next turn |
 
@@ -440,29 +440,33 @@ A project can supply a short `chorus.vocabulary` in the agent briefing. Use the 
 
 ```mermaid
 flowchart LR
-    A["Agent asks foundry_check_in"] --> C["chorus.checkIn"]
-    B["New activity since the last check"] --> C
+    A["Agent asks foundry_check_in"] --> C["chorus.checkIn<br/>its question and its work since it last asked"]
+    B["Subagent asks foundry_check_in"] --> C
     C --> W["One round with the project Wardens"]
-    W -->|Agent asked| D["Return pointers in the tool result"]
-    W -->|Automatic| L["Skip received and pending pointers"]
-    L --> S["Steer, wait at the tool gate, or defer"]
+    W --> D["Return pointers in the tool result"]
 ```
 
-Foundry binds the question to the admitted turn. It includes the earlier ask and confirmed changes to it, current plan items and a bounded window of tool names, affected paths and selected inputs. The check-in excludes raw tool output, secret tools and the check-in call itself. The normal end-of-turn guard keeps its own evidence.
+The agent decides when to ask; nothing asks for it on a timer. Foundry binds the question to the admitted turn. It includes the earlier ask and confirmed changes to it, current plan items and a bounded window of tool names, affected paths and selected inputs. The check-in excludes raw tool output, secret tools and the check-in call itself. The normal end-of-turn guard keeps its own evidence.
 
 Set these keys under the project's `chorus` settings, on this machine.
 
 | Setting | Effect |
 |---|---|
 | `delivery: "steer"` | Default. Start working without waiting on slow Wardens and steer new pointers into the running turn as they arrive. If steering is unavailable or refused, queue them for the next turn. |
-| `delivery: "next-turn"` | Queue pointers for the next ordinary turn. A check-in never creates a turn. |
-| `delivery: "wait"` | Wait for turn-start Wardens before running, and wait at the next allowed pre-use tool call once an opt-in check is due. |
-| `checkIn.intervalMs` | Default 0 (off; R-2026-12-18-06). Agents and subagents pull via `foundry_check_in` on judgment; set > 0 only to opt into timed checks. |
+| `delivery: "next-turn"` | Queue pointers for the next ordinary turn. |
+| `delivery: "wait"` | Wait for turn-start Wardens before running. |
 | `vocabulary` | Up to 4000 characters of project terms and short meanings or a reference to the project's vocabulary file. |
 
 The Librarian remembers the last 200 distinct pointer identities in the live executor context. The identity includes the Warden, target and location, preserving ranked and sibling sets. Changed wording alone does not resend the same pointer. A queued note has no receipt. An uncertain native write is held out of repeat pushes for the turn. Explicit pulls can ask again. Compaction drops receipts and a fresh session keeps only its own. A receipt establishes delivery, never whether the agent understood or followed the pointer.
 
-A delegated task uses the existing handoff brief. Pass the relevant pointers and scope to the child. A native subagent visible only through its parent's activity has no separate steer handle. New scope questions go back through the parent.
+**Native subagents** drift furthest, because they see only the task their parent wrote. A delegated task gets the handoff brief, and every spawned Claude subagent of a thread with a chorus is also told how and when to check in (`SUBAGENT_CHECK_IN_NOTE`, `packages/foundry/src/agents/chorus-reception.ts`) with the project's vocabulary, whether or not a Warden spoke. Its own `foundry_check_in` asks about its own task, messages and tool activity, not its parent's (`packages/foundry/src/agents/subagent-check-ins.ts`). The thread's tool gate names the subagent behind each call, and Claude names the call in the MCP request (`_meta["claudecode/toolUseId"]`), so a background subagent can still ask after its parent's turn ended. A subagent that reaches its first file edit without having asked gets one reminder beside that call. It never waits and is never blocked.
+
+What this does not cover:
+
+- Codex and Muse have no pre-use stage. Their subagents get no note or reminder, and a check-in from one counts as the parent's.
+- The reminder follows file-editing tools only. An edit made through the shell does not trigger it.
+- The reminder is context for the edit that triggered it, so the model reads it with that edit's result and corrects afterwards.
+- A subagent has no steer handle of its own. Work outside its task goes back to the parent.
 
 ---
 

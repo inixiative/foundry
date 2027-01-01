@@ -51,6 +51,12 @@ test('quoted text, heredocs, help and dry runs are no milestone', () => {
   );
 });
 
+test('a command after a heredoc on its opening line is still seen', () => {
+  const plain = shell('gh pr merge 3 --squash')?.kind;
+  expect(plain).toBeDefined();
+  expect(shell(`git commit -F - <<'EOF' && gh pr merge 3 --squash\nmsg\nEOF`)?.kind).toBe(plain!);
+});
+
 test('ordinary shell calls are no milestone', () => {
   expect(shell('gh pr view 3')).toBeUndefined();
   expect(shell('npm install')).toBeUndefined();
