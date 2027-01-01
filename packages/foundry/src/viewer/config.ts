@@ -415,13 +415,8 @@ export interface ProjectSettingsConfig {
  * (R-2026-12-21-06).
  */
 export interface ChorusSettings {
-  /** How to deliver turn-start advice and check-ins. Steer the running turn (default), wait before starting or at the next supported tool call, or queue for the next turn. */
+  /** How to deliver turn-start advice. Steer the running turn (default), wait before starting, or queue for the next turn. */
   delivery?: 'steer' | 'next-turn' | 'wait';
-  /** Check new activity while a turn runs. */
-  checkIn?: {
-    /** Milliseconds between automatic checks, default 0 (off; agent/subagent-initiated `foundry_check_in` only, R-2026-12-18-06). */
-    intervalMs?: number;
-  };
   /** A short project vocabulary (terms and one-line meanings) for the executor. */
   vocabulary?: string;
   /** Ask this project's hosted Chorus. Off by default. */
@@ -893,15 +888,7 @@ function validateConsumedSettings(where: string, consumed: unknown): void {
     throw Error(`${where}.maxChars must be a whole number of at least 200`);
 }
 
-const CHORUS_KEYS = [
-  'delivery',
-  'checkIn',
-  'vocabulary',
-  'enabled',
-  'consumed',
-  'reception',
-  'heralds',
-];
+const CHORUS_KEYS = ['delivery', 'vocabulary', 'enabled', 'consumed', 'reception', 'heralds'];
 
 export function validateChorusSettings(where: string, chorus: unknown): void {
   if (chorus === undefined) return;
@@ -927,19 +914,6 @@ export function validateChorusSettings(where: string, chorus: unknown): void {
     (typeof c.vocabulary !== 'string' || c.vocabulary.length > 4000)
   )
     throw Error(`${where}.vocabulary must be a short glossary of at most 4000 characters`);
-  if (c.checkIn !== undefined) {
-    const check = c.checkIn;
-    if (
-      !check ||
-      typeof check !== 'object' ||
-      Array.isArray(check) ||
-      Object.keys(check).some((k) => k !== 'intervalMs')
-    )
-      throw Error(`${where}.checkIn takes only intervalMs`);
-    const ms = (check as ChorusSettings['checkIn'])?.intervalMs;
-    if (ms !== undefined && (!Number.isInteger(ms) || ms < 0 || ms > 2147483647))
-      throw Error(`${where}.checkIn.intervalMs must be a nonnegative timer interval`);
-  }
   validateConsumedSettings(`${where}.consumed`, c.consumed);
 }
 

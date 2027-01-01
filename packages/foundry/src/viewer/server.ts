@@ -1321,17 +1321,13 @@ export function createViewer(config: ViewerConfig) {
     });
     // Private paths are not structural rules: Codex and Muse still start, and get them when they ask.
     // A call the gate allows meets the thread's chorus before it runs (Claude's pre-use): a handoff is
-    // briefed so the chimes ride into what the subagent reads; a milestone gets advice beside the call.
+    // briefed so the chimes ride into what the subagent reads; a milestone gets advice beside the call;
+    // a subagent's own calls are noted, so its check-in is about its work.
     const briefed = withChorusAtCall(
       gate,
       {
-        waitForCheckIn: (call) =>
-          call.turnId
-            ? config.threadFactory?.runtime
-                ?.get(threadId)
-                ?.checkIns(call.turnId)
-                ?.atCall(call.toolName, call.signal)
-            : undefined,
+        subagentCall: (call) =>
+          config.threadFactory?.runtime?.get(threadId)?.noteSubagentCall(call),
         brief: (call) => config.threadFactory?.runtime?.get(threadId)?.briefHandoff(call),
         milestone: (call) => config.threadFactory?.runtime?.get(threadId)?.adviseMilestone(call),
       },

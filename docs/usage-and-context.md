@@ -568,12 +568,11 @@ threads ask, and how they take what is said, never how a Warden works:
 | `enabled` | absent (`false`) | Ask the project's hosted Chorus. |
 | `reception` | on with the chorus | Whether the thread holds the reception charter (`chorus-reception` standing layer), how to read a chime. `false` leaves it out. A thread no Chorus has served never has it; one that has been served keeps it. |
 | `consumed` | absent (off) | The `consumed` trigger, on with `enabled: true`: the chorus is asked when a thread takes in a work item. `tools` default to Linear issues and documents and Notion fetches (`mcp__*linear*__get_issue`, `mcp__*linear*__get_document`, `mcp__*notion*__*fetch*`, case-insensitive); `paths` to `**/tickets/**/*.{md,txt}`, `**/specs/**/*.{md,txt}`, `**/*.spec.md`, `**/SPEC*.md`, `**/docs/design/**/*.md`; `maxChars` clips the item. |
-| `delivery` | `steer` | How turn-start advice and check-ins reach a running turn: `steer` (start immediately and steer chimes in as they arrive), `wait` before starting / at a supported tool gate, or queue for the `next-turn`. |
-| `checkIn.intervalMs` | `0` | Off by default (R-2026-12-18-06): agents and subagents call `foundry_check_in` on judgment; set > 0 to opt into timed checks. |
+| `delivery` | `steer` | How turn-start advice reaches the turn: `steer` (start immediately and steer chimes in as they arrive), `wait` before starting, or queue for the `next-turn`. |
 | `vocabulary` | absent | A short glossary, or a vocabulary file reference, for the agent to use before planning. |
 | `heralds` | absent | The socket only: Heralds are not built (AGENT-001) and nothing reads it. |
 
-Any other key (`regions`, `layers`, `wardens`) is refused by name.
+Any other key (`checkIn`, `regions`, `layers`, `wardens`) is refused by name.
 
 During a running turn, ask `foundry_check_in` with a short question about a
 new concern. See [Check in during a turn](FLOW.md#check-in-during-a-turn) for the

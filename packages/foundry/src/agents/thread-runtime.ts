@@ -53,7 +53,7 @@ import {
   degradedWardens,
   unansweredWithoutRequest,
 } from './chorus-degraded';
-import type { UnansweredChorusCall } from './chorus-moment';
+import type { CheckInEvidence, UnansweredChorusCall } from './chorus-moment';
 import {
   CHORUS_CHECK_IN_NOTE,
   CHORUS_RECEPTION_LAYER,
@@ -91,8 +91,9 @@ import {
 } from './flow-orchestrator';
 import { Librarian } from './librarian';
 import { SCOPE_BRIEF_LAYER, scopeBrief } from './scope-roles';
+import { SubagentCheckIns } from './subagent-check-ins';
 import { activityTools, type ToolObservation, type TurnActivity } from './tool-activity';
-import { TurnCheckIns } from './turn-check-ins';
+import { renderCheckIn, TurnCheckIns } from './turn-check-ins';
 import {
   type AdviceTrigger,
   GUARDED_TOOLS,
@@ -280,8 +281,9 @@ export interface ThreadRuntime {
    * The subagent-spawn trigger before the subagent starts (Aron, 2026-11-02: every turn that would get
    * injection calls the Wardens, subagents included): the chorus briefs the handoff a tool call is
    * about to make, and the text the subagent will read comes back with the chimes appended, as a main
-   * thread's message carries them. Undefined when no Warden spoke, the thread has no chorus, or the
-   * brief missed its deadline (it then rides the parent's next turn).
+   * thread's message carries them. A spawned subagent is also told how to check in, whether or not a
+   * Warden spoke. A brief past its deadline rides the parent's next turn. Undefined when there is
+   * nothing to add: no chorus, a withdrawn call, or a message no Warden spoke on.
    */
   briefHandoff(call: HandoffCall): Promise<string | undefined>;
   /**
@@ -291,6 +293,12 @@ export interface ThreadRuntime {
    * thread has no chorus, or the advice missed its deadline (it then rides the next turn).
    */
   adviseMilestone(call: HandoffCall): Promise<string | undefined>;
+  /** A native subagent's allowed call, before it runs: noted, with its one check-in reminder when due. */
+  noteSubagentCall(call: HandoffCall): string | undefined;
+  /** The check-in of the subagent that made this tool call; undefined when no subagent did. */
+  subagentCheckIn(
+    toolUseId: string | undefined,
+  ): ((question: string) => Promise<string | undefined>) | undefined;
   /** Only the active executor's own admission can pull or bind a steering handle. */
   checkIns(turnId: string, dispatchId?: string): TurnCheckIns | undefined;
   dispose(): void;
@@ -529,6 +537,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
   private readonly _guardMode: GuardMode;
   /** Handoff calls briefed before their subagent started: their `task_started` is not briefed again. */
   private readonly _briefedCalls = new Set<string>();
+  private readonly _subagentCheckIns = new SubagentCheckIns();
   /** Milestone calls already advised at the call (pre-use): their observation is not asked again. */
   private readonly _advisedMilestones = new Set<string>();
   /**
@@ -541,6 +550,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
   private readonly _briefedResumes = new Set<string>();
   /** Whether the thread holds the reception charter now: it has a chorus and the setting keeps it. */
   private readonly _receptionOn: () => boolean;
+  private readonly _vocabulary: () => string | undefined;
   private readonly _atCallDeadlineMs: number;
   /** The project's `consumed` trigger, when it is on (`chorus.consumed`). */
   private readonly _consumed: ConsumedMatcher | undefined;
@@ -594,6 +604,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     // source re-warms it unchanged. Whether the chorus serves is read live, so a chorus granted
     // after the thread started adds it on the next turn; once added the layer stays.
     this._receptionOn = () => this.hasChorus() && currentChorus()?.reception !== false;
+    this._vocabulary = () => currentChorus()?.vocabulary;
     const holdReception = () => {
       if (!this._receptionOn() || stack.getLayer(CHORUS_RECEPTION_LAYER)) return;
       const reception = new ContextLayer({
@@ -612,7 +623,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     // A thread on a worker that cannot hold the tools (Muse Code) is never told about them.
     const readFoundryTools = () => {
       const chorus = this.hasChorus();
-      const vocabulary = chorus ? currentChorus()?.vocabulary : undefined;
+      const vocabulary = chorus ? this._vocabulary() : undefined;
       return (
         foundryToolsNote(blueprintDiagramsInPlansAndLoops(this._scopeConfig, projectId)) +
         (chorus ? CHORUS_CHECK_IN_NOTE : '') +
@@ -993,19 +1004,7 @@ class ThreadRuntimeImpl implements ThreadRuntime {
             pending: () => flow.pendingNotes,
             defer: (notes) => flow.queueNotes(notes),
             warn,
-            request: async (moment, evidence, caller) => {
-              const id = newId('check-in');
-              return this._askBetweenTurns({
-                trigger: 'check-in',
-                turnId: active.messageId,
-                wraps: id,
-                label: id,
-                ask: (f) => f.checkIn(moment, evidence),
-                record: { checkIn: { caller, calls: evidence.activity.observations.length } },
-                notes: (report) => betweenTurnNotes(id, 'on work in progress', report),
-                deliver: () => 'return',
-              });
-            },
+            request: (moment, evidence) => this._checkIn(moment, evidence),
           });
         }
         if (deferredAdvice) {
@@ -1324,6 +1323,8 @@ class ThreadRuntimeImpl implements ThreadRuntime {
               parentThreadId: content.parent?.id ?? this.thread.id,
             },
           });
+        if (content.nativeTaskId)
+          this._subagentCheckIns.started(content.nativeTaskId, content.toolCallId, content.prompt);
         // Briefed at the call, before it ran: the chimes are already in what the subagent read.
         if (content.toolCallId && this._briefedCalls.delete(content.toolCallId)) return;
         if (
@@ -1708,6 +1709,8 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     const named = typeof call.toolInput.name === 'string' ? call.toolInput.name : undefined;
     if (made.field === 'prompt' && named) this._rememberSubagent(named);
     const { moment } = made;
+    if (made.field === 'prompt') this._subagentCheckIns.handOff(call.callId, moment.prompt, named);
+    else this._subagentCheckIns.addAsk(to, moment.prompt);
     // A call a subagent made is journalled on that subagent's node, as its other rows are.
     const node = call.agentId ? this._subagents.get(subagentAddress(call.agentId)) : undefined;
     let late = false;
@@ -1748,13 +1751,66 @@ class ThreadRuntimeImpl implements ThreadRuntime {
       this._warn(
         `  [flow:${this.thread.id}] ${moment.handoffId}: ${notes === 'late' ? 'brief past its deadline' : 'call withdrawn'}; the handoff runs without it`,
       );
-      return undefined;
+      if (notes === 'withdrawn') return undefined;
     }
-    if (!notes?.length) return undefined;
-    const reception = this._receptionOn()
-      ? `${CHORUS_RECEPTION}\n\n${SUBAGENT_CHECK_IN_NOTE}`
-      : undefined;
-    return briefedText(moment.prompt, notes, reception);
+    const chimes = Array.isArray(notes) ? notes : [];
+    if (made.field === 'message' && !chimes.length) return undefined;
+    return briefedText(moment.prompt, chimes, [
+      ...(made.field === 'prompt' ? [this._subagentGuidance()] : []),
+      ...(chimes.length && this._receptionOn() ? [CHORUS_RECEPTION] : []),
+    ]);
+  }
+
+  /** How a subagent checks in, with the project's vocabulary its parent holds as standing context. */
+  private _subagentGuidance(): string {
+    const vocabulary = this._vocabulary()?.trim();
+    return `${SUBAGENT_CHECK_IN_NOTE}${vocabulary ? `\n\n## Project vocabulary\n${vocabulary}` : ''}`;
+  }
+
+  noteSubagentCall(call: HandoffCall): string | undefined {
+    if (this._disposed || !this.hasChorus()) return undefined;
+    return this._subagentCheckIns.observe(call);
+  }
+
+  subagentCheckIn(
+    toolUseId: string | undefined,
+  ): ((question: string) => Promise<string | undefined>) | undefined {
+    const call = toolUseId ? this._subagentCheckIns.call(toolUseId) : undefined;
+    if (!call || this._disposed || !this.hasChorus()) return undefined;
+    return async (question) => {
+      const notes = await this._checkIn(
+        question,
+        this._subagentCheckIns.evidence(call, this.thread.id),
+        call.agentId,
+      );
+      return notes && renderCheckIn(notes);
+    };
+  }
+
+  /** The check-in trigger: what was said goes back to the agent that asked, journalled on its node. */
+  private _checkIn(
+    moment: string,
+    evidence: CheckInEvidence,
+    subagent?: string,
+  ): Promise<PromptBlock[] | undefined> {
+    const id = newId('check-in');
+    const node = subagent ? this._subagents.get(subagentAddress(subagent)) : undefined;
+    return this._askBetweenTurns({
+      trigger: 'check-in',
+      ...(node ? { node } : {}),
+      turnId: evidence.activity.turnId,
+      wraps: id,
+      label: id,
+      ask: (flow) => flow.checkIn(moment, evidence),
+      record: {
+        checkIn: {
+          calls: evidence.activity.observations.length,
+          ...(subagent ? { fromSubagent: subagent } : {}),
+        },
+      },
+      notes: (report) => betweenTurnNotes(id, 'on work in progress', report),
+      deliver: () => 'return',
+    });
   }
 
   async adviseMilestone(call: HandoffCall): Promise<string | undefined> {

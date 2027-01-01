@@ -70,15 +70,20 @@ export function handoffMoment(
   };
 }
 
-/** The text the subagent reads: its task, then the reception charter and the chimes, as a main thread's. */
+/**
+ * The text the subagent reads: its task, then how to work with the Wardens (the check-in note, and the
+ * reception charter when there are chimes to read), then the chimes, as a main thread's.
+ */
 export function briefedText(
   prompt: string,
   notes: readonly PromptBlock[],
-  reception?: string,
+  guidance: readonly string[],
 ): string {
-  if (!notes.length) return prompt;
+  if (!notes.length && !guidance.length) return prompt;
   return withAfterMessageNotes(prompt, [
-    ...(reception ? [{ role: 'content' as const, id: 'chorus-reception', text: reception }] : []),
+    ...(guidance.length
+      ? [{ role: 'content' as const, id: 'chorus-reception', text: guidance.join('\n\n') }]
+      : []),
     ...notes,
   ]);
 }
@@ -91,17 +96,19 @@ export const CHORUS_AT_CALL_DEADLINE_MS = 180_000;
 
 /**
  * A thread's tool gate with the chorus asked at the call, after the gate allowed it at `pre-use`:
- * - a handoff is briefed, and its text rewritten when a Warden spoke (`brief`);
+ * - a handoff is briefed, and its text rewritten with what the subagent should know (`brief`);
  * - a milestone (`turns/milestones.ts`) is advised, and what was said rides beside the call as
  *   context the model reads before it runs, the call itself unchanged (`milestone`; agent-session
- *   0.15's `context`, PreToolUse `additionalContext`). Wardens never block it.
+ *   0.15's `context`, PreToolUse `additionalContext`). Wardens never block it;
+ * - a subagent's call is noted (`subagentCall`), and its one check-in reminder rides beside its first
+ *   edit the same way. No Warden is asked and nothing waits.
  * A deny, a permission ask, any other tool and an answer that fails or comes back empty pass through
  * unchanged.
  */
 export function withChorusAtCall(
   gate: ToolGate,
   chorus: {
-    waitForCheckIn?: (call: HandoffCall) => Promise<string | undefined> | undefined;
+    subagentCall?: (call: HandoffCall) => string | undefined;
     brief: (call: HandoffCall) => Promise<string | undefined> | undefined;
     milestone: (call: HandoffCall) => Promise<string | undefined> | undefined;
   },
@@ -119,16 +126,18 @@ export function withChorusAtCall(
       ...(request.agentId ? { agentId: request.agentId } : {}),
       ...(request.signal ? { signal: request.signal } : {}),
     };
-    if (!call.agentId && chorus.waitForCheckIn) {
+    if (call.agentId) {
       try {
-        const note = await chorus.waitForCheckIn(call);
-        if (note)
+        const reminder = chorus.subagentCall?.(call);
+        if (reminder)
           decision = {
             ...decision,
-            context: [decision.context, note].filter(Boolean).join('\n\n'),
+            context: [decision.context, reminder].filter(Boolean).join('\n\n'),
           };
       } catch (error) {
-        options.warn?.(`Check-in failed, continuing: ${(error as Error).message}`);
+        options.warn?.(
+          `subagent call not noted, the call runs: ${(error as Error)?.message ?? error}`,
+        );
       }
     }
     const field = HANDOFF_TOOLS[request.toolName];

@@ -637,17 +637,7 @@
   {
     "path": "chorus.delivery",
     "scope": "project",
-    "description": "How to deliver turn-start advice and check-ins. Steer the running turn (default), wait before starting or at the next supported tool call, or queue for the next turn."
-  },
-  {
-    "path": "chorus.checkIn",
-    "scope": "project",
-    "description": "Check new activity while a turn runs."
-  },
-  {
-    "path": "chorus.checkIn.intervalMs",
-    "scope": "project",
-    "description": "Milliseconds between automatic checks, default 0 (off; agent/subagent-initiated `foundry_check_in` only, R-2026-12-18-06)."
+    "description": "How to deliver turn-start advice. Steer the running turn (default), wait before starting, or queue for the next turn."
   },
   {
     "path": "chorus.vocabulary",

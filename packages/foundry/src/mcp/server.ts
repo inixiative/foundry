@@ -194,7 +194,11 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
   });
 
   type Outcome = { text: string; status: Exclude<InvocationStatus, 'refused'> };
-  type Extra = { requestId?: string | number; sessionId?: string };
+  type Extra = {
+    requestId?: string | number;
+    sessionId?: string;
+    _meta?: Record<string, unknown>;
+  };
 
   const recordListeners = new Set<(record: ToolInvocationRecord) => void>();
   const observerFailures = { synchronous: 0, asynchronous: 0 };
@@ -297,8 +301,12 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
   const guarded =
     <A>(
       operation: string,
-      run: (args: A, capture?: ToolOperationCapture) => Promise<Outcome> | Outcome,
-      needsAdmission?: (args: A) => boolean,
+      run: (
+        args: A,
+        capture: ToolOperationCapture | undefined,
+        extra: Extra,
+      ) => Promise<Outcome> | Outcome,
+      needsAdmission?: (args: A, extra: Extra) => boolean,
     ) =>
     async (args: A, extra: Extra) => {
       const startedAt = Date.now();
@@ -311,7 +319,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
       if (before) return complete('refused', refusalText(before, 'before'), before);
       if (
         capture &&
-        needsAdmission?.(args) &&
+        needsAdmission?.(args, extra) &&
         capture.association.kind !== 'registered-admission-window'
       )
         return complete(
@@ -322,7 +330,7 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
         );
       let outcome: Outcome | undefined;
       try {
-        outcome = await run(args, capture);
+        outcome = await run(args, capture, extra);
       } catch {
         // Undisclosed: a missing outcome reports an owned backend error below.
       }
@@ -423,16 +431,23 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
     ),
   );
 
-  // Bind the question to the native admission frozen by guarded(). The agent supplies
-  // no project, thread, observation history or list of Wardens.
+  // Bind the question to the native admission frozen by guarded(), or to the subagent whose call the
+  // tool gate saw: Claude names the call in `_meta`, and a background subagent outlives its parent's
+  // turn. The agent supplies no project, thread, observation history or list of Wardens.
   if (config.captureOperation) {
+    const subagentCheckIn = (extra: Extra) => {
+      const toolUseId = extra._meta?.['claudecode/toolUseId'];
+      return config.runtime
+        ?.get(thread.id)
+        ?.subagentCheckIn(typeof toolUseId === 'string' ? toolUseId : undefined);
+    };
     server.tool(
       'foundry_check_in',
       'Find documentation for work your Wardens have not covered. Describe your intent, the relevant project terms and the scope you are unsure of.',
       { moment: z.string().trim().min(1).max(4000) },
       guarded<{ moment: string }>(
         'foundry_check_in',
-        async ({ moment }, capture) => {
+        async ({ moment }, capture, extra) => {
           const owner = capture?.association.owner;
           const checks =
             owner?.messageId &&
@@ -442,14 +457,15 @@ export function createFoundryMcp(config: FoundryMcpConfig): FoundryMcp {
             owner.generation === authority.generation
               ? config.runtime?.get(thread.id)?.checkIns(owner.messageId, owner.dispatchId)
               : undefined;
-          if (!checks)
+          const ask = subagentCheckIn(extra) ?? checks?.pull.bind(checks);
+          if (!ask)
             return { status: 'unavailable', text: 'No active Warden chorus for this turn.' };
-          const text = await checks.pull(moment);
+          const text = await ask(moment);
           return text
             ? { status: 'ok', text }
             : { status: 'unavailable', text: 'The chorus could not answer this check-in.' };
         },
-        () => true,
+        (_args, extra) => !subagentCheckIn(extra),
       ),
     );
   }

@@ -325,6 +325,47 @@ test('a real owned Bun stdio proxy subprocess serves the same scoped tools throu
   expect(f.bridge.stats().sessions).toBeGreaterThanOrEqual(1);
 });
 
+test("the proxy keeps the native call id Claude puts in _meta, so a subagent's check-in is its own", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'foundry-t2-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const owner = new Thread('owner', new ContextStack([new ContextLayer({ id: 'x' })]));
+  cleanups.push(() => owner.dispose());
+  const live = {
+    thread: owner,
+    disposed: false,
+    generation: 'runtime_1',
+    checkIns: () => undefined,
+    subagentCheckIn: (id: string | undefined) =>
+      id === 'toolu_sub' ? async (question: string) => `own answer to: ${question}` : undefined,
+  };
+  const runtime = { get: () => live } as unknown as Parameters<
+    typeof createFoundryMcp
+  >[0]['runtime'];
+  const bridge = await createLiveBridge({
+    createMcp: () =>
+      createFoundryMcp({
+        thread: owner,
+        runtime,
+        captureOperation: () => ({
+          id: 'op',
+          bridgeId: 'b',
+          association: { kind: 'unassociated' },
+        }),
+      }),
+    launchRoot: dir,
+  });
+  cleanups.push(() => bridge.close());
+  const client = await proxyClient(bridge);
+  const ask = (id: string) =>
+    client.callTool({
+      name: 'foundry_check_in',
+      arguments: { moment: 'Which rule?' },
+      _meta: { 'claudecode/toolUseId': id },
+    });
+  expect(text(await ask('toolu_sub'))).toContain('own answer to: Which rule?');
+  expect(text(await ask('toolu_other'))).toContain('active native turn');
+});
+
 test('wrong or absent capability, browser origins, bad Host and unsupported methods are rejected before any backend work', async () => {
   const f = await fixture();
   const post = (headers: Record<string, string>, host?: string) =>

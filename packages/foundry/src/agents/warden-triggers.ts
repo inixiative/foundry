@@ -28,7 +28,8 @@
 //     observed and rides the next turn. Wardens comment, they never block the call;
 //   - `hand-back` (`chorus.handBack`): when a turn that did work ends, over the message the agent
 //     handed back. The turn has already landed, so what is said rides the next turn;
-//   - `check-in` (`chorus.checkIn`): agent-initiated or periodic during a running turn, on new activity.
+//   - `check-in` (`chorus.checkIn`): when an agent or a native subagent asks (`foundry_check_in`), with
+//     its own activity since it last asked. Nothing asks for it on a timer.
 // ---------------------------------------------------------------------------
 
 /**

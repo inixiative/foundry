@@ -80,6 +80,23 @@ export function shellCommands(command: string): string[] {
     .filter(Boolean);
 }
 
+/** One command that changes files: output sent to a file (not a stream or `/tmp`), or an edit in place. */
+const SHELL_WRITE =
+  /(?:^|[^\d&>])>{1,2}\s*(?![&>\s]|\/dev\/|(?:\/private)?\/tmp\/)|^(?:sed|perl)\b.*\s-\w*i|^tee\s|^patch\b|^git\s+apply\b/;
+/** An inline script that writes a file: a `python3 - <<'EOF'` edit. */
+const SCRIPT = /^(?:python3?|node|bun|ruby)\b/;
+const SCRIPT_WRITE =
+  /\bopen\([^\n]*?,\s*['"][wa]|\.write_text\(|\bwriteFile(?:Sync)?\(|\bBun\.write\(/;
+
+/** Whether a shell line itself edits files. A program it runs may still write files unseen. */
+export function shellWrites(command: string): boolean {
+  const commands = shellCommands(command);
+  return (
+    commands.some((part) => SHELL_WRITE.test(part)) ||
+    (SCRIPT_WRITE.test(command) && commands.some((part) => SCRIPT.test(part)))
+  );
+}
+
 /** The highest-ranked milestone a shell line reaches, if any. */
 function shellMilestone(command: string): MilestoneKind | undefined {
   const commands = shellCommands(command).filter((part) => !REHEARSAL.test(` ${part}`));
