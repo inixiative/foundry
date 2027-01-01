@@ -21,29 +21,6 @@ test('a subagent that edits without checking in is reminded once; the main threa
   expect(s.observe(edit('two'))).toBe(SUBAGENT_CHECK_IN_REMINDER);
 });
 
-test('an edit made through the shell is an edit; reading, testing and scratch output are not', () => {
-  const reminded = (command: string) =>
-    new SubagentCheckIns().observe(call('one', 'Bash', { command })) !== undefined;
-  for (const command of [
-    "cat > src/a.ts <<'EOF'\nexport const a = 1;\nEOF",
-    "cat >> 'src/a b.ts' <<'EOF'\nx\nEOF\nbun test",
-    "git ls-files && sed -i '' 's/a/b/' src/a.ts",
-    "perl -pi -e 's/a/b/' src/a.ts",
-    'echo x | tee src/a.ts',
-    "python3 - <<'EOF'\np='a.ts'\nopen(p,'w').write('x')\nEOF",
-    "node -e \"fs.writeFileSync('a.ts', 'x')\"",
-  ])
-    expect([command, reminded(command)]).toEqual([command, true]);
-  for (const command of [
-    'cat src/a.ts 2>/dev/null; bun test 2>&1 | tail -5',
-    "grep -rn '=> x' src && sed -n '1,20p' src/a.ts",
-    "rg 'writeFileSync(' src",
-    'bun test > /tmp/out.log',
-    "python3 - <<'EOF'\nprint(open('a.ts').read())\nEOF",
-  ])
-    expect([command, reminded(command)]).toEqual([command, false]);
-});
-
 test('a subagent that checked in first is not reminded', () => {
   const s = new SubagentCheckIns();
   s.observe(call('one', CHECK_IN, { moment: 'm' }, 'toolu_1'));
@@ -70,6 +47,17 @@ test('each check-in is over its own subagent: its task as handed over, and its w
   });
   expect(evidence.activity.observations.map((o) => o.tool)).toEqual(['Read']);
   expect(s.evidence(one, 'parent').activity.observations).toEqual([]);
+});
+
+test('a check-in no Warden answered leaves its activity for the next one, in order', () => {
+  const s = new SubagentCheckIns();
+  s.observe(call('one', 'Read', { file_path: 'a.ts' }));
+  s.observe(call('one', CHECK_IN, { moment: 'm' }, 'toolu_1'));
+  const failed = s.evidence(s.call('toolu_1')!, 'parent');
+  s.observe(call('one', 'Grep', { pattern: 'b' }));
+  s.unanswered(s.call('toolu_1')!, failed);
+  const next = s.evidence(s.call('toolu_1')!, 'parent');
+  expect(next.activity.observations.map((o) => o.tool)).toEqual(['Read', 'Grep']);
 });
 
 test('work seen before its spawn is reported is kept; a resumed subagent keeps its first task', () => {

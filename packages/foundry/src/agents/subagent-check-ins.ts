@@ -4,7 +4,6 @@
  * @partOf feature:wardens, feature:threadTree
  */
 import { type HandoffCall, subagentAddress } from '../turns/handoff-brief';
-import { shellCommandText, shellWrites } from '../turns/milestones';
 import { classifyTool, foundryOperation } from '../turns/tool-gate';
 import type { CheckInEvidence } from './chorus-moment';
 import { SUBAGENT_CHECK_IN_REMINDER } from './chorus-reception';
@@ -84,9 +83,7 @@ export class SubagentCheckIns {
       input: call.toolInput as Record<string, unknown>,
       ...(paths.length ? { filesAffected: paths } : {}),
     });
-    const command = capability === 'exec:shell' ? shellCommandText(call.toolInput) : undefined;
-    const edits = capability === 'file:write' || (command !== undefined && shellWrites(command));
-    if (!edits || work.checkedIn || work.reminded) return undefined;
+    if (capability !== 'file:write' || work.checkedIn || work.reminded) return undefined;
     work.reminded = true;
     return SUBAGENT_CHECK_IN_REMINDER;
   }
@@ -103,6 +100,11 @@ export class SubagentCheckIns {
       earlier: { messages: [...work.asks], dropped: 0 },
       activity: { turnId: call.turnId, observations: work.observations.splice(0) },
     };
+  }
+
+  /** No Warden answered: the activity that check-in told goes with the subagent's next one. */
+  unanswered(call: SubagentCheckInCall, { activity }: CheckInEvidence): void {
+    this.of(call.agentId).observations.unshift(...activity.observations);
   }
 
   private of(address: string): SubagentWork {

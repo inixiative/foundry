@@ -172,7 +172,7 @@ export function createFoundryMcpServer(config: FoundryMcpConfig): McpServer {
 /**
  * Create a Foundry MCP bridge with the context and device tool surface:
  * - foundry_device       — bound local device and checkout, without unrelated projects
- * - foundry_check_in     — point to docs for the current work in an admitted turn
+ * - foundry_check_in     — point to docs for the current work, in an admitted turn or a subagent's task
  * - foundry_query        — search this thread's current warm layers by topic
  * - foundry_conventions  — one domain's conventions, from the project's hosted Chorus
  * - foundry_memory       — scoped retained-record search and get by id

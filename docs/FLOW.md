@@ -305,7 +305,7 @@ flowchart LR
 | Channel | Flow roles | Direction | Mechanism | When | Latency |
 |---------|-----------|-----------|-----------|------|---------|
 | ① Pre-message | Domain advising | Foundry → Session | System prompt at session start (`--append-system-prompt-file`) plus changed layers and Warden notes with the user message (`packages/foundry/src/providers/session-delivery.ts`) | Before session starts or on new message | One `chorus.advise` call; the turn starts when it answers or its deadline passes |
-| ② Mid-session | Check-ins and on-demand context | Session ↔ Foundry | Native steer and MCP tools | New activity or an explicit question | Asynchronous by default for automatic checks |
+| ② Mid-session | Check-ins and on-demand context | Session ↔ Foundry | Native steer and MCP tools | The agent or a subagent asks, or turn-start advice arrives late | A check-in waits for its answer; late advice is steered in |
 | ③ Post-action | Correctness checking | Session → Foundry | Tool calls observed on the native event stream; the tool gate answers permission requests before a call runs | After matching tool calls | Async capture |
 | ④ Feedback | Correctness checking → execution | Foundry → Session | Signals reconciled by the Librarian; reach the session on a later turn at best. **No MCP push is built.** | When guards flag something | Next turn |
 
@@ -464,7 +464,7 @@ The Librarian remembers the last 200 distinct pointer identities in the live exe
 What this does not cover:
 
 - Codex and Muse have no pre-use stage. Their subagents get no note or reminder, and a check-in from one counts as the parent's.
-- The reminder follows file-editing tools and shell commands that visibly write files (`shellWrites`, `packages/foundry/src/turns/milestones.ts`). A program that writes files on its own is not seen.
+- The reminder follows file-editing tools only. An edit made through the shell does not trigger it.
 - The reminder is context for the edit that triggered it, so the model reads it with that edit's result and corrects afterwards.
 - A subagent has no steer handle of its own. Work outside its task goes back to the parent.
 

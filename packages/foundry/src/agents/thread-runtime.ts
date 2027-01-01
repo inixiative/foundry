@@ -1778,11 +1778,9 @@ class ThreadRuntimeImpl implements ThreadRuntime {
     const call = toolUseId ? this._subagentCheckIns.call(toolUseId) : undefined;
     if (!call || this._disposed || !this.hasChorus()) return undefined;
     return async (question) => {
-      const notes = await this._checkIn(
-        question,
-        this._subagentCheckIns.evidence(call, this.thread.id),
-        call.agentId,
-      );
+      const evidence = this._subagentCheckIns.evidence(call, this.thread.id);
+      const notes = await this._checkIn(question, evidence, call.agentId);
+      if (!notes) this._subagentCheckIns.unanswered(call, evidence);
       return notes && renderCheckIn(notes);
     };
   }

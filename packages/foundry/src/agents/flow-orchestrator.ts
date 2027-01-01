@@ -559,7 +559,7 @@ export class FlowOrchestrator {
     return this._between('hand-back', handBackText(moment));
   }
 
-  /** The agent or its harness asks while a turn runs, over the turn's activity so far. */
+  /** The agent or a subagent asks, over its own activity so far. */
   checkIn(moment: string, evidence: CheckInEvidence): Promise<BriefReport> {
     return this._between('check-in', moment, [{}], evidence);
   }
