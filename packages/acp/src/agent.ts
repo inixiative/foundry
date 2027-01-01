@@ -67,6 +67,8 @@ export interface FoundryAgentOptions {
   permissionMode?: string;
   version?: string;
   log?: (message: string) => void;
+  /** The host is gone, and the daemon has been told about what it left open (asks, a held stop). */
+  onDisconnected?: () => void;
 }
 
 interface Session {
@@ -87,9 +89,26 @@ interface Session {
   launching: Promise<unknown>;
   /** The host's `steer` config option for this session; absent, the thread's setting decides. */
   steer?: SteerChoice;
+  /** A cancel waiting to see whether a prompt follows it. */
+  heldStop?: HeldStop;
   /** What this session was last told about its Wardens not answering; none once they answer. */
   wardensAbsent?: string;
 }
+
+/**
+ * ACP has no steer: a host that steers (T3) cancels, then sends the new prompt at once. So a cancel
+ * of a turn whose own harness can take that prompt is answered at once, and the turn is stopped only
+ * when no prompt follows within `STEER_GRACE_MS`.
+ */
+interface HeldStop {
+  readonly turns: readonly TurnProjection[];
+  readonly timer: ReturnType<typeof setTimeout>;
+  /** Each turn's prompt has been answered. */
+  readonly answered: Promise<unknown>;
+}
+
+/** T3 sends the new prompt about 50 ms after its cancel. */
+const STEER_GRACE_MS = 500;
 
 const PERMISSION_OPTIONS: PermissionOption[] = [
   { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },
@@ -754,27 +773,78 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
         .catch((error) => log(`pending prompts unavailable: ${(error as Error).message}`));
     }, 0);
 
-  /** This host's own unsettled turns on the session are interrupted, and only their asks withdrawn. */
-  const cancelSession = async (session: Session, foundry: Daemon) => {
-    const own = new Set(
-      [...session.turns.values()].filter((turn) => !turn.isSettled).map((turn) => turn.turnId),
-    );
-    for (const [promptId, { controller, threadId, turnId }] of asking) {
-      if (threadId !== session.threadId || !turnId || !own.has(turnId)) continue;
-      controller.abort();
-      void foundry.http.resolvePrompt(promptId, 'rejected').catch(() => {});
-    }
-    await Promise.all(
-      [...session.turns.values()]
+  const stopTurns = (session: Session, foundry: Daemon, turns: readonly TurnProjection[]) =>
+    Promise.all(
+      turns
         .filter((turn) => !turn.isSettled)
         .map((turn) => {
           turn.cancelRequested = true;
-          if (!turn.accepted) return undefined;
+          // A steered prompt has no turn of its own: the one it went into is stopped.
+          if (!turn.accepted || turn.isSteered) return undefined;
           return foundry.http
             .interrupt(session.threadId, turn.turnId)
             .catch((error) => log(`interrupt ${turn.turnId}: ${(error as Error).message}`));
         }),
     );
+
+  /**
+   * This host's own unsettled turns on the session are stopped, and only their asks withdrawn. The
+   * ones a following prompt could steer are held for it first (`HeldStop`), unless the host `isLeaving`.
+   */
+  const cancelSession = async (session: Session, foundry: Daemon, isLeaving = false) => {
+    const open = [...session.turns.values()].filter((turn) => !turn.isSettled);
+    const own = new Set(open.map((turn) => turn.turnId));
+    for (const [promptId, { controller, threadId, turnId }] of asking) {
+      if (threadId !== session.threadId || !turnId || !own.has(turnId)) continue;
+      controller.abort();
+      void foundry.http.resolvePrompt(promptId, 'rejected').catch(() => {});
+    }
+    if (isLeaving) {
+      clearTimeout(session.heldStop?.timer);
+      session.heldStop = undefined;
+    }
+    // Cancelled twice with no prompt between: the first stop is already on its way.
+    if (session.heldStop) return;
+    const held = isLeaving || session.steer === 'queue' ? [] : open.filter((t) => t.isSteerable);
+    if (held.length)
+      session.heldStop = {
+        turns: held,
+        answered: Promise.all(held.map((turn) => turn.answerCancelled())),
+        timer: setTimeout(() => {
+          session.heldStop = undefined;
+          void stopTurns(session, daemon ?? foundry, held);
+        }, STEER_GRACE_MS),
+      };
+    await stopTurns(
+      session,
+      foundry,
+      open.filter((turn) => !held.includes(turn)),
+    );
+  };
+
+  /**
+   * A new prompt takes over the session's held stop. The returned function ends it, once: the turns
+   * run on when the prompt went `into` one of them, and are stopped otherwise.
+   */
+  const takeHeldStop = (session: Session) => {
+    let taken = session.heldStop;
+    session.heldStop = undefined;
+    clearTimeout(taken?.timer);
+    return async (foundry: Daemon | null, into?: string): Promise<void> => {
+      const stop = taken;
+      taken = undefined;
+      if (!stop) return;
+      const isSteered = stop.turns.some((turn) => turn.turnId === into);
+      await Promise.all([
+        stop.answered,
+        !isSteered && foundry ? stopTurns(session, foundry, stop.turns) : undefined,
+      ]);
+      for (const turn of stop.turns) {
+        // A newer cancel may hold the turn again. One that ended by itself still gets its last words out.
+        if (turn.cancelRequested || session.heldStop?.turns.includes(turn)) continue;
+        turn.resume();
+      }
+    };
   };
 
   const sessionFor = (sessionId: string): Session => {
@@ -790,13 +860,15 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
       void connection.closed.then(async () => {
         // Nobody is left to answer this host's open asks: reject them so their turns can proceed.
         const foundry = daemon;
-        await Promise.all(
-          [...asking.keys()].map((promptId) =>
+        await Promise.all([
+          ...[...asking.keys()].map((promptId) =>
             foundry?.http.resolvePrompt(promptId, 'rejected').catch(() => {}),
           ),
-        );
+          ...[...sessions.values()].map((session) => takeHeldStop(session)(foundry)),
+        ]);
         daemon?.streams.dispose();
         daemon = null;
+        options.onDisconnected?.();
       });
     })
     .onRequest('initialize', async (ctx): Promise<InitializeResponse> => {
@@ -993,6 +1065,7 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
       // Registered before the first await, so a cancel while the daemon starts or streams re-open counts.
       const pending = { cancelled: false };
       session.connecting.add(pending);
+      const endHeldStop = takeHeldStop(session);
       let foundry: Daemon;
       try {
         foundry = await ensureDaemon().catch(httpError);
@@ -1001,6 +1074,9 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
         // A restarted daemon lost this host's mode, effort and MCP servers: apply them first,
         // or refuse the turn rather than run it under settings the host did not choose.
         await relaunch(session, foundry).catch(httpError);
+      } catch (error) {
+        if (!pending.cancelled) void endHeldStop(daemon);
+        throw error;
       } finally {
         session.connecting.delete(pending);
       }
@@ -1009,6 +1085,7 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
       const correction = /^\/correction(?:\s+([\s\S]*))?$/.exec(text.trim());
       const feedback = /^\/feedback(?:\s+([\s\S]*))?$/.exec(text.trim());
       if (correction || feedback) {
+        void endHeldStop(foundry);
         const reply = correction
           ? await correct(session, foundry, correction[1]?.trim() ?? '').catch(
               (error) => `Correction not recorded: ${(error as Error).message}`,
@@ -1051,17 +1128,21 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
           turn.accept(sent.wardens);
           // Steered into the running turn: this prompt is answered when that turn ends.
           if (sent.steer?.steered) turn.steeredInto(session.turns.get(sent.steer.into));
+          // A cancel that arrived while the send was in flight already decided for the earlier turns.
+          if (!turn.cancelRequested)
+            void endHeldStop(foundry, sent.steer?.steered ? sent.steer.into : undefined);
           if (sent.wardens && sent.wardens !== 'asked')
             sayWardensAbsent(session, noWardensLine(sent.wardens));
           // A cancel that arrived while the send was in flight could not name an accepted turn.
-          if (turn.cancelRequested)
-            void foundry.http
-              .interrupt(session.threadId, turnId)
-              .catch((error) => log(`interrupt ${turnId}: ${(error as Error).message}`));
+          if (turn.cancelRequested) {
+            if (turn.isSteered) void turn.answerCancelled();
+            else void stopTurns(session, foundry, [turn]);
+          }
         } catch (error) {
+          if (!turn.cancelRequested) void endHeldStop(foundry);
           turn.abort(error as Error);
         }
-        const stopReason = await turn.done.catch((error) => {
+        const stopReason = await turn.answer().catch((error) => {
           if (error instanceof TurnFailedError)
             throw RequestError.internalError(
               { threadId: session.threadId, turnId },
@@ -1072,7 +1153,10 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
         return { stopReason };
       } finally {
         await session.outbox;
-        session.turns.delete(turnId);
+        // Answered early, the turn still runs: its updates and its end are still this session's.
+        const forget = () => session.turns.delete(turnId);
+        if (turn.isSettled) forget();
+        else void turn.done.then(forget, forget);
       }
     })
     .onNotification('session/cancel', async (ctx) => {
@@ -1089,7 +1173,7 @@ export function createFoundryAgent(options: FoundryAgentOptions = {}) {
       sessions.delete(session.threadId);
       const foundry = daemon;
       if (!foundry) return {};
-      await cancelSession(session, foundry);
+      await cancelSession(session, foundry, true);
       // The streams close now, so their terminals never arrive: the open turns settle here.
       for (const turn of session.turns.values())
         if (!turn.isSettled) turn.terminal('error', { cancelled: true });

@@ -91,6 +91,8 @@ export function spawnFoundryAcp(launchPath: string, args: readonly string[] = []
       answer = fn;
     },
     stderr: () => stderr,
+    /** The host goes away: its end of the agent's stdin closes. */
+    endInput: () => proc.stdin.end(),
     async close() {
       connection.close();
       proc.kill();

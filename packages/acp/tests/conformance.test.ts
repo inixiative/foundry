@@ -24,10 +24,10 @@ const T3_INITIALIZE: InitializeRequest = {
   clientInfo: { name: 't3-code', version: '0.0.0' },
 };
 
-async function nativeHost() {
+async function nativeHost(options: Parameters<typeof liveWatchFixture>[1] = {}) {
   await mkdir(resolve('.foundry/qa'), { recursive: true });
   const dir = await mkdtemp(resolve('.foundry/qa/acp-'));
-  const f = await liveWatchFixture(dir);
+  const f = await liveWatchFixture(dir, options);
   const daemon = serveDaemon(f.viewer);
   cleanup.push(async () => {
     daemon.stop();
@@ -147,6 +147,8 @@ test("Paseo's sequence: new session in a project, streamed turn with tools, canc
   );
   await paseo.agent.notify('session/cancel', { sessionId });
   expect(await cancelled).toEqual({ stopReason: 'cancelled' });
+  // No prompt follows, so it was a stop: the harness is interrupted once.
+  await until(() => f.interrupts.length > 0, 'the cancelled turn is interrupted');
   expect(f.interrupts).toEqual([f.attempts[cancelBefore].native.admissionId]);
 
   // Paseo restarts: a new process resumes the same session (`acp-agent.ts:1856-1866`).
@@ -177,8 +179,8 @@ test("Paseo's sequence: new session in a project, streamed turn with tools, canc
   expect(new Set(f.viewer.localStore!.messages(sessionId).map((m) => m.turnId)).size).toBe(3);
 });
 
-test("T3's sequence: v2 initialize gets a v1 answer; cancel then an immediate new prompt queues behind the cancelled turn", async () => {
-  const { f, dir, host } = await nativeHost();
+test("T3's sequence on a harness that can't steer: v2 initialize gets a v1 answer; cancel then an immediate new prompt queues behind the cancelled turn", async () => {
+  const { f, dir, host } = await nativeHost({ push: 'none' });
   const t3 = host();
   const init = await t3.agent.request('initialize', T3_INITIALIZE);
   // T3 picks the generation from the shape: v1 carries agentInfo/agentCapabilities, never v2's `info`.

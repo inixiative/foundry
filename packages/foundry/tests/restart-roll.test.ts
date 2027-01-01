@@ -323,6 +323,73 @@ test('Pause now skips the grace; without a way to pause there is nothing to do',
   expect(plain.r.status().pauseAt).toBeUndefined();
 });
 
+// 2026-12-31: launchd SIGTERMed Foundry during an update's grace, and the running turns were cut with
+// nothing to resume them. A process told to stop pauses them first.
+function stoppingRoll(running: RunningTurnRef[], answers: PauseAnswer[] = []) {
+  const log: string[] = [];
+  const r = new RestartRoll({
+    running: () => running,
+    waiting: () => 0,
+    prepare: () => log.push('held'),
+    pause: async (turn) => {
+      const answer = answers.shift() ?? 'paused';
+      log.push(`${turn.turnId} ${answer}`);
+      if (answer === 'paused') running.splice(running.indexOf(turn), 1);
+      return answer;
+    },
+    pollMs: 60_000,
+  });
+  return { r, log };
+}
+
+test('told to stop: every running turn is paused, then what waits is held, and nothing new starts', async () => {
+  const { r, log } = stoppingRoll([
+    { threadId: 'a', turnId: 't1' },
+    { threadId: 'b', turnId: 't2' },
+  ]);
+  const stopped = r.pauseForStop();
+  expect(r.holding()).toBe(true);
+  await stopped;
+  expect(log).toEqual(['t1 paused', 't2 paused', 'held']);
+});
+
+test('told to stop: a turn not yet at its runtime is asked again shortly, not a poll later', async () => {
+  const { r, log } = stoppingRoll([{ threadId: 'a', turnId: 't1' }], ['not-yet', 'not-yet']);
+  await r.pauseForStop();
+  expect(log).toEqual(['t1 not-yet', 't1 not-yet', 't1 paused', 'held']);
+});
+
+test("told to stop: a turn that can't be stopped doesn't hold the exit", async () => {
+  const { r, log } = stoppingRoll([{ threadId: 'a', turnId: 't1' }], ['cannot']);
+  const start = performance.now();
+  await r.pauseForStop();
+  expect(performance.now() - start).toBeLessThan(2_000);
+  expect(log).toEqual(['t1 cannot', 'held']);
+});
+
+test('told to stop: a stop that never lands holds the exit only so long', async () => {
+  const held: string[] = [];
+  const r = new RestartRoll({
+    running: () => [{ threadId: 'a', turnId: 't1' }],
+    waiting: () => 0,
+    prepare: () => held.push('held'),
+    pause: () => new Promise(() => {}),
+  });
+  await r.pauseForStop(200);
+  expect(held).toEqual(['held']);
+});
+
+test("told to stop during an update's grace: the running turn is paused once and the update doesn't restart it", async () => {
+  const running: RunningTurnRef[] = [{ threadId: 'a', turnId: 't1' }];
+  const { r, log } = stoppingRoll(running);
+  const restarts: string[] = [];
+  r.offerUpdate({ candidate: 'c1', restart: () => restarts.push('c1') });
+  expect(log).toEqual([]);
+  await r.pauseForStop();
+  expect(log).toEqual(['t1 paused', 'held']);
+  expect(restarts).toEqual([]);
+});
+
 // Aron, 2026-11-16: a Restart beside "Wardens stopped answering until Foundry restarts", with the
 // blockers counted, and "as soon as all the blockers are done, it can just restart".
 test('a plain restart needs the supervisor, spins down like an update and restarts at zero blockers', () => {
