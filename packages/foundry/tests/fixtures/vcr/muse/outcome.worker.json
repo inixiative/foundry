@@ -21,11 +21,11 @@
   "recorded": {
     "service": "muse",
     "transport": "outcome",
-    "recordedAt": "2026-12-30T05:20:17.223Z",
+    "recordedAt": "2027-01-02T03:29:31.648Z",
     "environment": "terminal",
     "cli": "muse",
     "metadata": {
-      "@inixiative/agent-session": "0.39.0"
+      "@inixiative/agent-session": "0.39.1"
     }
   }
 }

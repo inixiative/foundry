@@ -4,6 +4,6 @@
     "claude": "2.1.358",
     "codex": "0.179.0",
     "muse": "1.5.5",
-    "@inixiative/agent-session": "0.39.0"
+    "@inixiative/agent-session": "0.39.1"
   }
 }
