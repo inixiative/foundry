@@ -19,6 +19,11 @@ import { providerBaseUrl, providerContextBudget, providerEnabled } from './model
 import { chorusRemotes, projectChorusStatus } from './providers/chorus-remotes';
 import { harnessSettingSources } from './providers/harness-settings';
 import { hostedChorusProject } from './providers/hosted-chorus-project';
+import {
+  fetchHostedOracleSnapshot,
+  hostedOracleProject,
+  triggerHostedOracleRun,
+} from './providers/hosted-oracle-project';
 import { KingdomAuthentication } from './providers/kingdom-authentication';
 import type { KingdomInstallationConnections } from './providers/kingdom-installation-connection';
 import { makeFetchKingdomSignetClients } from './providers/kingdom-signet-clients';
@@ -671,6 +676,17 @@ const chorusStatus = (projectId: string) =>
     liveConfig.projects?.[projectId]?.chorus?.enabled === true,
     remotes.remoteOrReason(projectId),
   );
+const oracleTarget = (projectId: string) =>
+  hostedOracleProject(
+    {
+      config: liveConfig,
+      connections: kingdomConnections,
+      fetchSignets: fetchKingdomSignetClients,
+    },
+    projectId,
+  );
+const oracleRead = (projectId: string) => fetchHostedOracleSnapshot(oracleTarget(projectId));
+const oracleRun = (projectId: string) => triggerHostedOracleRun(oracleTarget(projectId));
 
 // Every factory-created thread (main included) gets its own Librarian, FlowOrchestrator, event
 // bridges and persistence sinks; archiving the thread disposes them.
@@ -938,6 +954,8 @@ const viewer = await startViewer({
   chorusCheck: (projectId) => remotes.check(projectId, true),
   chorusStatus,
   chorusHosts: () => remotes.snapshot(),
+  oracleRead,
+  oracleRun,
   sessionBindings: () => sessionStore.all(),
   assistProvider: provider,
   assistModel: config.defaults.model,

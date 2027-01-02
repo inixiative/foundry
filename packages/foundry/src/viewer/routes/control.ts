@@ -9,6 +9,10 @@ import type { ActionQueue, Harness, TokenTracker } from '@inixiative/foundry-cor
 import type { Context, Hono } from 'hono';
 import { fromSettingsConfig, type ProjectRegistry } from '../../agents/project';
 import type { ChorusHostState, ProjectChorusStatus } from '../../providers/chorus-remotes';
+import type {
+  OracleRunOutcome,
+  ProjectOracleSnapshot,
+} from '../../providers/hosted-oracle-project';
 import { providerAccounts } from '../../providers/provider-accounts';
 import { providerLimits } from '../../providers/provider-limits';
 import type { ActionHandler, OperatorAction } from '../actions';
@@ -132,6 +136,10 @@ export interface ControlRoutesDeps {
   chorusStatus: (projectId: string) => ProjectChorusStatus;
   /** Each project's hosted Chorus host as last reported. */
   chorusHosts?: () => Record<string, ChorusHostState>;
+  /** Read Oracle progress and Appraiser data via Kingdom's Signet execute path. */
+  oracleRead?: (projectId: string) => Promise<ProjectOracleSnapshot>;
+  /** Trigger an Oracle run (`jobs.create`) via Kingdom's Signet execute path. */
+  oracleRun?: (projectId: string) => Promise<OracleRunOutcome>;
   /** Thread-list streams re-check membership (a removed project's threads become unowned). */
   threadsChanged: () => void;
 }
@@ -704,6 +712,31 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
     const chorus = deps.chorusStatus(id);
     const host = deps.chorusHosts?.()[id];
     return c.json({ projectId: id, chorus, ...(host ? { host } : {}) });
+  });
+
+  // The project's Oracle progress and live Appraiser metrics, read live through Kingdom's Signet
+  // integration execute path (`progress.read` and `appraisal.read`).
+  app.get('/api/projects/:id/oracle', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const id = c.req.param('id');
+    await configStore.load();
+    if (!configStore.config.projects[id]) return c.json({ error: 'project not found' }, 404);
+    const oracle: ProjectOracleSnapshot = deps.oracleRead
+      ? await deps.oracleRead(id)
+      : { on: false, reason: 'this viewer is not connected to a running Foundry' };
+    return c.json({ projectId: id, oracle });
+  });
+
+  app.post('/api/projects/:id/oracle/run', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const id = c.req.param('id');
+    await configStore.load();
+    if (!configStore.config.projects[id]) return c.json({ error: 'project not found' }, 404);
+    if (!deps.oracleRun)
+      return c.json({ error: 'this viewer is not connected to a running Foundry' }, 503);
+    const outcome = await deps.oracleRun(id);
+    if (!outcome.ok) return c.json({ error: outcome.error }, outcome.status);
+    return c.json({ projectId: id, result: outcome.result });
   });
 
   app.get('/api/settings/history', async (c) => {

@@ -281,3 +281,78 @@ button.machine-status-device:hover,
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* Knowledge › Oracle & Appraiser panel */
+.oracle-panel {
+  display: grid;
+  gap: 12px;
+}
+.oracle-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.oracle-panel-head h4,
+.oracle-appraisal h5,
+.oracle-corrections h6 {
+  margin: 0;
+}
+.oracle-panel-actions {
+  display: flex;
+  gap: 8px;
+}
+.oracle-facts {
+  grid-template-columns: 110px minmax(0, 1fr);
+}
+.oracle-appraisal {
+  display: grid;
+  gap: 10px;
+}
+.oracle-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.oracle-metric {
+  display: grid;
+  gap: 2px;
+  min-width: 82px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.oracle-metric span {
+  color: var(--text-dim);
+}
+.oracle-metric b {
+  font-size: 15px;
+}
+.oracle-table-wrap {
+  overflow-x: auto;
+}
+.oracle-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.oracle-table th,
+.oracle-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.oracle-table th {
+  color: var(--text-dim);
+  font-weight: 600;
+}
+.oracle-corrections ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}

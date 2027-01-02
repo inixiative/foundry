@@ -46,6 +46,7 @@ import {
   projectChorusStatus,
 } from '../providers/chorus-remotes';
 import { noWardensForFolder } from '../providers/hosted-chorus-project';
+import type { OracleRunOutcome, ProjectOracleSnapshot } from '../providers/hosted-oracle-project';
 import { installationNameOf } from '../providers/kingdom-cli';
 import { KingdomHolders } from '../providers/kingdom-holder';
 import {
@@ -147,6 +148,10 @@ export interface ViewerConfig {
   chorusStatus?: (projectId: string) => ProjectChorusStatus;
   /** Ask a project's hosted Chorus how it stands now (`chorusRemotes.check`), for `/api/chorus-hosts/health?fresh=1`. */
   chorusCheck?: (projectId: string) => Promise<void>;
+  /** Read a project's Oracle progress and Appraiser data via Kingdom Signet execute. */
+  oracleRead?: (projectId: string) => Promise<ProjectOracleSnapshot>;
+  /** Trigger an Oracle run (`jobs.create`) via Kingdom Signet execute. */
+  oracleRun?: (projectId: string) => Promise<OracleRunOutcome>;
   /** Every native session binding (`FileExternalSessionStore.all`), for Status → Processes. */
   sessionBindings?: () => Promise<ReadonlyArray<{ threadId: string; externalSessionId: string }>>;
   /** Each worker's native sessions, for a thread switching worker mid-conversation. */
@@ -1068,6 +1073,8 @@ export function createViewer(config: ViewerConfig) {
     actionQueue: config.actionQueue ?? null,
     chorusStatus,
     ...(config.chorusHosts ? { chorusHosts: config.chorusHosts } : {}),
+    ...(config.oracleRead ? { oracleRead: config.oracleRead } : {}),
+    ...(config.oracleRun ? { oracleRun: config.oracleRun } : {}),
     threadsChanged: () => streams.threadsChanged(),
   });
   if (config.logins)
