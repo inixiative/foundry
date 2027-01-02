@@ -166,7 +166,7 @@ One sheet naming every part of Foundry, so people and agents use the same words.
 | right panel | Context · Participants · Permissions · Heralds · Pointers (Warden pointers that reached the thread) · Feedback. Inspecting anything opens the inspector over it. | `packages/foundry/src/viewer/ui/right-panel.js`, `detail-drawer.js` | live (Heralds tab: placeholder) |
 | board | The attention board (`b`): threads in columns by status colour. | `packages/foundry/src/viewer/ui/board.js` | live |
 | status colours | Green working · orange needs you · red can't proceed · light yellow queued · light blue done · neutral idle/paused · charcoal archived. Solid icons with the symbol cut out. | `packages/foundry/src/viewer/ui/status-icons.js` | live |
-| Knowledge and Wardens page | Whether the project's threads have Wardens, why not, and how its hosted Chorus stands. | `GET /api/projects/:id/chorus`, `packages/foundry/src/viewer/ui/knowledge.js` | live |
+| Knowledge and Wardens page | Whether the project's threads have Wardens, why not, how its hosted Chorus stands, and its Oracle progress and live Appraiser metrics (plus manual run trigger) read through Kingdom's Signet execute path. | `GET /api/projects/:id/chorus`, `GET /api/projects/:id/oracle`, `POST /api/projects/:id/oracle/run`, `packages/foundry/src/viewer/ui/knowledge.js` | live |
 
 ## ACP
 

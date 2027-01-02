@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { chorusResourceKind } from '@inixiative/integrations/contracts';
+import { chorusResourceKind, oracleResourceKind } from '@inixiative/integrations/contracts';
 import { kingdomGrantView } from '../src/providers/kingdom-grant-view';
 
 const kingdomProjectId = '01a22cfb-3376-7e71-9d06-46226f55040f';
@@ -72,4 +72,31 @@ test('a scope grant covers every resource of its kind, in one project when it na
       projects,
     ),
   ).toMatchObject({ everyResource: true, full: true, localProjects: ['kingdom'] });
+});
+
+test('an Oracle grant names the local project linked to its Kingdom project', () => {
+  expect(
+    kingdomGrantView(
+      {
+        id: '01a2961f-1251-7849-acee-d65c12f01b90',
+        resourceModel: 'IntegrationResource',
+        integrationResourceId: '01a26fed-1d96-7a18-a189-f460ef67f880',
+        full: false,
+        operations: ['appraisal.read', 'progress.read'],
+        kind: oracleResourceKind,
+        externalId: kingdomProjectId,
+        integrationId,
+        provider: 'oracle',
+      },
+      projects,
+    ),
+  ).toMatchObject({
+    provider: 'oracle',
+    kind: oracleResourceKind,
+    everyResource: false,
+    full: false,
+    operations: ['appraisal.read', 'progress.read'],
+    kingdomProjectId,
+    localProjects: ['kingdom'],
+  });
 });

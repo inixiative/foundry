@@ -3,7 +3,7 @@
  * @kind service
  * @partOf integration:kingdom
  */
-import { chorusResourceKind } from '@inixiative/integrations/contracts';
+import { chorusResourceKind, oracleResourceKind } from '@inixiative/integrations/contracts';
 import type { SignetGrant } from '@inixiative/signet';
 import type { ProjectSettingsConfig } from '../viewer/config';
 
@@ -31,7 +31,7 @@ export function kingdomGrantView(
   const kingdomProjectId =
     grant.resourceModel !== 'IntegrationResource'
       ? grant.projectId
-      : grant.kind === chorusResourceKind
+      : grant.kind === chorusResourceKind || grant.kind === oracleResourceKind
         ? grant.externalId
         : undefined;
   const localProjects = Object.entries(projects)
