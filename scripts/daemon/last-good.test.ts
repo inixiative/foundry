@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { recordBooted, restoreAfterFailedBoot } from './last-good';
+import { recordBooted, restoreAfterFailedBoot } from '../../packages/foundry/src/daemon/last-good';
 
 const withDir = async (run: (dir: string) => Promise<void>) => {
   const dir = await mkdtemp(join(tmpdir(), 'foundry-last-good-'));

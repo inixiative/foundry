@@ -220,7 +220,9 @@ export async function runSetup(args: string[]): Promise<number> {
   const bun = stableBun();
   await setUpDaemon({
     checkout,
-    program: checkout ? undefined : [bun, 'run', join(foundryDir(directory), 'src', 'start.ts')],
+    program: checkout
+      ? undefined
+      : [bun, 'run', join(foundryDir(directory), 'src', 'daemon', 'supervisor.ts')],
     reinstall: Boolean(values.reinstall),
     restart: isNew,
   });

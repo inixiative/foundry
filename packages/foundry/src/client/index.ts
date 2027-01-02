@@ -21,7 +21,15 @@ export type { ClientMcpServer, ThreadLaunchPatch } from '../providers/thread-lau
 export type { ProjectChorusHealth } from '../viewer/chorus-hosts-health';
 export type { TurnTerminal } from '../viewer/data-streams';
 export type { LiveActivity, StreamBufferSnapshot, TurnAppend } from '../viewer/stream-buffer';
-export { DAEMON_LABEL, daemonDomain, daemonPlistPath, daemonTarget, startDaemon } from './daemon';
+export {
+  activeAcpCliPath,
+  DAEMON_LABEL,
+  daemonDomain,
+  daemonPlistPath,
+  daemonTarget,
+  installedConfigDirectory,
+  startDaemon,
+} from './daemon';
 export {
   DataStreamClient,
   type DataStreamClientOptions,

@@ -58,7 +58,7 @@ const install = async () => {
     ok(`daemon installed and running — http://localhost:${port}`);
     info(`logs: ${logDir}/foundry.out.log`);
     info(
-      'auto-update is off by default; set daemon.autoUpdate to "apply" in .foundry/settings.json',
+      'auto-update is on by default ("apply"); set daemon.autoUpdate to "off" or "check" in .foundry/settings.json to opt out',
     );
   } catch (error) {
     console.error((error as Error).message);

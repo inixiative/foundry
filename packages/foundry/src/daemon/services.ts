@@ -1,6 +1,6 @@
 /**
  * @atlas
- * @kind entrypoint
+ * @kind service
  * @partOf feature:daemon
  */
 /**
@@ -8,6 +8,8 @@
  * Foundry's environment points at on this machine; a service configured
  * elsewhere, or not configured, is left alone.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { $ } from 'bun';
 
 const SERVICE_BY_ENV = {
@@ -50,15 +52,16 @@ export interface ServicesResult {
 }
 
 export const ensureServices = async (
-  repoRoot: string,
+  workingDirectory: string,
   env = process.env,
 ): Promise<ServicesResult> => {
   const services = localServices(env);
   if (!services.length) return { started: [] };
+  if (!existsSync(join(workingDirectory, 'docker-compose.yml'))) return { started: [] };
   if (!(await startDocker()))
     return { started: [], detail: 'Docker is not running and could not be started' };
   const up =
-    await $`docker compose --project-name ${COMPOSE_PROJECT} --project-directory ${repoRoot} up -d --wait ${services}`
+    await $`docker compose --project-name ${COMPOSE_PROJECT} --project-directory ${workingDirectory} up -d --wait ${services}`
       .nothrow()
       .quiet();
   return up.exitCode === 0

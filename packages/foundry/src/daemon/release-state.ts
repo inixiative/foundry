@@ -12,6 +12,9 @@ import { join } from 'node:path';
 
 export type AutoUpdate = 'off' | 'check' | 'apply';
 
+/** High-trust default (R-2027-01-01-02): Foundry auto-updates unless a user explicitly opts out. */
+export const DEFAULT_AUTO_UPDATE: AutoUpdate = 'apply';
+
 export interface ReleaseState {
   stable?: string;
   previous?: string;
@@ -29,9 +32,9 @@ export const statePath = (configDir: string) => join(releasesRoot(configDir), 's
 export const readAutoUpdate = async (configDir: string): Promise<AutoUpdate> => {
   try {
     const value = (await Bun.file(join(configDir, 'settings.json')).json())?.daemon?.autoUpdate;
-    return value === 'check' || value === 'apply' ? value : 'off';
+    return value === 'off' || value === 'check' || value === 'apply' ? value : DEFAULT_AUTO_UPDATE;
   } catch {
-    return 'off';
+    return DEFAULT_AUTO_UPDATE;
   }
 };
 

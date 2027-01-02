@@ -4,10 +4,28 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { $ } from 'bun';
+import {
+  gitReleaseSource,
+  type PrepareRelease,
+} from '../../packages/foundry/src/daemon/release-source';
 import { readState } from '../../packages/foundry/src/daemon/release-state';
-import { recordBoot, rejectCandidate, releaseDir, selectRelease, stageUpdate } from './update';
+import {
+  recordBoot,
+  rejectCandidate,
+  releaseDir,
+  selectRelease as selectSourceRelease,
+  stageUpdate as stageSourceUpdate,
+} from '../../packages/foundry/src/daemon/update';
 
-const prepare = async () => {};
+const prepare: PrepareRelease = async () => {};
+const selectRelease = (repo: string, config: string, prep: PrepareRelease = prepare) =>
+  selectSourceRelease(gitReleaseSource(repo, 'main', prep), config);
+const stageUpdate = (
+  repo: string,
+  config: string,
+  branch = 'main',
+  prep: PrepareRelease = prepare,
+) => stageSourceUpdate(gitReleaseSource(repo, branch, prep), config);
 const identity = {
   ...process.env,
   GIT_AUTHOR_NAME: 't',

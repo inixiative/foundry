@@ -1,20 +1,15 @@
 /**
  * @atlas
- * @kind entrypoint
+ * @kind service
  * @partOf feature:daemon
  */
 /**
- * Waiting out a hold (`packages/foundry/src/daemon/boot-record.ts`): the supervisor keeps its status
- * page up and boots nothing until there is a reason to. A daemon the owner stopped waits for Start
- * alone. One held on failing boots also tries again when the settings it read change, when a new
- * release is staged (either is a different boot from the ones that failed), and by itself after a
- * backoff, so a failure that clears on its own (a service still starting at login) still recovers.
+ * Waiting out a hold (`boot-record.ts`): the supervisor keeps its status page up and boots nothing
+ * until there is a reason to. A daemon the owner stopped waits for Start alone. One held on failing
+ * boots also tries again when the settings it read change, when a new release is staged, and by
+ * itself after a backoff.
  */
-import {
-  type Hold,
-  retryDelayMs,
-  settingsHash,
-} from '../../packages/foundry/src/daemon/boot-record';
+import { type Hold, retryDelayMs, settingsHash } from './boot-record';
 import type { UpdateResult } from './update';
 
 export type HoldRelease = 'started' | 'settings-changed' | 'update-staged' | 'retry-due';

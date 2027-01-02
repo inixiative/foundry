@@ -1,6 +1,6 @@
 /**
  * @atlas
- * @kind entrypoint
+ * @kind service
  * @partOf feature:daemon, primitive:settings
  */
 /**

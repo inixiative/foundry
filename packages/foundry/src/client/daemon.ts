@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readHold } from '../daemon/boot-record';
+import { readState, releasesRoot } from '../daemon/release-state';
 
 /** The Foundry daemon's LaunchAgent label. */
 export const DAEMON_LABEL = 'com.inixiative.foundry';
@@ -64,8 +65,24 @@ export function installedConfigDirectory(home = homedir()): string | undefined {
 
 /** Whether the installed daemon runs under the supervisor, which serves the status page and honours holds. */
 export const supervised = (installed: ReturnType<typeof installedDaemon>): boolean =>
-  !!installed?.readable &&
-  installed.program.some((arg) => arg.endsWith('scripts/daemon/supervisor.ts'));
+  !!installed?.readable && installed.program.some((arg) => arg.endsWith('/supervisor.ts'));
+
+const SAFE_RELEASE_ID = /^[a-zA-Z0-9._-]+$/;
+
+/**
+ * The active auto-updated `foundry-acp` CLI entrypoint for an external npm install, when a proven
+ * `stable` release is materialized under `<configDir>/releases/<stable>`.
+ */
+export async function activeAcpCliPath(configDir: string | undefined): Promise<string | undefined> {
+  if (!configDir) return undefined;
+  const { stable } = await readState(configDir);
+  if (!stable || stable === '.' || stable === '..' || !SAFE_RELEASE_ID.test(stable))
+    return undefined;
+  const dir = join(releasesRoot(configDir), stable);
+  if (!existsSync(join(dir, '.release-ready'))) return undefined;
+  const cli = join(dir, 'node_modules', '@inixiative', 'foundry-acp', 'src', 'cli.ts');
+  return existsSync(cli) ? cli : undefined;
+}
 
 /**
  * Start the installed daemon through launchd without restarting one that is already running:
