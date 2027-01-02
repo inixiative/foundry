@@ -10,6 +10,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { blessedVersionFor, fetchBlessedVersions } from '@inixiative/daemon';
 import { $ } from 'bun';
 
 export type ReleaseEntry = 'start' | 'watch';
@@ -147,6 +148,11 @@ export const npmReleaseSource = (options: NpmReleaseSourceOptions = {}): Release
       const version = options.fetchLatest
         ? await options.fetchLatest()
         : await (async () => {
+            // Prefer the blessed version from @inixiative/config/versions.json; fall back to npm latest.
+            const blessed = await fetchBlessedVersions()
+              .then((manifest) => blessedVersionFor(manifest, packageName))
+              .catch(() => null);
+            if (blessed) return blessed;
             const response = await fetch(
               `${registryUrl}/${encodeURIComponent(packageName)}/latest`,
               {

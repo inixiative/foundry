@@ -6,8 +6,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { registerService } from '@inixiative/daemon';
 import { $ } from 'bun';
-import { daemonDomain, daemonPlistPath, daemonTarget } from '../client/daemon';
+import { DAEMON_LABEL, daemonDomain, daemonPlistPath, daemonTarget } from '../client/daemon';
 import { installLocations, resolveDaemonPath } from './agent-clis';
 import { clearHold } from './boot-record';
 import { buildPlist, DAEMON_LOG_DIR } from './plist';
@@ -76,6 +77,39 @@ export async function installDaemon(options: DaemonInstallOptions) {
   // An install starts Foundry: no stop or failing-boot hold from before carries over.
   clearHold(join(options.workingDirectory, '.foundry'));
   await replaceService(plistPath);
+
+  // Mirror registration in unified `~/.inixiative/daemon/services/foundry.json` so `daemon` CLI and
+  // KCP Signet `daemon.{status,configure,update}` see and manage Foundry without double-reloading.
+  const isCheckout = !options.program;
+  await registerService(
+    {
+      id: 'foundry',
+      workingDirectory: options.workingDirectory,
+      source: isCheckout
+        ? { kind: 'git', checkoutDir: options.workingDirectory, branch: 'main' }
+        : {
+            kind: 'npm',
+            packageName: '@inixiative/foundry-acp',
+            entryPackage: '@inixiative/foundry',
+            versionFeed: 'config',
+          },
+      extraPathEntries: pathEntries,
+      env: { VIEWER_PORT: String(options.port), FOUNDRY_DAEMON: '1' },
+      units: [
+        {
+          id: 'main',
+          label: DAEMON_LABEL,
+          entry: isCheckout
+            ? 'packages/foundry/src/daemon/supervisor.ts'
+            : 'src/daemon/supervisor.ts',
+          priority: 'interactive',
+          throttleSeconds: 10,
+        },
+      ],
+    },
+    { skipOsUnits: true, runtimePath: bunPath },
+  ).catch(() => {});
+
   return { plistPath, logDir: DAEMON_LOG_DIR };
 }
 

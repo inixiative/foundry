@@ -221,6 +221,16 @@ describe('npmReleaseSource and activeAcpCliPath', () => {
       ['0.1.24', '0.1.25', 'state.json'].sort(),
     );
   });
+
+  test('refuses npm downgrades when installed version is ahead of latest', async () => {
+    const f = await makeFixture('0.1.25');
+    await selectRelease(f.source, f.config);
+    f.setLatest('0.1.24');
+
+    const res = await stageUpdate(f.source, f.config);
+    expect(res.action).toBe('none');
+    expect((await readState(f.config)).candidate).toBeUndefined();
+  });
 });
 
 test('foundry-acp CLI delegates to active stable release and forwards stdout and exit code', async () => {

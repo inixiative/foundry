@@ -17,7 +17,7 @@
     },
     "packages/acp": {
       "name": "@inixiative/foundry-acp",
-      "version": "0.1.23",
+      "version": "0.1.24",
       "bin": {
         "foundry-acp": "src/cli.ts",
       },
@@ -47,13 +47,14 @@
     },
     "packages/foundry": {
       "name": "@inixiative/foundry",
-      "version": "0.5.39",
+      "version": "0.5.40",
       "dependencies": {
         "@hono/bun": "^1.0.2",
         "@inixiative/agent-session": "^0.39.1",
         "@inixiative/archive": "^0.39.0",
         "@inixiative/atlas": "^0.6.0",
-        "@inixiative/config": "^0.5.300",
+        "@inixiative/config": "^0.5.390",
+        "@inixiative/daemon": "^0.1.0",
         "@inixiative/field-map": "^0.4.1",
         "@inixiative/foundry-core": "workspace:*",
         "@inixiative/gloss": "0.1.1",
@@ -175,6 +176,8 @@
     "@inixiative/atlas": ["@inixiative/atlas@0.6.0", "", { "dependencies": { "@inixiative/json-rules": "^4.9.3" }, "bin": { "atlas": "bin/atlas.ts" } }, "sha512-P3qETqJZaW0ciX6Y4Xb9zuGQ/zsbQdJkzVCcSUABwtEGDotVzhZyYoX2HRWunj28jXKPTTQGiBmBjJuslx8OLA=="],
 
     "@inixiative/config": ["@inixiative/config@0.5.390", "", { "peerDependencies": { "@biomejs/biome": ">=2.5.0", "tsup": ">=8.5.0", "typescript": ">=6.0.0" }, "optionalPeers": ["@biomejs/biome", "tsup", "typescript"], "bin": { "inixiative-config": "dist/cli.js" } }, "sha512-BdHdHs47JhL5eNPTYFvN+kyD1djrksO0Mu6DElGJgwQY2VXtfiWn0srr6ZU0fusq0j2Z/eiQQfe7T/KPakuwyw=="],
+
+    "@inixiative/daemon": ["@inixiative/daemon@0.1.0", "", { "dependencies": { "zod": "^4.3.6" }, "bin": { "daemon": "dist/cli.js" } }, "sha512-uKLvPa1znpGzVCUZcoKWuuJS8hN1a3+DDDPAgBFKupKh4YYDbb2b9p5Jpi5RI0pUwNhTW37ZOWCU25uObEFrtA=="],
 
     "@inixiative/field-map": ["@inixiative/field-map@0.4.1", "", { "bin": { "field-map": "dist/cli.js" } }, "sha512-zSCmunl6X3dmwcIKgLTv3P1VybOHdNfQzSmUHPjUFdm7aSIIo47+Bnbag+fnvJNebYfcORYxPz+swxW+VqHvwg=="],
 
