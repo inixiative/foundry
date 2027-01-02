@@ -5,11 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import {
-  chorusResourceKind,
-  oracleResourceKind,
-  type ThreadEntry,
-} from '@inixiative/integrations/contracts';
+import { chorusResourceKind, type ThreadEntry } from '@inixiative/integrations/contracts';
 import {
   ThreadHostExtension,
   type ThreadHostExtensionOptions,
@@ -244,20 +240,6 @@ export class KingdomInstallationConnection {
             (!chorusId || grant.integrationResourceId === chorusId)) ||
           (grant.resourceModel === 'Integration' &&
             grant.kind === chorusResourceKind &&
-            (!grant.projectId || grant.projectId === projectId)),
-      ),
-    );
-  }
-  /** Whether Kingdom's latest snapshot grants this Foundry access to the project's Oracle. */
-  hasOracleGrant(projectId: string): boolean {
-    return (this.latest?.signets ?? []).some((signet) =>
-      signet.resources.some(
-        (grant) =>
-          (grant.resourceModel === 'IntegrationResource' &&
-            grant.kind === oracleResourceKind &&
-            grant.externalId === projectId) ||
-          (grant.resourceModel === 'Integration' &&
-            grant.kind === oracleResourceKind &&
             (!grant.projectId || grant.projectId === projectId)),
       ),
     );

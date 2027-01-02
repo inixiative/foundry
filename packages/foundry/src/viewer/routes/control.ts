@@ -6,13 +6,11 @@
 import { constants } from 'node:fs';
 import { resolve as resolveFilePath } from 'node:path';
 import type { ActionQueue, Harness, TokenTracker } from '@inixiative/foundry-core';
+import type { OracleJobCreateResult } from '@inixiative/integrations/contracts';
 import type { Context, Hono } from 'hono';
 import { fromSettingsConfig, type ProjectRegistry } from '../../agents/project';
 import type { ChorusHostState, ProjectChorusStatus } from '../../providers/chorus-remotes';
-import type {
-  OracleRunOutcome,
-  ProjectOracleSnapshot,
-} from '../../providers/hosted-oracle-project';
+import type { ProjectOracleSnapshot } from '../../providers/hosted-oracle-project';
 import { providerAccounts } from '../../providers/provider-accounts';
 import { providerLimits } from '../../providers/provider-limits';
 import type { ActionHandler, OperatorAction } from '../actions';
@@ -39,6 +37,7 @@ import {
 import { ViewerFileAccess } from '../file-access';
 import { validateId } from '../http-helpers';
 import { projectAbout } from '../project-about';
+import { RequestRefusedError } from '../request-refused-error';
 import { settingsIndex } from '../settings-search';
 import { registerAccessRoutes } from './access';
 
@@ -139,7 +138,7 @@ export interface ControlRoutesDeps {
   /** Read Oracle progress and Appraiser data via Kingdom's Signet execute path. */
   oracleRead?: (projectId: string) => Promise<ProjectOracleSnapshot>;
   /** Trigger an Oracle run (`jobs.create`) via Kingdom's Signet execute path. */
-  oracleRun?: (projectId: string) => Promise<OracleRunOutcome>;
+  oracleRun?: (projectId: string) => Promise<OracleJobCreateResult>;
   /** Thread-list streams re-check membership (a removed project's threads become unowned). */
   threadsChanged: () => void;
 }
@@ -733,10 +732,9 @@ export function registerControlRoutes(app: Hono, deps: ControlRoutesDeps): void 
     await configStore.load();
     if (!configStore.config.projects[id]) return c.json({ error: 'project not found' }, 404);
     if (!deps.oracleRun)
-      return c.json({ error: 'this viewer is not connected to a running Foundry' }, 503);
-    const outcome = await deps.oracleRun(id);
-    if (!outcome.ok) return c.json({ error: outcome.error }, outcome.status);
-    return c.json({ projectId: id, result: outcome.result });
+      throw new RequestRefusedError(503, 'this viewer is not connected to a running Foundry');
+    const result = await deps.oracleRun(id);
+    return c.json({ projectId: id, result });
   });
 
   app.get('/api/settings/history', async (c) => {

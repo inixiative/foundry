@@ -29,26 +29,7 @@ function useJson(url, reloadKey = 0) {
   return value;
 }
 
-const formatIso = (iso) => {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString();
-};
-
-const MISS_LABELS = {
-  'knowledge-missing': 'Knowledge missing',
-  'knowledge-unrecognized': 'Knowledge unrecognized',
-  'process-trigger-absent': 'Process trigger absent',
-  'region-too-broad': 'Region too broad',
-  'task-specific': 'Task-specific',
-};
-
-const SCHEDULE_LABELS = {
-  manual: 'Manual',
-  nightly: 'Nightly',
-  weekly: 'Weekly',
-};
+const humanize = (value) => value.replace(/-/g, ' ').replace(/^./, (char) => char.toUpperCase());
 
 function OracleSection({ projectId }) {
   const id = encodeURIComponent(projectId);
@@ -85,29 +66,8 @@ function OracleSection({ projectId }) {
     }
   };
 
-  if (body === undefined) {
-    return html`<section class="ph-box oracle-panel">
-      <h4>Oracle & Appraiser</h4>
-      <div class="ph-meta">Reading Oracle status and Appraiser metrics from Kingdom…</div>
-    </section>`;
-  }
-
-  if (body === null || !oracle) {
-    return html`<section class="ph-box oracle-panel">
-      <h4>Oracle & Appraiser</h4>
-      <p class="kwarn">Oracle status could not be read.</p>
-    </section>`;
-  }
-
-  if (!oracle.on) {
-    return html`<section class="ph-box oracle-panel">
-      <h4>Oracle & Appraiser</h4>
-      <p>${oracle.reason}.</p>
-      ${oracle.fix ? html`<p class="ph-meta">${oracle.fix}</p>` : null}
-    </section>`;
-  }
-
-  const { progress, appraisal, canRun, errors } = oracle;
+  const progress = oracle?.on ? oracle.progress : null;
+  const appraisal = oracle?.on ? oracle.appraisal : null;
   const summary = appraisal?.summary ?? null;
   const regions = appraisal?.regions ?? [];
   const recentCorrections = appraisal?.recentCorrections ?? [];
@@ -118,117 +78,133 @@ function OracleSection({ projectId }) {
   return html`<section class="ph-box oracle-panel">
     <div class="oracle-panel-head">
       <h4>Oracle & Appraiser</h4>
-      <div class="oracle-panel-actions">
-        <button type="button" class="proj-btn" onClick=${() => setReloadKey((n) => n + 1)}>Refresh</button>
-        ${
-          canRun
-            ? html`<button type="button" class="proj-btn is-go" disabled=${running || progress?.isRunning} onClick=${triggerRun}>
-                ${running ? 'Starting…' : progress?.isRunning ? 'Oracle running' : 'Run Oracle'}
-              </button>`
-            : null
-        }
-      </div>
-    </div>
-
-    ${runNote ? html`<p class=${runNote.warn ? 'kwarn' : 'rp-dim'}>${runNote.text}</p>` : null}
-    ${errors?.length ? html`<p class="kwarn">${errors.join(' · ')}</p>` : null}
-
-    ${
-      progress
-        ? html`<dl class="ph-facts oracle-facts">
-            <dt>State</dt>
-            <dd>${progress.isRunning ? 'Running now' : progress.lastFinishedStatus ? `Last run: ${progress.lastFinishedStatus} (${formatIso(progress.lastFinishedAt)})` : 'No finished runs yet'}</dd>
-            <dt>Schedule</dt>
-            <dd>${SCHEDULE_LABELS[progress.schedule] ?? progress.schedule}${progress.schedulePause ? ` · paused (${progress.schedulePause.reason})` : ''}</dd>
-            <dt>Live Wardens</dt>
-            <dd>${progress.wardensLiveSince ? `Live since ${formatIso(progress.wardensLiveSince)}` : progress.wardenWaits ? `Waiting (${progress.wardenWaits.reason})` : 'Not live yet'}</dd>
-            ${
-              progress.wardenRating
-                ? html`<dt>Last trial</dt><dd>${progress.wardenRating.helped} of ${progress.wardenRating.tasks} tasks helped · ${progress.wardenRating.used} of ${progress.wardenRating.pointers} pointers used</dd>`
-                : null
-            }
-          </dl>`
-        : null
-    }
-
-    <div class="oracle-appraisal">
-      <h5>Appraiser</h5>
       ${
-        summary
-          ? html`
-              <div class="oracle-metrics">
-                <div class="oracle-metric"><span>Sessions</span><b>${summary.sessionsAppraised}</b></div>
-                <div class="oracle-metric"><span>Chimes</span><b>${summary.chimes.total}</b></div>
-                <div class="oracle-metric"><span>Spoke</span><b>${summary.chimes.spoke}</b></div>
-                <div class="oracle-metric"><span>Helpful</span><b>${summary.chimes.helpful}</b></div>
-                <div class="oracle-metric"><span>Vague</span><b>${summary.chimes.vague}</b></div>
-                <div class="oracle-metric"><span>Misleading</span><b>${summary.chimes.misleading}</b></div>
-                <div class="oracle-metric"><span>Corrections</span><b>${summary.corrections.total}</b></div>
-              </div>
-              <p class="rp-dim">
-                Updated ${formatIso(summary.at)} · followed ${summary.chimes.followed}, rejected ${summary.chimes.reasonablyRejected}, ignored ${summary.chimes.ignored}, misread ${summary.chimes.misread} · silent ${summary.chimes.silent}, unanswered ${summary.chimes.unanswered}, failed ${summary.chimes.failed}.
-              </p>
+        oracle?.on
+          ? html`<div class="oracle-panel-actions">
+              <button type="button" class="proj-btn" onClick=${() => setReloadKey((n) => n + 1)}>Refresh</button>
               ${
-                missEntries.length
-                  ? html`<p class="rp-dim">Miss classes: ${missEntries.map(([k, n]) => `${MISS_LABELS[k] ?? k}: ${n}`).join(' · ')}</p>`
+                oracle.canRun
+                  ? html`<button type="button" class="proj-btn is-go" disabled=${running || progress?.isRunning} onClick=${triggerRun}>
+                      ${running ? 'Starting…' : progress?.isRunning ? 'Oracle running' : 'Run Oracle'}
+                    </button>`
                   : null
               }
-            `
-          : html`<p class="ph-meta">No chime appraisals recorded yet — Oracle scores chimes as Wardens advise live sessions.</p>`
-      }
-
-      ${
-        regions.length
-          ? html`<div class="oracle-table-wrap">
-              <table class="oracle-table">
-                <thead>
-                  <tr>
-                    <th>Region</th>
-                    <th>Type</th>
-                    <th>Spoke</th>
-                    <th>Helpful</th>
-                    <th>Vague</th>
-                    <th>Misleading</th>
-                    <th>Followed</th>
-                    <th>Corrections</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${regions.map(
-                    (row) => html`<tr key=${row.regionId}>
-                      <td>${row.title ?? row.regionId}</td>
-                      <td>${row.category ?? '—'}</td>
-                      <td>${row.spoke}</td>
-                      <td>${row.helpful}</td>
-                      <td>${row.vague}</td>
-                      <td>${row.misleading}</td>
-                      <td>${row.followed}</td>
-                      <td>${row.corrections}</td>
-                    </tr>`,
-                  )}
-                </tbody>
-              </table>
-            </div>`
-          : null
-      }
-
-      ${
-        recentCorrections.length
-          ? html`<div class="oracle-corrections">
-              <h6>Recent corrections</h6>
-              <ul>
-                ${recentCorrections.map(
-                  (item) => html`<li key=${item.id}>
-                    <b>${item.regionTitle ?? item.regionId ?? 'Unassigned'}</b>
-                    <span> (${MISS_LABELS[item.missClass] ?? item.missClass} · ${item.signal})</span>:
-                    ${' '}${item.theme}
-                  </li>`,
-                )}
-              </ul>
             </div>`
           : null
       }
     </div>
+
+    ${
+      body === undefined
+        ? html`<div class="ph-meta">Reading Oracle status and Appraiser metrics from Kingdom…</div>`
+        : body === null || !oracle
+          ? html`<p class="kwarn">Oracle status could not be read.</p>`
+          : !oracle.on
+            ? html`<p>${oracle.reason}.</p>${oracle.fix ? html`<p class="ph-meta">${oracle.fix}</p>` : null}`
+            : html`
+                ${runNote ? html`<p class=${runNote.warn ? 'kwarn' : 'rp-dim'}>${runNote.text}</p>` : null}
+                ${oracle.errors?.length ? html`<p class="kwarn">${oracle.errors.join(' · ')}</p>` : null}
+
+                ${
+                  progress
+                    ? html`<dl class="ph-facts oracle-facts">
+                        <dt>State</dt>
+                        <dd>${progress.isRunning ? 'Running now' : progress.lastFinishedStatus ? `Last run: ${progress.lastFinishedStatus} (${progress.lastFinishedAt ? new Date(progress.lastFinishedAt).toLocaleString() : '—'})` : 'No finished runs yet'}</dd>
+                        <dt>Schedule</dt>
+                        <dd>${humanize(progress.schedule)}${progress.schedulePause ? ` · paused (${progress.schedulePause.reason})` : ''}</dd>
+                        <dt>Live Wardens</dt>
+                        <dd>${progress.wardensLiveSince ? `Live since ${new Date(progress.wardensLiveSince).toLocaleString()}` : progress.wardenWaits ? `Waiting (${progress.wardenWaits.reason})` : 'Not live yet'}</dd>
+                        ${
+                          progress.wardenRating
+                            ? html`<dt>Last trial</dt><dd>${progress.wardenRating.helped} of ${progress.wardenRating.tasks} tasks helped · ${progress.wardenRating.used} of ${progress.wardenRating.pointers} pointers used</dd>`
+                            : null
+                        }
+                      </dl>`
+                    : html`<p class="ph-meta">Oracle progress was not returned (check this Foundry's Kingdom grants).</p>`
+                }
+
+                <div class="oracle-appraisal">
+                  <h5>Appraiser</h5>
+                  ${
+                    appraisal === null
+                      ? html`<p class="ph-meta">Appraiser metrics were not returned (check this Foundry's Kingdom grants).</p>`
+                      : summary
+                        ? html`
+                            <div class="oracle-metrics">
+                              <div class="oracle-metric"><span>Sessions</span><b>${summary.sessionsAppraised}</b></div>
+                              <div class="oracle-metric"><span>Chimes</span><b>${summary.chimes.total}</b></div>
+                              <div class="oracle-metric"><span>Spoke</span><b>${summary.chimes.spoke}</b></div>
+                              <div class="oracle-metric"><span>Helpful</span><b>${summary.chimes.helpful}</b></div>
+                              <div class="oracle-metric"><span>Vague</span><b>${summary.chimes.vague}</b></div>
+                              <div class="oracle-metric"><span>Misleading</span><b>${summary.chimes.misleading}</b></div>
+                              <div class="oracle-metric"><span>Corrections</span><b>${summary.corrections.total}</b></div>
+                            </div>
+                            <p class="rp-dim">
+                              Updated ${new Date(summary.at).toLocaleString()} · followed ${summary.chimes.followed}, rejected ${summary.chimes.reasonablyRejected}, ignored ${summary.chimes.ignored}, misread ${summary.chimes.misread} · silent ${summary.chimes.silent}, unanswered ${summary.chimes.unanswered}, failed ${summary.chimes.failed}.
+                            </p>
+                            ${
+                              missEntries.length
+                                ? html`<p class="rp-dim">Miss classes: ${missEntries.map(([k, n]) => `${humanize(k)}: ${n}`).join(' · ')}</p>`
+                                : null
+                            }
+                          `
+                        : html`<p class="ph-meta">No chime appraisals recorded yet — Oracle scores chimes as Wardens advise live sessions.</p>`
+                  }
+
+                  ${
+                    regions.length
+                      ? html`<div class="oracle-table-wrap">
+                          <table class="oracle-table">
+                            <thead>
+                              <tr>
+                                <th>Region</th>
+                                <th>Type</th>
+                                <th>Spoke</th>
+                                <th>Helpful</th>
+                                <th>Vague</th>
+                                <th>Misleading</th>
+                                <th>Followed</th>
+                                <th>Corrections</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              ${regions.map(
+                                (row) => html`<tr key=${row.regionId}>
+                                  <td>${row.title ?? row.regionId}</td>
+                                  <td>${row.category ?? '—'}</td>
+                                  <td>${row.spoke}</td>
+                                  <td>${row.helpful}</td>
+                                  <td>${row.vague}</td>
+                                  <td>${row.misleading}</td>
+                                  <td>${row.followed}</td>
+                                  <td>${row.corrections}</td>
+                                </tr>`,
+                              )}
+                            </tbody>
+                          </table>
+                        </div>`
+                      : null
+                  }
+
+                  ${
+                    recentCorrections.length
+                      ? html`<div class="oracle-corrections">
+                          <h6>Recent corrections</h6>
+                          <ul>
+                            ${recentCorrections.map(
+                              (item) => html`<li key=${item.id}>
+                                <b>${item.regionTitle ?? item.regionId ?? 'Unassigned'}</b>
+                                <span> (${humanize(item.missClass)} · ${item.signal})</span>:
+                                ${' '}${item.theme}
+                              </li>`,
+                            )}
+                          </ul>
+                        </div>`
+                      : null
+                  }
+                </div>
+              `
+    }
   </section>`;
 }
 

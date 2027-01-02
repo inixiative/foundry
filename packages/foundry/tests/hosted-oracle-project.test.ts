@@ -17,6 +17,8 @@ import {
   type KingdomInstallationConnections,
   kingdomIntegrationId,
 } from '../src/providers/kingdom-installation-connection';
+import { RequestRefusedError } from '../src/viewer/request-refused-error';
+import { respondToRouteError } from '../src/viewer/respond-to-route-error';
 import { registerControlRoutes } from '../src/viewer/routes/control';
 
 const kingdomProjectId = '01a22cfb-3376-7e71-9d06-46226f55040f';
@@ -130,11 +132,14 @@ const sampleAppraisal: OracleAppraisalResult = {
   ],
 };
 
-function makeHandle(options: { ops: readonly string[]; execute?: OracleSignetHandle['execute'] }): {
-  handle: OracleSignetHandle;
-  calls: Array<{ operation: string; input: unknown }>;
-} {
+function makeHandle(options: {
+  id?: string;
+  ops: readonly string[];
+  describe?: OracleSignetHandle['describe'];
+  execute?: OracleSignetHandle['execute'];
+}): { handle: OracleSignetHandle; calls: Array<{ operation: string; input: unknown }> } {
   const calls: Array<{ operation: string; input: unknown }> = [];
+  const handleSignetId = options.id ?? signetId;
   const resources = [
     {
       id: oracleResourceId,
@@ -146,18 +151,20 @@ function makeHandle(options: { ops: readonly string[]; execute?: OracleSignetHan
     },
   ];
   const handle: OracleSignetHandle = {
-    signetId,
-    describe: async () => ({
-      signetId,
-      name: 'Foundry Pair',
-      expiresAt: null,
-      lifecycle: 'ongoing',
-      taskId: null,
-      currentRevision: 1,
-      remainingRequests: null,
-      dropped: [],
-      operations: options.ops.map((key) => ({ key, name: key, resources })),
-    }),
+    signetId: handleSignetId,
+    describe:
+      options.describe ??
+      (async () => ({
+        signetId: handleSignetId,
+        name: 'Foundry Pair',
+        expiresAt: null,
+        lifecycle: 'ongoing',
+        taskId: null,
+        currentRevision: 1,
+        remainingRequests: null,
+        dropped: [],
+        operations: options.ops.map((key) => ({ key, name: key, resources })),
+      })),
     execute:
       options.execute ??
       (async (request) => {
@@ -194,7 +201,6 @@ describe('hostedOracleProject', () => {
   const mockConnections = (state: {
     revoked?: boolean;
     reached?: boolean;
-    oracleGranted?: boolean;
   }): KingdomInstallationConnections =>
     ({
       get: (id: string) =>
@@ -202,13 +208,11 @@ describe('hostedOracleProject', () => {
           ? {
               isRevoked: Boolean(state.revoked),
               reached: state.reached ?? true,
-              hasOracleGrant: (projectId: string) =>
-                Boolean(state.oracleGranted) && projectId === kingdomProjectId,
             }
           : undefined,
     }) as unknown as KingdomInstallationConnections;
 
-  test('resolves a linked project with an Oracle grant even when local Chorus is disabled', () => {
+  test('resolves a linked project even when local Chorus is disabled', () => {
     const resolved = hostedOracleProject(
       {
         config: {
@@ -222,7 +226,7 @@ describe('hostedOracleProject', () => {
           },
           kingdomIntegrations: [paired],
         },
-        connections: mockConnections({ oracleGranted: true }),
+        connections: mockConnections({ reached: true }),
         fetchSignets: async () => [],
       },
       'p1',
@@ -233,38 +237,45 @@ describe('hostedOracleProject', () => {
     });
   });
 
-  test('explains clearly when Oracle is not granted on the paired Kingdom connection', () => {
-    const resolved = hostedOracleProject(
-      {
-        config: {
-          projects: {
-            p1: {
-              id: 'p1',
-              path: '/repo/p1',
-              kingdomProject: { kingdom: pairedId, projectId: kingdomProjectId },
-            },
-          },
-          kingdomIntegrations: [paired],
+  test('reports 503 when Kingdom is unreachable and 403 when revoked', () => {
+    const baseConfig = {
+      projects: {
+        p1: {
+          id: 'p1',
+          path: '/repo/p1',
+          kingdomProject: { kingdom: pairedId, projectId: kingdomProjectId },
         },
-        connections: mockConnections({ oracleGranted: false }),
+      },
+      kingdomIntegrations: [paired],
+    };
+    const unreachable = hostedOracleProject(
+      {
+        config: baseConfig,
+        connections: mockConnections({ reached: false }),
         fetchSignets: async () => [],
       },
       'p1',
     );
-    expect(resolved.target).toBeUndefined();
-    if (!resolved.target) {
-      expect(resolved.reason).toContain('Oracle');
-      expect(resolved.fix).toContain('Kingdom');
-    }
+    expect(unreachable).toMatchObject({ status: 503 });
+
+    const revoked = hostedOracleProject(
+      {
+        config: baseConfig,
+        connections: mockConnections({ revoked: true }),
+        fetchSignets: async () => [],
+      },
+      'p1',
+    );
+    expect(revoked).toMatchObject({ status: 403 });
   });
 });
 
 describe('fetchHostedOracleSnapshot & triggerHostedOracleRun', () => {
-  const targetWith = (handle: OracleSignetHandle): { target: HostedOracleTarget } => ({
+  const targetWith = (...handles: OracleSignetHandle[]): { target: HostedOracleTarget } => ({
     target: {
       endpoint: 'kingdom:api.kingdom.example',
       kingdomProjectId,
-      fetchSignets: async () => [handle],
+      fetchSignets: async () => handles,
     },
   });
 
@@ -285,14 +296,22 @@ describe('fetchHostedOracleSnapshot & triggerHostedOracleRun', () => {
     ]);
   });
 
-  test('degrades cleanly when only appraisal.read is granted and canRun is false', async () => {
-    const { handle } = makeHandle({ ops: ['appraisal.read'] });
-    const snapshot = await fetchHostedOracleSnapshot(targetWith(handle));
+  test('degrades cleanly when only appraisal.read is granted and surfaces describe errors from sibling Signets', async () => {
+    const broken = makeHandle({
+      id: '01a26fed-1d96-7a18-a189-f460ef67f890',
+      ops: [],
+      describe: async () => {
+        throw new SignetHttpError(503, 'upstream unavailable');
+      },
+    });
+    const working = makeHandle({ ops: ['appraisal.read'] });
+    const snapshot = await fetchHostedOracleSnapshot(targetWith(broken.handle, working.handle));
     expect(snapshot.on).toBe(true);
     if (!snapshot.on) return;
     expect(snapshot.canRun).toBe(false);
     expect(snapshot.progress).toBeNull();
     expect(snapshot.appraisal).toEqual(sampleAppraisal);
+    expect(snapshot.errors).toEqual(['upstream unavailable']);
   });
 
   test('rejects off-contract payloads cleanly into errors without crashing the snapshot', async () => {
@@ -311,15 +330,16 @@ describe('fetchHostedOracleSnapshot & triggerHostedOracleRun', () => {
     expect(snapshot.errors?.[0]).toContain('progress.read');
   });
 
-  test('triggers jobs.create when granted and maps ungranted / 429 cleanly', async () => {
+  test('triggers jobs.create when granted and throws RequestRefusedError with accurate status on failure', async () => {
     const { handle, calls } = makeHandle({ ops: ['jobs.create'] });
-    const ok = await triggerHostedOracleRun(targetWith(handle));
-    expect(ok.ok).toBe(true);
+    const result = await triggerHostedOracleRun(targetWith(handle));
+    expect(result.triggered).toBe(true);
     expect(calls).toEqual([{ operation: 'jobs.create', input: { resourceId: oracleResourceId } }]);
 
     const readOnly = makeHandle({ ops: ['progress.read'] });
-    const denied = await triggerHostedOracleRun(targetWith(readOnly.handle));
-    expect(denied).toMatchObject({ ok: false, status: 403 });
+    await expect(triggerHostedOracleRun(targetWith(readOnly.handle))).rejects.toMatchObject({
+      status: 403,
+    });
 
     const throttled = makeHandle({
       ops: ['jobs.create'],
@@ -327,8 +347,35 @@ describe('fetchHostedOracleSnapshot & triggerHostedOracleRun', () => {
         throw new SignetHttpError(429, 'Quota exhausted');
       },
     });
-    const quota = await triggerHostedOracleRun(targetWith(throttled.handle));
-    expect(quota).toMatchObject({ ok: false, status: 429 });
+    await expect(triggerHostedOracleRun(targetWith(throttled.handle))).rejects.toMatchObject({
+      status: 429,
+    });
+
+    const describeDown = makeHandle({
+      ops: [],
+      describe: async () => {
+        throw new SignetHttpError(503, 'Kingdom restarting');
+      },
+    });
+    await expect(triggerHostedOracleRun(targetWith(describeDown.handle))).rejects.toMatchObject({
+      status: 502,
+    });
+
+    const timedOut = makeHandle({
+      ops: [],
+      describe: async () => {
+        const err = new Error('timed out');
+        err.name = 'TimeoutError';
+        throw err;
+      },
+    });
+    await expect(triggerHostedOracleRun(targetWith(timedOut.handle))).rejects.toMatchObject({
+      status: 504,
+    });
+
+    await expect(
+      triggerHostedOracleRun({ status: 503, reason: "Kingdom can't be reached" }),
+    ).rejects.toMatchObject({ status: 503 });
   });
 });
 
@@ -338,6 +385,7 @@ describe('viewer Oracle routes', () => {
     oracleRun?: Parameters<typeof registerControlRoutes>[1]['oracleRun'];
   }) => {
     const app = new Hono();
+    app.onError(respondToRouteError);
     const config = {
       projects: { p1: { id: 'p1', path: '/tmp/p1' } },
       sources: {},
@@ -391,20 +439,26 @@ describe('viewer Oracle routes', () => {
     });
   });
 
-  test('POST /api/projects/:id/oracle/run forwards status and result cleanly', async () => {
+  test('POST /api/projects/:id/oracle/run forwards RequestRefusedError status and result cleanly', async () => {
     const standalone = makeApp({});
     expect(
       (await standalone.request('/api/projects/p1/oracle/run', { method: 'POST' })).status,
     ).toBe(503);
 
+    const refused = makeApp({
+      oracleRun: async () => {
+        throw new RequestRefusedError(429, 'Quota exhausted');
+      },
+    });
+    const refusedRes = await refused.request('/api/projects/p1/oracle/run', { method: 'POST' });
+    expect(refusedRes.status).toBe(429);
+    expect(await refusedRes.json()).toEqual({ error: 'Quota exhausted' });
+
     const app = makeApp({
       oracleRun: async () => ({
-        ok: true,
-        result: {
-          triggered: false,
-          reason: 'already_running',
-          jobId: null,
-        },
+        triggered: false,
+        reason: 'already_running',
+        jobId: null,
       }),
     });
     const res = await app.request('/api/projects/p1/oracle/run', { method: 'POST' });

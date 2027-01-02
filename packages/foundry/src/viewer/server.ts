@@ -18,7 +18,10 @@ import type {
   ToolRegistry,
 } from '@inixiative/foundry-core';
 import { newId, threadTitle } from '@inixiative/foundry-core';
-import { conversationActLevel } from '@inixiative/integrations/contracts';
+import {
+  conversationActLevel,
+  type OracleJobCreateResult,
+} from '@inixiative/integrations/contracts';
 import type { Server } from 'bun';
 import { Hono } from 'hono';
 import { registerArchiveRoutes } from '../archives/routes';
@@ -46,7 +49,7 @@ import {
   projectChorusStatus,
 } from '../providers/chorus-remotes';
 import { noWardensForFolder } from '../providers/hosted-chorus-project';
-import type { OracleRunOutcome, ProjectOracleSnapshot } from '../providers/hosted-oracle-project';
+import type { ProjectOracleSnapshot } from '../providers/hosted-oracle-project';
 import { installationNameOf } from '../providers/kingdom-cli';
 import { KingdomHolders } from '../providers/kingdom-holder';
 import {
@@ -151,7 +154,7 @@ export interface ViewerConfig {
   /** Read a project's Oracle progress and Appraiser data via Kingdom Signet execute. */
   oracleRead?: (projectId: string) => Promise<ProjectOracleSnapshot>;
   /** Trigger an Oracle run (`jobs.create`) via Kingdom Signet execute. */
-  oracleRun?: (projectId: string) => Promise<OracleRunOutcome>;
+  oracleRun?: (projectId: string) => Promise<OracleJobCreateResult>;
   /** Every native session binding (`FileExternalSessionStore.all`), for Status → Processes. */
   sessionBindings?: () => Promise<ReadonlyArray<{ threadId: string; externalSessionId: string }>>;
   /** Each worker's native sessions, for a thread switching worker mid-conversation. */

@@ -9,15 +9,13 @@ import {
   type OracleOperation,
   type OracleOperationResultOf,
   type OracleProgressResult,
+  oracleOperationSchema,
   oracleResourceKind,
   oracleResultSchemas,
 } from '@inixiative/integrations/contracts';
-import {
-  type ParsedSignetDescription,
-  type SignetClient,
-  SignetHttpError,
-} from '@inixiative/signet';
+import { type SignetClient, SignetHttpError } from '@inixiative/signet';
 import type { FoundryConfig } from '../viewer/config';
+import { RequestRefusedError } from '../viewer/request-refused-error';
 import {
   type KingdomInstallationConnections,
   type KingdomIntegration,
@@ -35,7 +33,12 @@ export interface HostedOracleTarget {
 
 export type OracleTargetOrReason =
   | { readonly target: HostedOracleTarget }
-  | { readonly reason: string; readonly fix?: string; readonly target?: undefined };
+  | {
+      readonly reason: string;
+      readonly fix?: string;
+      readonly status: 403 | 503;
+      readonly target?: undefined;
+    };
 
 export type ProjectOracleSnapshot =
   | {
@@ -48,15 +51,9 @@ export type ProjectOracleSnapshot =
     }
   | { readonly on: false; readonly reason: string; readonly fix?: string };
 
-export type OracleErrorStatus = 403 | 409 | 429 | 502 | 503 | 504;
-
-export type OracleRunOutcome =
-  | { readonly ok: true; readonly result: OracleJobCreateResult }
-  | { readonly ok: false; readonly status: OracleErrorStatus; readonly error: string };
-
+const notGrantedMessage = "Kingdom has not granted this Foundry access to this project's Oracle";
 const grantInKingdom =
   'Open the project in Kingdom and grant this Foundry access to its Oracle integration.';
-
 const defaultTimeoutMs = 15_000;
 
 interface OracleOperationGrant {
@@ -65,28 +62,33 @@ interface OracleOperationGrant {
   readonly resourceId: string;
 }
 
-const errorMessageOf = (error: unknown): string => {
-  if (error instanceof SignetHttpError) {
-    return error.refusalMessage ?? error.detail ?? `Kingdom refused Oracle call (${error.status})`;
-  }
-  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-    return 'Kingdom did not answer in time';
-  }
-  return String((error as Error)?.message ?? error).slice(0, 300);
-};
+interface OracleCallError {
+  readonly status: 403 | 409 | 429 | 502 | 504;
+  readonly message: string;
+}
 
-const httpStatusOf = (error: unknown): OracleErrorStatus => {
+const oracleCallError = (error: unknown): OracleCallError => {
   if (error instanceof SignetHttpError) {
-    if (error.status === 401 || error.status === 403) return 403;
-    if (error.status === 409) return 409;
-    if (error.status === 429) return 429;
-    if (error.status === 504) return 504;
-    return 502;
+    const status =
+      error.status === 401 || error.status === 403
+        ? 403
+        : error.status === 409
+          ? 409
+          : error.status === 429
+            ? 429
+            : error.status === 504
+              ? 504
+              : 502;
+    return {
+      status,
+      message:
+        error.refusalMessage ?? error.detail ?? `Kingdom refused Oracle call (${error.status})`,
+    };
   }
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-    return 504;
+    return { status: 504, message: 'Kingdom did not answer in time' };
   }
-  return 502;
+  return { status: 502, message: String((error as Error)?.message ?? error).slice(0, 300) };
 };
 
 /** The hosted Oracle a project reaches through Kingdom, or why it cannot, read live. */
@@ -107,6 +109,7 @@ export function hostedOracleProject(
   const link = config.projects[projectId]?.kingdomProject;
   if (!link)
     return {
+      status: 403,
       reason: "this project isn't connected to its Kingdom project",
       fix: 'Open the project in Kingdom and link this folder first.',
     };
@@ -119,6 +122,7 @@ export function hostedOracleProject(
   })();
   if (!integration)
     return {
+      status: 403,
       reason: 'this Foundry is no longer connected to its Kingdom',
       fix: 'Pair this Foundry with Kingdom again in Settings → Kingdom.',
     };
@@ -127,18 +131,15 @@ export function hostedOracleProject(
   const { host } = new URL(integration.url);
   if (connection?.isRevoked)
     return {
+      status: 403,
       reason: `Kingdom (${host}) disconnected this Foundry`,
       fix: 'Pair this Foundry with Kingdom again in Settings → Kingdom.',
     };
   if (!connection?.reached)
     return {
+      status: 503,
       reason: `Kingdom (${host}) can't be reached`,
       fix: 'Check your internet connection. Oracle status returns once Kingdom reconnects.',
-    };
-  if (!connection.hasOracleGrant(link.projectId))
-    return {
-      reason: "Kingdom has not granted this Foundry access to this project's Oracle",
-      fix: grantInKingdom,
     };
   return {
     target: {
@@ -149,59 +150,85 @@ export function hostedOracleProject(
   };
 }
 
-async function resolveOracleGrants(
-  target: HostedOracleTarget,
-  signal: AbortSignal,
+async function loadOracleGrants(
+  targetOrReason: OracleTargetOrReason,
   timeoutMs: number,
-): Promise<{
-  readonly grants: Partial<Record<OracleOperation, OracleOperationGrant>>;
-  readonly errors: string[];
-}> {
-  const handles = await target.fetchSignets();
+): Promise<
+  | {
+      readonly target: HostedOracleTarget;
+      readonly signal: AbortSignal;
+      readonly grants: Partial<Record<OracleOperation, OracleOperationGrant>>;
+      readonly describeErrors: readonly OracleCallError[];
+    }
+  | {
+      readonly failure: {
+        readonly status: 403 | 409 | 429 | 502 | 503 | 504;
+        readonly reason: string;
+        readonly fix?: string;
+      };
+    }
+> {
+  if (!targetOrReason.target) {
+    return {
+      failure: {
+        status: targetOrReason.status,
+        reason: targetOrReason.reason,
+        ...(targetOrReason.fix ? { fix: targetOrReason.fix } : {}),
+      },
+    };
+  }
+  const { target } = targetOrReason;
+  const signal = AbortSignal.timeout(timeoutMs);
+
+  let handles: readonly OracleSignetHandle[];
+  try {
+    handles = await target.fetchSignets();
+  } catch (error) {
+    const failed = oracleCallError(error);
+    return {
+      failure: {
+        status: failed.status,
+        reason: `Could not load Kingdom Signets: ${failed.message}`,
+      },
+    };
+  }
+
   const grants: Partial<Record<OracleOperation, OracleOperationGrant>> = {};
-  const errors: string[] = [];
+  const describeErrors: OracleCallError[] = [];
 
   const described = await Promise.all(
     handles.map(async (handle) => {
       try {
-        const description = await handle.describe({ signal, timeoutMs });
-        return { handle, description };
+        return { handle, description: await handle.describe({ signal, timeoutMs }) };
       } catch (error) {
-        errors.push(errorMessageOf(error));
+        describeErrors.push(oracleCallError(error));
         return null;
       }
     }),
   );
 
-  const pick = (
-    handle: OracleSignetHandle,
-    description: ParsedSignetDescription,
-    operation: OracleOperation,
-  ) => {
-    if (grants[operation]) return;
-    const resource = description.operations
-      .find((op) => op.key === operation)
-      ?.resources.find(
-        (candidate) =>
-          candidate.kind === oracleResourceKind && candidate.externalId === target.kingdomProjectId,
-      );
-    if (resource) {
-      grants[operation] = {
-        handle,
-        integrationId: resource.integrationId,
-        resourceId: resource.id,
-      };
-    }
-  };
-
   for (const entry of described) {
     if (!entry) continue;
-    pick(entry.handle, entry.description, 'progress.read');
-    pick(entry.handle, entry.description, 'appraisal.read');
-    pick(entry.handle, entry.description, 'jobs.create');
+    for (const operation of oracleOperationSchema.options) {
+      if (grants[operation]) continue;
+      const resource = entry.description.operations
+        .find((op) => op.key === operation)
+        ?.resources.find(
+          (candidate) =>
+            candidate.kind === oracleResourceKind &&
+            candidate.externalId === target.kingdomProjectId,
+        );
+      if (resource) {
+        grants[operation] = {
+          handle: entry.handle,
+          integrationId: resource.integrationId,
+          resourceId: resource.id,
+        };
+      }
+    }
   }
 
-  return { grants, errors };
+  return { target, signal, grants, describeErrors };
 }
 
 async function executeOracleOp<O extends OracleOperation>(
@@ -230,59 +257,36 @@ export async function fetchHostedOracleSnapshot(
   targetOrReason: OracleTargetOrReason,
   options: { readonly timeoutMs?: number } = {},
 ): Promise<ProjectOracleSnapshot> {
-  if (!targetOrReason.target) {
-    return {
-      on: false,
-      reason: targetOrReason.reason,
-      ...(targetOrReason.fix ? { fix: targetOrReason.fix } : {}),
-    };
-  }
-  const { target } = targetOrReason;
   const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
-  const signal = AbortSignal.timeout(timeoutMs);
-
-  let resolved: Awaited<ReturnType<typeof resolveOracleGrants>>;
-  try {
-    resolved = await resolveOracleGrants(target, signal, timeoutMs);
-  } catch (error) {
+  const loaded = await loadOracleGrants(targetOrReason, timeoutMs);
+  if ('failure' in loaded) {
     return {
       on: false,
-      reason: `Could not load Kingdom Signets: ${errorMessageOf(error)}`,
+      reason: loaded.failure.reason,
+      ...(loaded.failure.fix ? { fix: loaded.failure.fix } : {}),
     };
   }
 
-  const { grants, errors } = resolved;
+  const { target, signal, grants, describeErrors } = loaded;
   if (!grants['progress.read'] && !grants['appraisal.read'] && !grants['jobs.create']) {
-    const [firstError] = errors;
-    if (firstError) {
-      return { on: false, reason: firstError };
-    }
-    return {
-      on: false,
-      reason: "Kingdom has not granted this Foundry access to this project's Oracle",
-      fix: grantInKingdom,
-    };
+    const [firstError] = describeErrors;
+    if (firstError) return { on: false, reason: firstError.message };
+    return { on: false, reason: notGrantedMessage, fix: grantInKingdom };
   }
 
-  const callErrors: string[] = [];
-  const [progress, appraisal] = await Promise.all([
-    grants['progress.read']
-      ? executeOracleOp(grants['progress.read'], 'progress.read', signal, timeoutMs).catch(
-          (error) => {
-            callErrors.push(`progress.read: ${errorMessageOf(error)}`);
-            return null;
-          },
-        )
-      : Promise.resolve(null),
-    grants['appraisal.read']
-      ? executeOracleOp(grants['appraisal.read'], 'appraisal.read', signal, timeoutMs).catch(
-          (error) => {
-            callErrors.push(`appraisal.read: ${errorMessageOf(error)}`);
-            return null;
-          },
-        )
-      : Promise.resolve(null),
-  ]);
+  const errors: string[] = describeErrors.map((err) => err.message);
+  const read = <O extends 'progress.read' | 'appraisal.read'>(
+    operation: O,
+  ): Promise<OracleOperationResultOf<O> | null> => {
+    const grant = grants[operation];
+    if (!grant) return Promise.resolve(null);
+    return executeOracleOp(grant, operation, signal, timeoutMs).catch((error) => {
+      errors.push(`${operation}: ${oracleCallError(error).message}`);
+      return null;
+    });
+  };
+
+  const [progress, appraisal] = await Promise.all([read('progress.read'), read('appraisal.read')]);
 
   return {
     on: true,
@@ -290,44 +294,32 @@ export async function fetchHostedOracleSnapshot(
     canRun: Boolean(grants['jobs.create']),
     progress,
     appraisal,
-    ...(callErrors.length ? { errors: callErrors } : {}),
+    ...(errors.length ? { errors } : {}),
   };
 }
 
-/** Triggers `jobs.create` in Kingdom via this Foundry's held Signet(s). */
+/** Triggers `jobs.create` in Kingdom via this Foundry's held Signet(s); throws `RequestRefusedError` on refusal or upstream failure. */
 export async function triggerHostedOracleRun(
   targetOrReason: OracleTargetOrReason,
   options: { readonly timeoutMs?: number } = {},
-): Promise<OracleRunOutcome> {
-  if (!targetOrReason.target) {
-    return { ok: false, status: 403, error: targetOrReason.reason };
-  }
-  const { target } = targetOrReason;
+): Promise<OracleJobCreateResult> {
   const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
-  const signal = AbortSignal.timeout(timeoutMs);
-
-  let resolved: Awaited<ReturnType<typeof resolveOracleGrants>>;
-  try {
-    resolved = await resolveOracleGrants(target, signal, timeoutMs);
-  } catch (error) {
-    return { ok: false, status: httpStatusOf(error), error: errorMessageOf(error) };
+  const loaded = await loadOracleGrants(targetOrReason, timeoutMs);
+  if ('failure' in loaded) {
+    throw new RequestRefusedError(loaded.failure.status, loaded.failure.reason);
   }
 
-  const grant = resolved.grants['jobs.create'];
+  const grant = loaded.grants['jobs.create'];
   if (!grant) {
-    return {
-      ok: false,
-      status: 403,
-      error:
-        resolved.errors[0] ??
-        'Kingdom has not granted this Foundry permission to start Oracle runs for this project.',
-    };
+    const [firstError] = loaded.describeErrors;
+    if (firstError) throw new RequestRefusedError(firstError.status, firstError.message);
+    throw new RequestRefusedError(403, notGrantedMessage);
   }
 
   try {
-    const result = await executeOracleOp(grant, 'jobs.create', signal, timeoutMs);
-    return { ok: true, result };
+    return await executeOracleOp(grant, 'jobs.create', loaded.signal, timeoutMs);
   } catch (error) {
-    return { ok: false, status: httpStatusOf(error), error: errorMessageOf(error) };
+    const failed = oracleCallError(error);
+    throw new RequestRefusedError(failed.status, failed.message);
   }
 }
