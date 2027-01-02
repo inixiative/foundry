@@ -4,9 +4,10 @@
  * @partOf feature:daemon
  */
 /**
- * Where daemon releases come from: either a git checkout (`origin/<branch>`) or the npm registry
- * (`@inixiative/foundry-acp@latest`) for global `foundry-acp setup` installs. Both materialize into
- * `<config>/releases/<id>` and share the same trial boot, rollback, hold, and spin-down machinery.
+ * Where daemon releases come from: either a git checkout (`origin/<branch>`) or the blessed
+ * `@inixiative/config/versions.json` feed for global `foundry-acp setup` npm installs. Both
+ * materialize into `<config>/releases/<id>` and share the same trial boot, rollback, hold, and
+ * spin-down machinery.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -128,7 +129,6 @@ export const detectInstalledNpmPackage = (
 
 export const npmReleaseSource = (options: NpmReleaseSourceOptions = {}): ReleaseSource => {
   const packageName = options.packageName ?? '@inixiative/foundry-acp';
-  const registryUrl = (options.registryUrl ?? 'https://registry.npmjs.org').replace(/\/$/, '');
   const detected =
     options.installedVersion && options.installedFoundryDir
       ? {
@@ -148,22 +148,14 @@ export const npmReleaseSource = (options: NpmReleaseSourceOptions = {}): Release
       const version = options.fetchLatest
         ? await options.fetchLatest()
         : await (async () => {
-            // Prefer the blessed version from @inixiative/config/versions.json; fall back to npm latest.
-            const blessed = await fetchBlessedVersions()
-              .then((manifest) => blessedVersionFor(manifest, packageName))
-              .catch(() => null);
-            if (blessed) return blessed;
-            const response = await fetch(
-              `${registryUrl}/${encodeURIComponent(packageName)}/latest`,
-              {
-                headers: { accept: 'application/json' },
-                signal: AbortSignal.timeout(10_000),
-              },
-            );
-            if (!response.ok) throw new Error(`registry returned HTTP ${response.status}`);
-            const body = (await response.json()) as { version?: unknown };
-            if (typeof body.version !== 'string') throw new Error('registry omitted version');
-            return body.version;
+            // Blessed @inixiative/config/versions.json is the sole npm version feed; fail closed
+            // on feed outage or bad manifest rather than staging unblessed npm latest versions.
+            const manifest = await fetchBlessedVersions();
+            const blessed = blessedVersionFor(manifest, packageName);
+            if (!blessed) {
+              throw new Error(`${packageName} is not listed in blessed versions.json`);
+            }
+            return blessed;
           })();
       if (!SEMVER_VERSION.test(version)) throw new Error(`invalid npm version: ${version}`);
       return assertSafeReleaseId(version);

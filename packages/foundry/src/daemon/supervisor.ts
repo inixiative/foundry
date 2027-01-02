@@ -290,4 +290,6 @@ export async function runSupervisor(options: SupervisorOptions = {}): Promise<vo
   }, BOOTED_AFTER_MS).unref();
 }
 
-if (import.meta.main) await runSupervisor();
+if (import.meta.main || process.env.INIXIATIVE_DAEMON_SERVICE === 'foundry') {
+  await runSupervisor();
+}

@@ -32,22 +32,24 @@ export const releasesRoot = (configDir: string) => join(configDir, 'releases');
 export const statePath = (configDir: string) => join(releasesRoot(configDir), 'state.json');
 
 export const readAutoUpdate = async (configDir: string): Promise<AutoUpdate> => {
-  // Explicit per-checkout `.foundry/settings.json` overrides when set; otherwise defer to unified
-  // `~/.inixiative/daemon/config.json` (governed by `daemon` CLI and KCP `daemon.configure`).
-  try {
-    const value = (await Bun.file(join(configDir, 'settings.json')).json())?.daemon?.autoUpdate;
-    if (value === 'off' || value === 'check' || value === 'apply') return value;
-  } catch {
-    // Fall through to unified daemon config.
-  }
+  // Unified `~/.inixiative/daemon/config.json` is authoritative whenever present (governed by
+  // `npx @inixiative/daemon` CLI and KCP `daemon.configure`); malformed config fails closed.
   if (existsSync(daemonConfigPath())) {
     try {
       const daemonConfig = await fetchDaemonConfig();
       return effectiveServiceSettings(daemonConfig, 'foundry').autoUpdate;
-    } catch {
-      // Fail closed if the user's daemon config.json is malformed.
+    } catch (error) {
+      console.error(
+        `[foundry-daemon] malformed daemon config.json, failing closed to autoUpdate=off: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return 'off';
     }
+  }
+  try {
+    const value = (await Bun.file(join(configDir, 'settings.json')).json())?.daemon?.autoUpdate;
+    if (value === 'off' || value === 'check' || value === 'apply') return value;
+  } catch {
+    // Missing or unreadable local settings falls through to default.
   }
   return DEFAULT_AUTO_UPDATE;
 };

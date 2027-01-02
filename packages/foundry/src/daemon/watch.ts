@@ -160,13 +160,15 @@ export const startUpdateWatcher = (options: WatchOptions): (() => void) => {
   timer.unref?.();
 
   // Also honor on-demand `daemon update foundry` / `daemon restart foundry` and KCP `daemon.update`.
+  // Wait until the daemon runtime hook is attached so trigger files never interrupt a trial boot.
   const triggerTimer = setInterval(() => {
     if (restarting) return;
+    const hook = runtime();
+    if (!hook) return;
     const restartFile = restartRequestPath('foundry', 'main');
     if (existsSync(restartFile)) {
       void rm(restartFile, { force: true }).catch(() => {});
-      const hook = runtime();
-      if (hook?.offerUpdate) {
+      if (hook.offerUpdate) {
         hook.offerUpdate({ candidate: 'requested', timeoutMs, restart: () => void restart() });
       } else {
         void restart();

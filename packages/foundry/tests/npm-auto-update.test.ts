@@ -10,6 +10,7 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { activeAcpCliPath, supervised } from '../src/client/daemon';
+import { buildFoundryDaemonDefinition } from '../src/daemon/install';
 import { npmReleaseSource } from '../src/daemon/release-source';
 import { DEFAULT_AUTO_UPDATE, readAutoUpdate, readState } from '../src/daemon/release-state';
 import {
@@ -54,6 +55,36 @@ describe('readAutoUpdate default (R-2027-01-01-02)', () => {
 
     await Bun.write(join(config, 'settings.json'), 'not json');
     expect(await readAutoUpdate(config)).toBe('apply');
+  });
+
+  test('prefers unified ~/.inixiative/daemon/config.json when present and fails closed on malformed config', async () => {
+    const config = await tempDir('foundry-auto-unified-');
+    const daemonHomeDir = await tempDir('foundry-daemon-home-');
+    const prevDaemonHome = process.env.INIXIATIVE_DAEMON_HOME;
+    process.env.INIXIATIVE_DAEMON_HOME = daemonHomeDir;
+    try {
+      await Bun.write(
+        join(config, 'settings.json'),
+        JSON.stringify({ daemon: { autoUpdate: 'apply' } }),
+      );
+      // Unified config.json overrides .foundry/settings.json when present
+      await Bun.write(
+        join(daemonHomeDir, 'config.json'),
+        JSON.stringify({
+          version: 1,
+          autoUpdate: 'apply',
+          services: { foundry: { autoUpdate: 'off' } },
+        }),
+      );
+      expect(await readAutoUpdate(config)).toBe('off');
+
+      // Malformed config.json fails closed to 'off'
+      await Bun.write(join(daemonHomeDir, 'config.json'), '{bad json');
+      expect(await readAutoUpdate(config)).toBe('off');
+    } finally {
+      if (prevDaemonHome === undefined) delete process.env.INIXIATIVE_DAEMON_HOME;
+      else process.env.INIXIATIVE_DAEMON_HOME = prevDaemonHome;
+    }
   });
 });
 
@@ -222,14 +253,50 @@ describe('npmReleaseSource and activeAcpCliPath', () => {
     );
   });
 
-  test('refuses npm downgrades when installed version is ahead of latest', async () => {
+  test('refuses npm downgrades when installed version is ahead of latest and preserves atomic temp files on prune', async () => {
     const f = await makeFixture('0.1.25');
+    await Bun.write(
+      join(f.config, 'settings.json'),
+      JSON.stringify({ daemon: { autoUpdate: 'apply' } }),
+    );
     await selectRelease(f.source, f.config);
     f.setLatest('0.1.24');
 
     const res = await stageUpdate(f.source, f.config);
     expect(res.action).toBe('none');
+    expect(res.detail).toContain('0.1.25');
     expect((await readState(f.config)).candidate).toBeUndefined();
+
+    // Concurrent atomic temp files survive prune during a newer update stage.
+    const tmpFile = join(f.config, 'releases', 'state.json.12345.abc.tmp');
+    await Bun.write(tmpFile, '{}');
+    f.setLatest('0.1.26');
+    const staged = await stageUpdate(f.source, f.config);
+    expect(staged.action).toBe('staged');
+    expect(existsSync(tmpFile)).toBe(true);
+  });
+
+  test('buildFoundryDaemonDefinition always supplies a runnable installedFallback for checkout and npm installs', () => {
+    const repoRoot = resolve(import.meta.dir, '../../..');
+    const checkoutDef = buildFoundryDaemonDefinition({
+      workingDirectory: repoRoot,
+      port: 4500,
+      pathEntries: ['/usr/bin'],
+    });
+    expect(checkoutDef.installedFallback).toEqual({ id: 'local', dir: repoRoot });
+    expect(existsSync(join(checkoutDef.installedFallback!.dir, checkoutDef.units[0]!.entry))).toBe(
+      true,
+    );
+
+    const foundryPkgDir = resolve(import.meta.dir, '..');
+    const npmDef = buildFoundryDaemonDefinition({
+      workingDirectory: '/tmp/foundry-home',
+      program: ['/bun', 'run', join(foundryPkgDir, 'src', 'daemon', 'supervisor.ts')],
+      port: 4500,
+      pathEntries: ['/usr/bin'],
+    });
+    expect(npmDef.installedFallback?.dir).toBe(foundryPkgDir);
+    expect(existsSync(join(npmDef.installedFallback!.dir, npmDef.units[0]!.entry))).toBe(true);
   });
 });
 

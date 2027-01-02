@@ -5,14 +5,20 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { registerService } from '@inixiative/daemon';
+import { dirname, join, resolve } from 'node:path';
+import {
+  type DaemonOptions,
+  registerService,
+  type ServiceDefinition,
+  unregisterService,
+} from '@inixiative/daemon';
 import { $ } from 'bun';
 import { DAEMON_LABEL, daemonDomain, daemonPlistPath, daemonTarget } from '../client/daemon';
 import { installLocations, resolveDaemonPath } from './agent-clis';
 import { clearHold } from './boot-record';
 import { buildPlist, DAEMON_LOG_DIR } from './plist';
 import { checkReadiness } from './ready';
+import { detectInstalledNpmPackage } from './release-source';
 
 export interface DaemonInstallOptions {
   /** A Foundry checkout, or an installed Foundry's home; its `.foundry/` holds the settings. */
@@ -21,7 +27,70 @@ export interface DaemonInstallOptions {
   program?: string[];
   port: number;
   log?: (message: string) => void;
+  daemonOptions?: DaemonOptions;
 }
+
+/**
+ * Builds the `@inixiative/daemon` service definition for Foundry, always carrying an
+ * `installedFallback` pointing at the runnable supervisor entrypoint so `launcher.mjs` can boot
+ * Foundry if `daemon enable foundry` or `daemon restart foundry` takes over the OS unit.
+ */
+export function buildFoundryDaemonDefinition(options: {
+  workingDirectory: string;
+  program?: string[];
+  port: number;
+  pathEntries: string[];
+}): ServiceDefinition {
+  const isCheckout = !options.program;
+  if (isCheckout) {
+    return {
+      id: 'foundry',
+      workingDirectory: options.workingDirectory,
+      source: { kind: 'git', checkoutDir: options.workingDirectory, branch: 'main' },
+      installedFallback: { id: 'local', dir: options.workingDirectory },
+      extraPathEntries: options.pathEntries,
+      env: { VIEWER_PORT: String(options.port), FOUNDRY_DAEMON: '1' },
+      units: [
+        {
+          id: 'main',
+          label: DAEMON_LABEL,
+          entry: 'scripts/daemon/supervisor.ts',
+          priority: 'interactive',
+          throttleSeconds: 10,
+        },
+      ],
+    };
+  }
+  const programEntry = options.program?.at(-1);
+  const inferredFoundryDir = programEntry ? resolve(dirname(programEntry), '..', '..') : undefined;
+  const detected = detectInstalledNpmPackage(inferredFoundryDir);
+  return {
+    id: 'foundry',
+    workingDirectory: options.workingDirectory,
+    source: {
+      kind: 'npm',
+      packageName: '@inixiative/foundry-acp',
+      entryPackage: '@inixiative/foundry',
+      versionFeed: 'config',
+    },
+    installedFallback: { id: detected.version, dir: detected.foundryDir },
+    extraPathEntries: options.pathEntries,
+    env: { VIEWER_PORT: String(options.port), FOUNDRY_DAEMON: '1' },
+    units: [
+      {
+        id: 'main',
+        label: DAEMON_LABEL,
+        entry: 'src/daemon/supervisor.ts',
+        priority: 'interactive',
+        throttleSeconds: 10,
+      },
+    ],
+  };
+}
+
+export const unregisterFoundryDaemon = async (daemonOptions?: DaemonOptions): Promise<void> => {
+  await unregisterService('foundry', { skipOsUnits: true, ...daemonOptions }).catch(() => {});
+};
 
 export const daemonLoaded = async () =>
   (await $`launchctl print ${daemonTarget()}`.quiet().nothrow()).exitCode === 0;
@@ -78,37 +147,22 @@ export async function installDaemon(options: DaemonInstallOptions) {
   clearHold(join(options.workingDirectory, '.foundry'));
   await replaceService(plistPath);
 
-  // Mirror registration in unified `~/.inixiative/daemon/services/foundry.json` so `daemon` CLI and
-  // KCP Signet `daemon.{status,configure,update}` see and manage Foundry without double-reloading.
-  const isCheckout = !options.program;
+  // Register in unified `~/.inixiative/daemon/services/foundry.json` with a runnable
+  // `installedFallback` so `daemon` CLI and KCP Signet `daemon.{status,configure,update}` see and
+  // manage Foundry safely without double-reloading on install.
   await registerService(
-    {
-      id: 'foundry',
+    buildFoundryDaemonDefinition({
       workingDirectory: options.workingDirectory,
-      source: isCheckout
-        ? { kind: 'git', checkoutDir: options.workingDirectory, branch: 'main' }
-        : {
-            kind: 'npm',
-            packageName: '@inixiative/foundry-acp',
-            entryPackage: '@inixiative/foundry',
-            versionFeed: 'config',
-          },
-      extraPathEntries: pathEntries,
-      env: { VIEWER_PORT: String(options.port), FOUNDRY_DAEMON: '1' },
-      units: [
-        {
-          id: 'main',
-          label: DAEMON_LABEL,
-          entry: isCheckout
-            ? 'packages/foundry/src/daemon/supervisor.ts'
-            : 'src/daemon/supervisor.ts',
-          priority: 'interactive',
-          throttleSeconds: 10,
-        },
-      ],
-    },
-    { skipOsUnits: true, runtimePath: bunPath },
-  ).catch(() => {});
+      ...(options.program ? { program: options.program } : {}),
+      port: options.port,
+      pathEntries,
+    }),
+    { skipOsUnits: true, runtimePath: bunPath, ...options.daemonOptions },
+  ).catch((error) => {
+    log(
+      `warning: failed to register Foundry in unified daemon config: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
 
   return { plistPath, logDir: DAEMON_LOG_DIR };
 }
