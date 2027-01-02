@@ -58,7 +58,7 @@ const install = async () => {
     ok(`daemon installed and running — http://localhost:${port}`);
     info(`logs: ${logDir}/foundry.out.log`);
     info(
-      'auto-update is on by default ("apply"); set daemon.autoUpdate to "off" or "check" in .foundry/settings.json to opt out',
+      'auto-update is on by default ("apply"); run `npx @inixiative/daemon set foundry autoUpdate off` to opt out',
     );
   } catch (error) {
     console.error((error as Error).message);
@@ -73,6 +73,8 @@ const uninstall = async () => {
   const configDir = installedConfigDir();
   if (await isLoaded()) await $`launchctl bootout ${target}`.nothrow();
   await rm(plistPath, { force: true });
+  const { unregisterFoundryDaemon } = await import('../../packages/foundry/src/daemon/install');
+  await unregisterFoundryDaemon();
   clearHold(configDir);
   ok('daemon stopped and LaunchAgent removed');
 };

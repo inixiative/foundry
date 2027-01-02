@@ -8,7 +8,9 @@
  * candidate on trial, which failed. Written by the supervisor's update machinery
  * (`scripts/daemon/update.ts`); read there, by the update watcher and by the status page.
  */
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { daemonConfigPath, effectiveServiceSettings, fetchDaemonConfig } from '@inixiative/daemon';
 
 export type AutoUpdate = 'off' | 'check' | 'apply';
 
@@ -30,12 +32,26 @@ export const releasesRoot = (configDir: string) => join(configDir, 'releases');
 export const statePath = (configDir: string) => join(releasesRoot(configDir), 'state.json');
 
 export const readAutoUpdate = async (configDir: string): Promise<AutoUpdate> => {
+  // Unified `~/.inixiative/daemon/config.json` is authoritative whenever present (governed by
+  // `npx @inixiative/daemon` CLI and KCP `daemon.configure`); malformed config fails closed.
+  if (existsSync(daemonConfigPath())) {
+    try {
+      const daemonConfig = await fetchDaemonConfig();
+      return effectiveServiceSettings(daemonConfig, 'foundry').autoUpdate;
+    } catch (error) {
+      console.error(
+        `[foundry-daemon] malformed daemon config.json, failing closed to autoUpdate=off: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 'off';
+    }
+  }
   try {
     const value = (await Bun.file(join(configDir, 'settings.json')).json())?.daemon?.autoUpdate;
-    return value === 'off' || value === 'check' || value === 'apply' ? value : DEFAULT_AUTO_UPDATE;
+    if (value === 'off' || value === 'check' || value === 'apply') return value;
   } catch {
-    return DEFAULT_AUTO_UPDATE;
+    // Missing or unreadable local settings falls through to default.
   }
+  return DEFAULT_AUTO_UPDATE;
 };
 
 export const readState = async (configDir: string): Promise<ReleaseState> => {

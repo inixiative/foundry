@@ -9,6 +9,9 @@
  * Stages a candidate while running and offers it to the daemon, which spins down (pause + resume)
  * and exits with `RESTART_EXIT_CODE` so launchd relaunches onto the candidate.
  */
+import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { restartRequestPath, updateRequestPath } from '@inixiative/daemon';
 import { gitReleaseSource, type ReleaseSource } from './release-source';
 import { readState } from './release-state';
 import { type DaemonRuntimeHook, daemonRuntime } from './runtime-hook';
@@ -155,8 +158,34 @@ export const startUpdateWatcher = (options: WatchOptions): (() => void) => {
 
   const timer = setInterval(tick, options.intervalMs);
   timer.unref?.();
+
+  // Also honor on-demand `daemon update foundry` / `daemon restart foundry` and KCP `daemon.update`.
+  // Wait until the daemon runtime hook is attached so trigger files never interrupt a trial boot.
+  const triggerTimer = setInterval(() => {
+    if (restarting) return;
+    const hook = runtime();
+    if (!hook) return;
+    const restartFile = restartRequestPath('foundry', 'main');
+    if (existsSync(restartFile)) {
+      void rm(restartFile, { force: true }).catch(() => {});
+      if (hook.offerUpdate) {
+        hook.offerUpdate({ candidate: 'requested', timeoutMs, restart: () => void restart() });
+      } else {
+        void restart();
+      }
+      return;
+    }
+    const updateFile = updateRequestPath('foundry', 'main');
+    if (existsSync(updateFile)) {
+      void rm(updateFile, { force: true }).catch(() => {});
+      void tick();
+    }
+  }, 2_000);
+  triggerTimer.unref?.();
+
   return () => {
     clearInterval(timer);
+    clearInterval(triggerTimer);
     if (attachTimer) clearInterval(attachTimer);
   };
 };

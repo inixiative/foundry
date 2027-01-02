@@ -245,7 +245,7 @@ bun run daemon:uninstall  # Remove LaunchAgent and free port 4500
 
 The installed daemon executes an exported commit under `.foundry/releases/<sha>` rather than your working tree, and starts any local Postgres or MuninnDB compose services referenced by `DATABASE_URL` or `MUNINN_URL`.
 
-- **Auto-updates:** On by default (`"apply"`), for both git checkouts (`origin/main`) and global `foundry-acp setup` npm installs (`@inixiative/foundry-acp@latest`). To opt out or only check without restarting, set `daemon.autoUpdate` in `.foundry/settings.json` to `"off"` or `"check"`:
+- **Auto-updates:** On by default (`"apply"`), for both git checkouts (`origin/main`) and global `foundry-acp setup` npm installs (driven by the blessed `@inixiative/config/versions.json` feed via `@inixiative/daemon`). To opt out or only check without restarting, run `npx @inixiative/daemon set foundry autoUpdate off` (or `"check"`), or set `daemon.autoUpdate` in `.foundry/settings.json` when no unified daemon config exists:
 
 ```json
 {

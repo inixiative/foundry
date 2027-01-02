@@ -14,6 +14,7 @@
  */
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { compareSemver, isSemver, writeFileAtomic } from '@inixiative/daemon';
 import { assertSafeReleaseId, type ReleaseSource } from './release-source';
 import {
   type ReleaseState,
@@ -49,8 +50,7 @@ export const releaseDir = (configDir: string, id: string) =>
   join(releasesRoot(configDir), assertSafeReleaseId(id));
 
 const writeState = async (configDir: string, state: ReleaseState) => {
-  await mkdir(releasesRoot(configDir), { recursive: true });
-  await Bun.write(statePath(configDir), JSON.stringify(state, null, 2));
+  await writeFileAtomic(statePath(configDir), `${JSON.stringify(state, null, 2)}\n`);
 };
 
 const prune = async (configDir: string, state: ReleaseState) => {
@@ -66,6 +66,7 @@ const prune = async (configDir: string, state: ReleaseState) => {
       entry !== 'state.json' &&
       entry !== 'boots.jsonl' &&
       entry !== 'hold.json' &&
+      !(entry.startsWith('state.json.') && entry.endsWith('.tmp')) &&
       !keep.has(entry)
     )
       await rm(join(releasesRoot(configDir), entry), { recursive: true, force: true });
@@ -126,6 +127,27 @@ export const stageUpdate = async (
   const state = await readState(configDir);
   const current = state.stable ?? (await source.currentId().catch(() => undefined));
   if (target === current || target === state.candidate) return { action: 'none', target };
+  // Never silently downgrade past the current stable or staged candidate release (an explicit
+  // downgrade requires a newer patch version or `foundry-acp setup --reinstall`).
+  const highestActive =
+    state.candidate &&
+    isSemver(state.candidate) &&
+    (!current || (isSemver(current) && compareSemver(state.candidate, current) > 0))
+      ? state.candidate
+      : current;
+  if (
+    source.kind === 'npm' &&
+    highestActive &&
+    isSemver(target) &&
+    isSemver(highestActive) &&
+    compareSemver(target, highestActive) <= 0
+  ) {
+    return {
+      action: 'none',
+      target,
+      detail: `installed ${highestActive} is at or ahead of ${target}`,
+    };
+  }
   if (state.failed.includes(target))
     return { action: 'skipped', target, detail: 'it failed to boot before' };
   if (mode !== 'apply') return { action: 'reported', target };
