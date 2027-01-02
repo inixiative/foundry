@@ -245,7 +245,7 @@ bun run daemon:uninstall  # Remove LaunchAgent and free port 4500
 
 The installed daemon executes an exported commit under `.foundry/releases/<sha>` rather than your working tree, and starts any local Postgres or MuninnDB compose services referenced by `DATABASE_URL` or `MUNINN_URL`.
 
-- **Auto-updates:** Off by default. Add this block to `.foundry/settings.json` to enable automatic release updates (use `"check"` instead of `"apply"` to log updates without restarting):
+- **Auto-updates:** On by default (`"apply"`), for both git checkouts (`origin/main`) and global `foundry-acp setup` npm installs (`@inixiative/foundry-acp@latest`). To opt out or only check without restarting, set `daemon.autoUpdate` in `.foundry/settings.json` to `"off"` or `"check"`:
 
 ```json
 {
@@ -257,7 +257,7 @@ The installed daemon executes an exported commit under `.foundry/releases/<sha>`
 }
 ```
 
-  `updateCheckSeconds` (default `300`) sets how often the supervisor polls `origin/main` to stage a candidate release, pausing active turns with automatic continuation on restart. `bootTimeoutSeconds` (default `3600`) sets how long a candidate has to finish booting before rolling back to the previous stable commit.
+  `updateCheckSeconds` (default `300`) sets how often the supervisor checks for a newer release to stage as a candidate, pausing active turns with automatic continuation on restart. `bootTimeoutSeconds` (default `3600`) sets how long a candidate has to finish booting before rolling back to the previous stable release.
 - **Status page and boot hold:** Port `4500` serves a status page from startup (and at `/status` while running). If a stable release fails to boot twice in a row with the same error, the supervisor holds it with automatic backoff retries (1, 5, 15, then every 60 minutes) rather than crash-looping; if changed settings break boot, the daemon moves them to `.foundry/settings.rejected-<ts>.json` and restores the last booting configuration.
 
 ## Testing

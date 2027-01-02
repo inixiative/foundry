@@ -1,32 +1,27 @@
 /**
  * @atlas
- * @kind entrypoint
+ * @kind service
  * @partOf feature:daemon
  */
 /**
  * Auto-update with two copies of the code. The daemon never runs the working
- * checkout: it runs a release, an exported commit with its own install under
- * <config>/releases/<sha>. An update builds origin/main as the candidate; the
- * next boot runs it on trial, and a boot that completes makes it stable. A
- * candidate that fails to boot (it throws, or runs past the supervisor's boot
- * deadline) is marked failed and the relaunch runs stable; the same commit is
- * not tried again, the next commit on main is. A boot cut off before any
- * verdict (a restart, a kill, a reboot) is not a failure: it is tried again,
- * and only a third boot in a row that dies without a verdict marks it failed,
- * since a crash on boot repeats and an interruption doesn't. Only stable and
- * the release before it are kept.
+ * checkout: it runs a release materialized under `<config>/releases/<id>` (a git
+ * commit for checkouts, or an npm version for global `foundry-acp setup` installs).
+ * An update builds the latest upstream release as the candidate; the next boot runs
+ * it on trial, and a boot that completes makes it stable. A candidate that fails to
+ * boot (throws, or runs past the supervisor's boot deadline) is marked failed and the
+ * relaunch runs stable. Only stable, previous, and any staged candidate are kept.
  */
-
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { $ } from 'bun';
+import { assertSafeReleaseId, type ReleaseSource } from './release-source';
 import {
   type ReleaseState,
   readAutoUpdate,
   readState,
   releasesRoot,
   statePath,
-} from '../../packages/foundry/src/daemon/release-state';
+} from './release-state';
 
 /** Distinct from a crash so the logs can tell the two apart. */
 export const RESTART_EXIT_CODE = 75;
@@ -45,15 +40,13 @@ export interface UpdateResult {
   detail?: string;
 }
 
-/** Makes an exported commit runnable. */
-export type PrepareRelease = (dir: string) => Promise<void>;
-
 const READY_MARKER = '.release-ready';
 const KEEP_FAILED = 20;
 /** A third boot in a row that dies without a verdict marks the candidate failed. */
 export const MAX_INTERRUPTED_BOOTS = 3;
 
-export const releaseDir = (configDir: string, sha: string) => join(releasesRoot(configDir), sha);
+export const releaseDir = (configDir: string, id: string) =>
+  join(releasesRoot(configDir), assertSafeReleaseId(id));
 
 const writeState = async (configDir: string, state: ReleaseState) => {
   await mkdir(releasesRoot(configDir), { recursive: true });
@@ -62,32 +55,36 @@ const writeState = async (configDir: string, state: ReleaseState) => {
 
 const prune = async (configDir: string, state: ReleaseState) => {
   const keep = new Set([state.stable, state.previous, state.candidate].filter(Boolean));
-  for (const entry of await readdir(releasesRoot(configDir)))
-    if (entry !== 'state.json' && !keep.has(entry))
+  let entries: string[];
+  try {
+    entries = await readdir(releasesRoot(configDir));
+  } catch {
+    return;
+  }
+  for (const entry of entries)
+    if (
+      entry !== 'state.json' &&
+      entry !== 'boots.jsonl' &&
+      entry !== 'hold.json' &&
+      !keep.has(entry)
+    )
       await rm(join(releasesRoot(configDir), entry), { recursive: true, force: true });
 };
 
-export const installRelease: PrepareRelease = async (dir) => {
-  await $`bun install --frozen-lockfile`.cwd(dir).quiet();
-  await $`bunx prisma generate`.cwd(dir).quiet();
-};
-
-/** Exports a commit and prepares it; a build that fails leaves no release behind. */
+/** Materializes a release; a build that fails leaves no release behind. */
 export const buildRelease = async (
-  repoRoot: string,
+  source: ReleaseSource,
   configDir: string,
-  sha: string,
-  prepare = installRelease,
+  id: string,
 ): Promise<string> => {
-  const dir = releaseDir(configDir, sha);
+  const dir = releaseDir(configDir, id);
   if (await Bun.file(join(dir, READY_MARKER)).exists()) return dir;
   const staging = `${dir}.building`;
   await rm(staging, { recursive: true, force: true });
   await mkdir(staging, { recursive: true });
   try {
-    await $`git -C ${repoRoot} archive ${sha} | tar -x -C ${staging}`.quiet();
-    await prepare(staging);
-    await Bun.write(join(staging, READY_MARKER), sha);
+    await source.materialize(id, staging);
+    await Bun.write(join(staging, READY_MARKER), id);
     await rm(dir, { recursive: true, force: true });
     await rename(staging, dir);
     return dir;
@@ -98,11 +95,11 @@ export const buildRelease = async (
 };
 
 /** Marks a candidate failed and drops it, so the next boot runs stable. */
-export const rejectCandidate = async (configDir: string, sha: string): Promise<void> => {
+export const rejectCandidate = async (configDir: string, id: string): Promise<void> => {
   const state = await readState(configDir);
-  state.failed = [...state.failed.filter((failed) => failed !== sha), sha].slice(-KEEP_FAILED);
-  if (state.candidate === sha) state.candidate = undefined;
-  if (state.booting === sha) {
+  state.failed = [...state.failed.filter((failed) => failed !== id), id].slice(-KEEP_FAILED);
+  if (state.candidate === id) state.candidate = undefined;
+  if (state.booting === id) {
     state.booting = undefined;
     state.interruptedBoots = undefined;
   }
@@ -111,52 +108,45 @@ export const rejectCandidate = async (configDir: string, sha: string): Promise<v
 };
 
 /**
- * Builds origin/<branch> as the candidate when it is new, has not failed
+ * Builds the latest upstream release as the candidate when it is new, has not failed
  * before, and autoUpdate is "apply".
  */
 export const stageUpdate = async (
-  repoRoot: string,
+  source: ReleaseSource,
   configDir: string,
-  branch = 'main',
-  prepare = installRelease,
 ): Promise<UpdateResult> => {
+  const mode = await readAutoUpdate(configDir);
+  if (mode === 'off') return { action: 'none' };
+  let target: string;
   try {
-    // The repo is public: fetch over HTTPS so a LaunchAgent without an SSH agent can update.
-    await $`git -c url.https://github.com/.insteadOf=git@github.com: -C ${repoRoot} fetch --quiet origin ${branch}`
-      .env({ ...process.env, GIT_TERMINAL_PROMPT: '0' })
-      .quiet();
+    target = await source.latestId();
   } catch (error) {
-    const stderr = (error as { stderr?: { toString(): string } }).stderr?.toString().trim();
-    return { action: 'failed', detail: `fetch failed: ${stderr || String(error)}` };
+    return { action: 'failed', detail: (error as Error).message || String(error) };
   }
-  const target = (await $`git -C ${repoRoot} rev-parse origin/${branch}`.quiet().text()).trim();
   const state = await readState(configDir);
-  if (target === state.stable || target === state.candidate) return { action: 'none', target };
+  const current = state.stable ?? (await source.currentId().catch(() => undefined));
+  if (target === current || target === state.candidate) return { action: 'none', target };
   if (state.failed.includes(target))
     return { action: 'skipped', target, detail: 'it failed to boot before' };
-  if ((await readAutoUpdate(configDir)) !== 'apply') return { action: 'reported', target };
+  if (mode !== 'apply') return { action: 'reported', target };
   try {
-    await buildRelease(repoRoot, configDir, target, prepare);
+    await buildRelease(source, configDir, target);
   } catch (error) {
     return { action: 'failed', target, detail: `build failed: ${String(error)}` };
   }
-  const current = await readState(configDir);
-  current.candidate = target;
-  await writeState(configDir, current);
-  await prune(configDir, current);
+  const latest = await readState(configDir);
+  latest.candidate = target;
+  await writeState(configDir, latest);
+  await prune(configDir, latest);
   return { action: 'staged', target };
 };
 
 /**
  * The release to boot: the candidate on trial, else stable. A candidate whose
  * previous boot was cut off is tried again, up to MAX_INTERRUPTED_BOOTS cut-off
- * boots in a row, then rejected. The first run seeds stable from the checkout's HEAD.
+ * boots in a row, then rejected. The first run seeds stable from the current install.
  */
-export const selectRelease = async (
-  repoRoot: string,
-  configDir: string,
-  prepare = installRelease,
-): Promise<Release> => {
+export const selectRelease = async (source: ReleaseSource, configDir: string): Promise<Release> => {
   let state = await readState(configDir);
   const interrupted =
     state.candidate && state.booting === state.candidate ? (state.interruptedBoots ?? 0) + 1 : 0;
@@ -175,8 +165,33 @@ export const selectRelease = async (
       ...(interrupted ? { interruptedBoots: interrupted } : {}),
     };
   }
-  const stable = state.stable ?? (await $`git -C ${repoRoot} rev-parse HEAD`.quiet().text()).trim();
-  const dir = await buildRelease(repoRoot, configDir, stable, prepare);
+  const stable = state.stable ?? (await source.currentId());
+  const readyDir = releaseDir(configDir, stable);
+  const ready = await Bun.file(join(readyDir, READY_MARKER)).exists();
+  const fallback = source.installedFallback;
+  const fallbackIsNewer =
+    fallback !== undefined &&
+    source.kind === 'npm' &&
+    stable !== fallback.id &&
+    (() => {
+      try {
+        return Bun.semver.order(fallback.id, stable) > 0;
+      } catch {
+        return false;
+      }
+    })();
+  if (fallback && (!ready || fallbackIsNewer)) {
+    // why: never block an npm install's stable boot on a network download, and let global upgrades
+    // (`setup --reinstall` / `bun add -g`) advance opt-out or offline installs cleanly
+    if (state.stable !== fallback.id || state.booting) {
+      state.stable = fallback.id;
+      state.booting = undefined;
+      state.interruptedBoots = undefined;
+      await writeState(configDir, state);
+    }
+    return { sha: fallback.id, dir: fallback.dir, trial: false };
+  }
+  const dir = await buildRelease(source, configDir, stable);
   if (state.stable !== stable || state.booting) {
     state.stable = stable;
     state.booting = undefined;

@@ -255,7 +255,7 @@ export default defineConfig({
       include: `${FOUNDRY}/viewer/routes/{control,models,runtime}.ts`,
       partOf: 'primitive:settings',
     },
-    { include: 'scripts/daemon/last-good.ts', partOf: 'primitive:settings' },
+    { include: `${FOUNDRY}/daemon/last-good.ts`, partOf: 'primitive:settings' },
     { include: `${FOUNDRY}/viewer/analytics.ts`, partOf: 'feature:usage' },
     {
       include: `${FOUNDRY}/viewer/{data-streams,stream-buffer}.ts`,

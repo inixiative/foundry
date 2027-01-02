@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { DaemonRuntimeHook } from '../../packages/foundry/src/daemon/runtime-hook';
-import { drain } from './watch';
+import { drain } from '../../packages/foundry/src/daemon/watch';
 
 // The auto-updater restarted the daemon mid-turn (2026-11-02) and lost the turn's outcome; it now
 // waits for running turns before restarting, up to a timeout.

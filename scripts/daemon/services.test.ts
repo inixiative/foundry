@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { localServices } from './services';
+import { localServices } from '../../packages/foundry/src/daemon/services';
 
 test('starts only the services the environment points at on this machine', () => {
   expect(

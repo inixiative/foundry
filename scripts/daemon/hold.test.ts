@@ -8,8 +8,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Hold, settingsHash } from '../../packages/foundry/src/daemon/boot-record';
-import { waitWhileHeld } from './hold';
-import type { UpdateResult } from './update';
+import { waitWhileHeld } from '../../packages/foundry/src/daemon/hold';
+import type { UpdateResult } from '../../packages/foundry/src/daemon/update';
 
 const dirs: string[] = [];
 afterEach(async () => {
